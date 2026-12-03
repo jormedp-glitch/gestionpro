@@ -176,7 +176,20 @@ export function NegocioShell({
         )}
 
         {vista === "cobros" && (
-          <CobrosNegocio cobros={cobros} clientes={clientes} hoy={hoy} />
+          <CobrosNegocio
+            cobros={cobros}
+            clientes={clientes}
+            hoy={hoy}
+            registro={
+              negocio.rubro === "profesor"
+                ? {
+                    slug,
+                    alumnoIds: (alumnos ?? []).map((a) => a.cliente_id),
+                    onToast: showToast,
+                  }
+                : undefined
+            }
+          />
         )}
 
         {vista === "gastos" && (

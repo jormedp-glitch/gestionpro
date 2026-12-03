@@ -1,14 +1,14 @@
 // features/cobros/components/CobrosNegocio.tsx
 //
-// Historial de cobros del negocio + total del mes (R1, R12; client component
-// presentacional). Se renderiza como tab del shell del rubro gimnasio: no lee
-// datos, recibe los cobros y los clientes ya leídos por el Server Component y
-// resuelve el nombre del cliente en memoria. Mismo criterio visual que
-// CobrosCliente (compacto, tokens, sin estilos inline).
+// Business payment history and monthly total. Only Profesor offers class payments.
 
 "use client";
 
 import { formatARS, formatFecha } from "@/lib/domain/formato";
+import { useState } from "react";
+import { totalCobradoDelMes } from "@/lib/domain/ingresos";
+import { Button } from "@/lib/ui/button";
+import { RegistrarCobroModal } from "./RegistrarCobroModal";
 import { Card } from "@/lib/ui/card";
 import type { Cobro } from "@/features/cobros/data/cobros";
 
@@ -21,17 +21,21 @@ export function CobrosNegocio({
   cobros,
   clientes,
   hoy,
+  registro,
 }: {
   cobros: Cobro[];
   clientes: Array<{ id: string; nombre: string }>;
   hoy: string;
+  registro?: {
+    slug: string;
+    alumnoIds: string[];
+    onToast: (msg: string) => void;
+  };
 }) {
-  // R12: el total del mes se calcula sobre los cobros ya leídos, filtrando
-  // por prefijo yyyy-mm (mismo criterio que el resumen de gastos del shell).
-  const mesActual = hoy.slice(0, 7);
-  const totalMes = cobros
-    .filter((c) => c.fecha.startsWith(mesActual))
-    .reduce((s, c) => s + Number(c.monto || 0), 0);
+  const [pagoId, setPagoId] = useState<string | null>(null);
+  const totalMes = totalCobradoDelMes(cobros, hoy.slice(0, 7));
+  const alumnoIds = new Set(registro?.alumnoIds);
+  const alumnos = clientes.filter((c) => alumnoIds.has(c.id));
 
   // R1: el nombre del cliente se resuelve en memoria; un cliente borrado o de
   // otro negocio cae a "—".
@@ -47,7 +51,31 @@ export function CobrosNegocio({
             {formatARS(totalMes)}
           </span>
         </span>
+        {registro && (
+          <Button
+            variant="accent"
+            disabled={!alumnos.length}
+            onClick={() => setPagoId(crypto.randomUUID())}
+          >
+            Registrar pago
+          </Button>
+        )}
       </div>
+      {registro && !alumnos.length && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          No hay alumnos disponibles para registrar un pago. Consulta la sección
+          Alumnos.
+        </p>
+      )}
+      {registro && pagoId && (
+        <RegistrarCobroModal
+          slug={registro.slug}
+          alumnos={alumnos}
+          pagoId={pagoId}
+          onClose={() => setPagoId(null)}
+          onToast={registro.onToast}
+        />
+      )}
       <Card className="overflow-hidden p-0">
         {cobros.length === 0 ? (
           <p className="m-0 px-4 py-3.5 text-sm text-muted-foreground">

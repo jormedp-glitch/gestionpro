@@ -1,20 +1,23 @@
 // features/cobros/components/RegistrarCobroModal.tsx
 //
-// Modal de registro de cobro (R10, R11; client component). El formulario envía
-// los datos a la Server Action `registrarCobro`, que inserta el cobro y
-// recalcula el vencimiento del cliente; al confirmarse cierra el modal y avisa
-// con toast. Sigue el patrón de NuevoClienteModal/NuevoTurnoModal: primitiva
-// Dialog + Select (fase5-ui P6), cero estilos inline (REQ-TT-3) y el error de
-// la action siempre visible.
+// Shared payment fields; only the client membership flow renews a plan.
 
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
-import { registrarCobro } from "@/features/cobros/actions/cobros";
+import {
+  registrarCobro,
+  registrarPagoAlumno,
+} from "@/features/cobros/actions/cobros";
 import type { CobroActionResult } from "@/features/cobros/actions/cobros";
 import { Button } from "@/lib/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
 import {
   Select,
@@ -44,22 +47,28 @@ function etiquetaMedioPago(medio: string): string {
   return medio.charAt(0).toUpperCase() + medio.slice(1);
 }
 
-export function RegistrarCobroModal({
-  slug,
-  clienteId,
-  clienteNombre,
-  onClose,
-  onToast,
-}: {
+type CobroProps = {
   slug: string;
-  clienteId: string;
-  clienteNombre: string;
   onClose: () => void;
   onToast: (msg: string) => void;
-}) {
-  const [state, formAction, pending] = useActionState(registrarCobro, {
-    ok: false,
-  } as CobroActionResult);
+} & (
+  | { clienteId: string; clienteNombre: string }
+  | {
+      pagoId: string;
+      alumnos: Array<{ id: string; nombre: string }>;
+    }
+);
+
+export function RegistrarCobroModal(props: CobroProps) {
+  const { slug, onClose, onToast } = props;
+  const pagoAlumno = "alumnos" in props;
+  const [alumnoId, setAlumnoId] = useState("");
+  const [state, formAction, pending] = useActionState(
+    pagoAlumno ? registrarPagoAlumno : registrarCobro,
+    {
+      ok: false,
+    } as CobroActionResult,
+  );
   const [form, setForm] = useState<FormularioCobro>({
     monto: "",
     concepto: "",
@@ -82,25 +91,57 @@ export function RegistrarCobroModal({
     }
     if (manejado.current) return;
     manejado.current = true;
-    onToast("Cobro registrado ✓");
+    onToast(pagoAlumno ? "Pago registrado" : "Cobro registrado ✓");
     onClose();
-  }, [state, onToast, onClose]);
+  }, [state, onToast, onClose, pagoAlumno]);
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
       <DialogContent className="max-w-[480px] p-7">
         <DialogTitle className="font-serif text-[1.3rem]">
-          💵 Registrar cobro
+          {pagoAlumno ? "Registrar pago" : "💵 Registrar cobro"}
         </DialogTitle>
-        <p className="m-0 text-sm text-muted-foreground">{clienteNombre}</p>
+        <DialogDescription>
+          {pagoAlumno
+            ? "El pago se incluye en Caja y no modifica el vencimiento de la cuota."
+            : props.clienteNombre}
+        </DialogDescription>
         <form action={formAction} className="flex flex-col gap-3">
           <input type="hidden" name="slug" value={slug} />
-          <input type="hidden" name="cliente_id" value={clienteId} />
+          {pagoAlumno && (
+            <>
+              <input type="hidden" name="pago_id" value={props.pagoId} />
+              <Select
+                value={alumnoId}
+                onValueChange={(id) => {
+                  if (id) setAlumnoId(id);
+                }}
+                disabled={pending}
+              >
+                <SelectTrigger aria-label="Alumno">
+                  <SelectValue placeholder="Seleccionar alumno" />
+                </SelectTrigger>
+                <SelectContent>
+                  {props.alumnos.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </>
+          )}
+          <input
+            type="hidden"
+            name="cliente_id"
+            value={pagoAlumno ? alumnoId : props.clienteId}
+          />
           <input type="hidden" name="medio_pago" value={form.medioPago} />
           <Input
             inputMode="decimal"
             required
             placeholder="Monto"
+            aria-label="Monto"
             name="monto"
             value={form.monto}
             onChange={(e) =>
@@ -108,14 +149,21 @@ export function RegistrarCobroModal({
             }
           />
           <Input
-            placeholder="Concepto (ej: cuota mensual)"
+            placeholder={
+              pagoAlumno
+                ? "Concepto (opcional)"
+                : "Concepto (ej: cuota mensual)"
+            }
+            aria-label="Concepto"
             name="concepto"
             value={form.concepto}
             onChange={(e) => setCampo("concepto", e.target.value)}
           />
           <Select
             value={form.medioPago}
-            onValueChange={(v) => setCampo("medioPago", v)}
+            onValueChange={(v) => {
+              if (v) setCampo("medioPago", v);
+            }}
           >
             <SelectTrigger aria-label="Medio de pago">
               <SelectValue placeholder="Medio de pago" />
@@ -130,6 +178,7 @@ export function RegistrarCobroModal({
           </Select>
           <Input
             type="date"
+            required
             aria-label="Fecha del cobro"
             name="fecha"
             value={form.fecha}
@@ -137,7 +186,10 @@ export function RegistrarCobroModal({
           />
 
           {!state.ok && state.error && (
-            <p className="m-0 text-sm text-red-600 dark:text-red-400">
+            <p
+              role="alert"
+              className="m-0 text-sm text-red-600 dark:text-red-400"
+            >
               {state.error}
             </p>
           )}
@@ -147,6 +199,7 @@ export function RegistrarCobroModal({
               type="button"
               variant="outline"
               onClick={onClose}
+              disabled={pending}
               className="rounded-[10px]"
             >
               Cancelar
@@ -154,7 +207,7 @@ export function RegistrarCobroModal({
             <Button
               type="submit"
               variant="accent"
-              disabled={pending}
+              disabled={pending || (pagoAlumno && !alumnoId)}
               className="rounded-[10px] font-bold"
             >
               {pending ? "Guardando..." : "Guardar"}
