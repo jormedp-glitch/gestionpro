@@ -8,10 +8,16 @@ import { cn } from "./utils";
 
 export function Table({
   className,
+  scrollRegionLabel,
   ...props
-}: React.HTMLAttributes<HTMLTableElement>) {
+}: React.HTMLAttributes<HTMLTableElement> & { scrollRegionLabel?: string }) {
   return (
-    <div className="relative w-full overflow-auto">
+    <div
+      className="relative w-full overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      role={scrollRegionLabel ? "region" : undefined}
+      aria-label={scrollRegionLabel}
+      tabIndex={scrollRegionLabel ? 0 : undefined}
+    >
       <table
         className={cn("w-full caption-bottom text-sm", className)}
         {...props}
