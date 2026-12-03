@@ -35,7 +35,7 @@ import {
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
-import { registrarCobro } from "./cobros";
+import { registrarCobro, registrarPagoAlumno } from "./cobros";
 
 const NEGOCIO = {
   id: "negocio-1",
@@ -53,6 +53,86 @@ function fd(entries: Record<string, string>): FormData {
 }
 
 let db: SupabaseMock;
+
+describe("Profesor class payment", () => {
+  const payment = {
+    slug: "profe",
+    cliente_id: "b3087001-8239-4d11-9440-6c9016a84297",
+    pago_id: "bbdb8112-1179-4bdf-9b24-c8cf56917ccc",
+    fecha: "2026-09-21",
+    monto: "12500.50",
+    medio_pago: "transferencia",
+  };
+  const submit = (fields = {}) =>
+    registrarPagoAlumno({ ok: false }, fd({ ...payment, ...fields }));
+
+  beforeEach(() => {
+    mockRequireNegocio.mockResolvedValue({
+      ...NEGOCIO,
+      slug: "profe",
+      rubro: "profesor",
+    });
+  });
+
+  it("posts one dated ledger row without renewing the plan; retry cannot overwrite it", async () => {
+    for (const error of [null, errorPostgrest("duplicate", "23505")]) {
+      db.encolar("gym_alumnos", { data: { cliente_id: payment.cliente_id } });
+      db.encolar("cobros", { error });
+    }
+    expect(await submit({ negocio_id: "ignored" })).toEqual({ ok: true });
+    expect(await submit()).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("historial"),
+    });
+    for (const query of db.consultas("cobros")) {
+      expect(query.insert).toHaveBeenCalledWith({
+        id: payment.pago_id,
+        cliente_id: payment.cliente_id,
+        negocio_id: NEGOCIO.id,
+        fecha: payment.fecha,
+        medio_pago: payment.medio_pago,
+        monto: 12500.5,
+        concepto: null,
+      });
+    }
+    expect(db.consultas("clientes")).toHaveLength(0);
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/profe");
+  });
+
+  it("requires a student profile and its backing client in the authorized business", async () => {
+    db.encolar("gym_alumnos", { data: null });
+    expect(await submit()).toMatchObject({ ok: false });
+    expect(mockRequireNegocio).toHaveBeenCalledWith("profe");
+    const lookup = db.consultas("gym_alumnos")[0];
+    expect(lookup.select).toHaveBeenCalledWith(
+      expect.stringContaining("clientes!inner"),
+    );
+    expect(lookup.eq).toHaveBeenCalledWith("cliente_id", payment.cliente_id);
+    for (const field of ["negocio_id", "clientes.negocio_id"])
+      expect(lookup.eq).toHaveBeenCalledWith(field, NEGOCIO.id);
+    expect(db.consultas("cobros")).toHaveLength(0);
+  });
+
+  it("does not query student or payment data for non-members or other business types", async () => {
+    mockRequireNegocio.mockRejectedValueOnce(new Error("redirect"));
+    await expect(submit()).rejects.toThrow("redirect");
+    mockRequireNegocio.mockResolvedValueOnce(NEGOCIO);
+    expect(await submit()).toMatchObject({ ok: false });
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { monto: "0" },
+    { monto: "1.234" },
+    { fecha: "2026-02-30" },
+    { medio_pago: "invalid" },
+    { cliente_id: "" },
+    { pago_id: "" },
+  ])("rejects invalid fields: %o", async (fields) => {
+    expect(await submit(fields)).toMatchObject({ ok: false });
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
