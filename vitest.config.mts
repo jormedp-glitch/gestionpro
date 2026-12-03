@@ -18,6 +18,7 @@ export default defineConfig({
           environment: "node",
           include: [
             "lib/domain/**/*.test.ts",
+            "lib/server/**/*.test.ts",
             "lib/supabase/**/*.test.ts",
             "proxy.test.ts",
           ],

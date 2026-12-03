@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
+import { esRubroHabilitado, RUBROS_HABILITADOS } from "@/lib/domain/rubros";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
 import { Input } from "@/lib/ui/input";
@@ -14,16 +15,7 @@ import {
   SelectValue,
 } from "@/lib/ui/select";
 
-const RUBROS = [
-  { value: "gimnasio", label: "Gimnasio" },
-  { value: "peluqueria", label: "Peluquería" },
-  { value: "servicio_tecnico", label: "Servicio Técnico" },
-  // SDD rubro-profesor (D9): texto libre opcional, exclusivo de este rubro.
-  { value: "profesor", label: "Profesor / Entrenador" },
-  // El rubro `veterinaria` ya no se ofrece en el alta (decisión del
-  // maintainer, 2026-10-26): el dominio lo conserva para los negocios ya
-  // existentes (acento, ícono y pestañas siguen funcionando).
-];
+const RUBRO_INICIAL = RUBROS_HABILITADOS[0].value;
 
 function slugSeguro(value: string) {
   return value
@@ -41,7 +33,7 @@ export default function CrearNegocioForm() {
   const router = useRouter();
   const [nombre, setNombre] = useState("");
   const [slug, setSlug] = useState("");
-  const [rubro, setRubro] = useState("gimnasio");
+  const [rubro, setRubro] = useState<string>(RUBRO_INICIAL);
   // Solo relevante para el rubro profesor (D9): texto libre opcional; el
   // submit trimea y vacío/whitespace va como null (la normalización
   // server-side definitiva vive en el RPC, migración 0010).
@@ -52,6 +44,10 @@ export default function CrearNegocioForm() {
   async function crearNegocio() {
     if (!nombre.trim() || !slug.trim()) {
       setError("Complete el nombre y el slug del negocio");
+      return;
+    }
+    if (!esRubroHabilitado(rubro)) {
+      setError("Seleccione un rubro habilitado.");
       return;
     }
     setCreando(true);
@@ -81,7 +77,7 @@ export default function CrearNegocioForm() {
     setNombre("");
     setSlug("");
     setDisciplina("");
-    setRubro("gimnasio");
+    setRubro(RUBRO_INICIAL);
     router.refresh();
   }
 
@@ -95,7 +91,8 @@ export default function CrearNegocioForm() {
           className="min-w-[150px] flex-1"
         />
         <Input
-          placeholder="slug (ej: gym-el-oso)"
+          aria-label="Slug del negocio"
+          placeholder="slug (ej: mi-negocio)"
           value={slug}
           onChange={(e) => setSlug(slugSeguro(e.target.value))}
           className="min-w-[150px] flex-1"
@@ -105,7 +102,7 @@ export default function CrearNegocioForm() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {RUBROS.map((r) => (
+            {RUBROS_HABILITADOS.map((r) => (
               <SelectItem key={r.value} value={r.value}>
                 {r.label}
               </SelectItem>

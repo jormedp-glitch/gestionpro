@@ -22,6 +22,17 @@ reconstruir desde cero.
 
 ## Datos de la semilla
 
+**Recorrido activo:** en el panel, probar `qa-ana-profe` (incluye alumnos y
+entrenamientos), `peluqueria-lum` y `taller-eme`. La semilla conserva también
+los gimnasios y la veterinaria, pero no aparecen en la lista ni en el alta;
+sus enlaces a la app privada muestran «no encontrado».
+
+Para reactivar los gimnasios, agregar `{ value: "gimnasio", label: "Gimnasio" }`
+al final de `RUBROS_HABILITADOS` en `lib/domain/rubros.ts` y recargar la app
+local. Mantener `profesor` primero para conservarlo como valor inicial y de
+reinicio. No hace falta modificar filas ni membresías. El filtro no cambia
+RLS, el RPC de alta invocado directamente ni los enlaces públicos por token.
+
 - **6 negocios** (los 5 rubros del dominio + un segundo gimnasio):
   `gym-el-oso` (gimnasio), `qa-ana-profe` (profesor, disciplina `Patín`),
   `peluqueria-lum`, `veterinaria-patas`, `taller-eme` (servicio técnico),
