@@ -11,6 +11,19 @@
 // el core de datos del gimnasio (alumnos/rutinas/progreso/ejercicios); el resto
 // de los rubros no (design D3).
 
+import type { Rubro } from "@/lib/ui/theme";
+
+/** Oferta de la app privada. El primer rubro es el predeterminado del alta. */
+export const RUBROS_HABILITADOS = [
+  { value: "profesor", label: "Profesor / Entrenador" },
+  { value: "peluqueria", label: "Peluquería" },
+  { value: "servicio_tecnico", label: "Servicio Técnico" },
+] as const satisfies readonly { value: Rubro; label: string }[];
+
+export function esRubroHabilitado(rubro: string): boolean {
+  return RUBROS_HABILITADOS.some(({ value }) => value === rubro);
+}
+
 /**
  * Default del checkbox "Avisar al cliente por WhatsApp" al crear un turno:
  * false solo para servicio_tecnico; true para el resto (incluido cualquier

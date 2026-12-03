@@ -77,7 +77,7 @@ test.describe("Smoke flujos clave (REQ-E2E-2)", () => {
 
     // 2. Crear negocio (RPC crear_negocio_con_owner + router.refresh)
     await page.getByPlaceholder("Nombre del negocio").fill(NOMBRE_NEGOCIO);
-    await page.getByPlaceholder("slug (ej: gym-el-oso)").fill(SLUG_NEGOCIO);
+    await page.getByLabel("Slug del negocio").fill(SLUG_NEGOCIO);
     await page.getByRole("button", { name: "Crear" }).click();
     await expect(page.getByText(`/${SLUG_NEGOCIO}`)).toBeVisible();
     await pasoLimpio(page, errores, "crear negocio");

@@ -5,11 +5,12 @@
 // sesión/membresía lo decide el caller (requireMembership del DAL).
 
 import { notFound } from "next/navigation";
+import { esRubroHabilitado } from "@/lib/domain/rubros";
 import { createClient } from "@/lib/supabase/server";
 import { requireMembership } from "@/lib/auth/dal";
 import type { Negocio } from "@/lib/auth/dal";
 
-/** Negocio por slug usando el cliente server (null si no existe / sin acceso). */
+/** Negocio por slug (null si no existe, está pausado o no hay acceso). */
 export async function getNegocioBySlug(slug: string): Promise<Negocio | null> {
   const supabase = await createClient();
   const { data } = await supabase
@@ -17,7 +18,7 @@ export async function getNegocioBySlug(slug: string): Promise<Negocio | null> {
     .select("id, nombre, slug, rubro, disciplina, created_at")
     .eq("slug", slug)
     .maybeSingle();
-  return (data as Negocio | null) ?? null;
+  return data && esRubroHabilitado(data.rubro) ? (data as Negocio) : null;
 }
 
 /**

@@ -35,7 +35,7 @@ export default async function AdminPanel() {
         <CrearNegocioForm />
         {negocios.length === 0 && (
           <p className="py-8 text-center text-muted-foreground">
-            No hay negocios todavía. Crea el primer negocio.
+            No hay negocios de los rubros habilitados para mostrar.
           </p>
         )}
         {negocios.map((n) => (

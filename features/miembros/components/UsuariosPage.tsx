@@ -266,7 +266,7 @@ export function UsuariosPage({
             description="Dá de alta el primer miembro del negocio."
           />
         ) : (
-          <Table>
+          <Table scrollRegionLabel="Miembros del negocio">
             <TableHeader>
               <TableRow>
                 <TableHead>Email</TableHead>

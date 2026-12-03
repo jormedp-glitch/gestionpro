@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { RUBROS_HABILITADOS } from "@/lib/domain/rubros";
 import { createClient } from "@/lib/supabase/server";
 import type { Tables } from "@/types/database.types";
 
@@ -87,6 +88,10 @@ export async function getOwnNegocios(): Promise<Negocio[]> {
   const { data } = await supabase
     .from("negocios")
     .select("id, nombre, slug, rubro, disciplina, created_at")
+    .in(
+      "rubro",
+      RUBROS_HABILITADOS.map(({ value }) => value),
+    )
     .order("created_at", { ascending: false });
 
   return (data ?? []) as Negocio[];

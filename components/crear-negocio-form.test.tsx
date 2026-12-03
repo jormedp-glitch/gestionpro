@@ -4,8 +4,7 @@
 // "Profesor / Entrenador", input disciplina SOLO visible con profesor, y el
 // RPC recibe `p_disciplina` únicamente en la rama profesor (vacío/whitespace
 // → null en UI; la normalización server-side vive en la migración 0010 con
-// `nullif(btrim())`). El default del form sigue siendo gimnasio (protege el
-// smoke E2E que crea con default).
+// `nullif(btrim())`). El alta comienza y se restablece en profesor.
 //
 // El alta con sesión real (Auth + Supabase) no es corrida por RTL: caso
 // manual en docs/casos-de-prueba-manuales.md (TC-PROF-01).
@@ -40,36 +39,32 @@ async function completarForm(
   rubro: string,
 ) {
   await user.type(screen.getByPlaceholderText("Nombre del negocio"), "Ana");
-  await user.type(
-    screen.getByPlaceholderText("slug (ej: gym-el-oso)"),
-    "ana-profe",
-  );
+  await user.type(screen.getByLabelText("Slug del negocio"), "ana-profe");
   await user.click(screen.getByRole("combobox"));
   await user.click(screen.getByRole("option", { name: rubro }));
 }
 
 describe("CrearNegocioForm (spec alta-negocio: rubro y disciplina)", () => {
-  it("default del formulario: gimnasio (protege el smoke E2E)", () => {
+  it("default del formulario: Profesor / Entrenador", () => {
     render(<CrearNegocioForm />);
 
     const combobox = screen.getByRole("combobox");
-    expect(combobox).toHaveTextContent("Gimnasio");
+    expect(combobox).toHaveTextContent("Profesor / Entrenador");
     expect(
       screen.queryByRole("option", { name: "Profesor / Entrenador" }),
     ).not.toBeInTheDocument(); // cerrado: solo el trigger
   });
 
-  it("ofrece los rubros vigentes (veterinaria ya no se ofrece, 2026-10-26)", async () => {
+  it("solo ofrece los tres rubros habilitados", async () => {
     const user = userEvent.setup();
     render(<CrearNegocioForm />);
 
     await user.click(screen.getByRole("combobox"));
     const opciones = screen.getAllByRole("option").map((o) => o.textContent);
     expect(opciones).toEqual([
-      "Gimnasio",
+      "Profesor / Entrenador",
       "Peluquería",
       "Servicio Técnico",
-      "Profesor / Entrenador",
     ]);
   });
 
@@ -90,24 +85,27 @@ describe("CrearNegocioForm (spec alta-negocio: rubro y disciplina)", () => {
     );
   });
 
-  it("con gimnasio: no muestra el input disciplina ni lo envía al RPC", async () => {
+  it("con peluquería: omite disciplina y tras el alta vuelve a profesor", async () => {
     const user = userEvent.setup();
     render(<CrearNegocioForm />);
 
+    await completarForm(user, "Peluquería");
     expect(
       screen.queryByPlaceholderText(/Disciplina/i),
     ).not.toBeInTheDocument();
-    await completarForm(user, "Gimnasio");
     await user.click(screen.getByRole("button", { name: /Crear/ }));
 
     expect(rpcMock).toHaveBeenCalledWith("crear_negocio_con_owner", {
       p_nombre: "Ana",
       p_slug: "ana-profe",
-      p_rubro: "gimnasio",
+      p_rubro: "peluqueria",
     });
     const args = rpcMock.mock.calls[0][1] as Record<string, unknown>;
     expect("p_disciplina" in args).toBe(false);
     expect(refreshMock).toHaveBeenCalled();
+    expect(screen.getByRole("combobox")).toHaveTextContent(
+      "Profesor / Entrenador",
+    );
   });
 
   it("con profesor: input disciplina visible y lo envía al RPC con el valor trim-eado", async () => {
@@ -149,16 +147,16 @@ describe("CrearNegocioForm (spec alta-negocio: rubro y disciplina)", () => {
     const user = userEvent.setup();
     render(<CrearNegocioForm />);
 
-    // El usuario elige profesor, escribe disciplina pero vuelve a gimnasio:
+    // El usuario elige profesor, escribe disciplina pero cambia de rubro:
     // el alta NO debe llevar disciplina.
     await completarForm(user, "Profesor / Entrenador");
     await user.type(screen.getByPlaceholderText(/Disciplina/i), "Patín");
     await user.click(screen.getByRole("combobox"));
-    await user.click(screen.getByRole("option", { name: "Gimnasio" }));
+    await user.click(screen.getByRole("option", { name: "Servicio Técnico" }));
     await user.click(screen.getByRole("button", { name: /Crear/ }));
 
     const args = rpcMock.mock.calls[0][1] as Record<string, unknown>;
-    expect(args["p_rubro"]).toBe("gimnasio");
+    expect(args["p_rubro"]).toBe("servicio_tecnico");
     expect("p_disciplina" in args).toBe(false);
   });
 });
