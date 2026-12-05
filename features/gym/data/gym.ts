@@ -224,6 +224,23 @@ export async function getAsignacionActiva(
   return (data as GymAsignacion | null) ?? null;
 }
 
+/**
+ * Asignaciones activas de todo el negocio (una por alumno, AD-4), con la
+ * rutina embebida. Alimenta el módulo de gestión para reflejar la rutina
+ * asignada en la lista de alumnos.
+ */
+export async function getAsignacionesActivasDeNegocio(
+  negocioId: string,
+): Promise<GymAsignacion[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("gym_asignaciones")
+    .select("*, rutina:gym_rutinas(*)")
+    .eq("negocio_id", negocioId)
+    .eq("activa", true);
+  return (data ?? []) as GymAsignacion[];
+}
+
 /** Progreso del alumno (R8), más reciente primero (desempate por carga). */
 export async function getProgresoDeCliente(
   clienteId: string,

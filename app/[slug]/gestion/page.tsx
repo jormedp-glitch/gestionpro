@@ -15,6 +15,7 @@ import { getTurnosDeNegocio } from "@/features/turnos/data/turnos";
 import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
 import {
   getAlumnosDeNegocio,
+  getAsignacionesActivasDeNegocio,
   getEjerciciosDeNegocio,
   getRutinasDeNegocio,
 } from "@/features/gym/data/gym";
@@ -41,16 +42,27 @@ export default async function GestionPage({
 
   const hoy = new Date().toISOString().split("T")[0];
 
-  const [cobros, clientes, turnos, servicios, alumnos, rutinas, ejercicios] =
-    await Promise.all([
-      getCobrosDeNegocio(negocio.id),
-      esPeluqueria ? getClientesDeNegocio(negocio.id) : Promise.resolve([]),
-      esPeluqueria ? getTurnosDeNegocio(negocio.id) : Promise.resolve([]),
-      esPeluqueria ? getServiciosDeNegocio(negocio.id) : Promise.resolve([]),
-      esGymCore ? getAlumnosDeNegocio(negocio.id) : Promise.resolve([]),
-      esGymCore ? getRutinasDeNegocio(negocio.id) : Promise.resolve([]),
-      esGymCore ? getEjerciciosDeNegocio(negocio.id) : Promise.resolve([]),
-    ]);
+  const [
+    cobros,
+    clientes,
+    turnos,
+    servicios,
+    alumnos,
+    rutinas,
+    ejercicios,
+    asignaciones,
+  ] = await Promise.all([
+    getCobrosDeNegocio(negocio.id),
+    esPeluqueria ? getClientesDeNegocio(negocio.id) : Promise.resolve([]),
+    esPeluqueria ? getTurnosDeNegocio(negocio.id) : Promise.resolve([]),
+    esPeluqueria ? getServiciosDeNegocio(negocio.id) : Promise.resolve([]),
+    esGymCore ? getAlumnosDeNegocio(negocio.id) : Promise.resolve([]),
+    esGymCore ? getRutinasDeNegocio(negocio.id) : Promise.resolve([]),
+    esGymCore ? getEjerciciosDeNegocio(negocio.id) : Promise.resolve([]),
+    esGymCore
+      ? getAsignacionesActivasDeNegocio(negocio.id)
+      : Promise.resolve([]),
+  ]);
 
   const user = await getSessionUser();
   const esOwner = user ? await isOwner(user.id, negocio.id) : false;
@@ -81,6 +93,7 @@ export default async function GestionPage({
         <GestionProfesor
           slug={slug}
           alumnos={alumnos}
+          asignaciones={asignaciones}
           rutinas={rutinas}
           ejercicios={ejercicios}
           cobros={cobros}

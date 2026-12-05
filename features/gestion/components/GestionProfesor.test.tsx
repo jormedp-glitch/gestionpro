@@ -26,7 +26,11 @@ vi.mock("@/features/gym/components/BibliotecaEjercicios", () => ({
 }));
 
 import { GestionProfesor } from "./GestionProfesor";
-import type { GymAlumno } from "@/features/gym/data/gym";
+import type {
+  GymAlumno,
+  GymAsignacion,
+  GymRutina,
+} from "@/features/gym/data/gym";
 
 const HOY = "2026-09-25";
 
@@ -77,11 +81,36 @@ const ALUMNOS: GymAlumno[] = [
   },
 ];
 
-function renderModulo(alumnos: GymAlumno[] = ALUMNOS) {
+const RUTINA: GymRutina = {
+  id: "r1",
+  negocio_id: "negocio-1",
+  nombre: "Inicial QA",
+  descripcion: null,
+  sesiones_total: 4,
+  activo: true,
+  created_at: "2026-01-01T00:00:00Z",
+};
+
+const ASIGNACION: GymAsignacion = {
+  id: "a1",
+  negocio_id: "negocio-1",
+  cliente_id: "c1",
+  rutina_id: "r1",
+  sesion_actual: 2,
+  fecha_inicio: "2026-09-01",
+  activa: true,
+  rutina: RUTINA,
+};
+
+function renderModulo(
+  alumnos: GymAlumno[] = ALUMNOS,
+  asignaciones: GymAsignacion[] = [],
+) {
   return render(
     <GestionProfesor
       slug="profe-test"
       alumnos={alumnos}
+      asignaciones={asignaciones}
       rutinas={[]}
       ejercicios={[]}
       cobros={[]}
@@ -134,6 +163,19 @@ describe("GestionProfesor", () => {
     expect(links).toHaveLength(2);
     expect(links[0]).toHaveAttribute("href", "/profe-test/gym/alumnos/c1");
     expect(links[1]).toHaveAttribute("href", "/profe-test/gym/alumnos/c2");
+  });
+
+  it("muestra la rutina asignada y la sesión actual", () => {
+    renderModulo(ALUMNOS, [ASIGNACION]);
+
+    expect(screen.getByText("Inicial QA")).toBeInTheDocument();
+    expect(screen.getByText(/Sesión 2\/4/)).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("link", { name: /Cambiar rutina/ }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole("link", { name: /Asignar rutina/ }),
+    ).toHaveLength(1);
   });
 
   it("ofrece el alta de alumno desde el estado vacío", async () => {

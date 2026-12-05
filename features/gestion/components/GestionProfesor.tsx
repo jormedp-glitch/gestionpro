@@ -14,6 +14,7 @@ import { AlumnoModal } from "@/features/gym/components/AlumnoModal";
 import { RegistrarCobroModal } from "@/features/cobros/components/RegistrarCobroModal";
 import type {
   GymAlumno,
+  GymAsignacion,
   GymEjercicio,
   GymRutina,
 } from "@/features/gym/data/gym";
@@ -62,6 +63,7 @@ function textoFrecuencia(unidad: string | null, intervalo: number | null) {
 export function GestionProfesor({
   slug,
   alumnos,
+  asignaciones,
   rutinas,
   ejercicios,
   cobros,
@@ -69,6 +71,8 @@ export function GestionProfesor({
 }: {
   slug: string;
   alumnos: GymAlumno[];
+  /** Asignaciones activas (una por alumno) para reflejar la rutina en la lista. */
+  asignaciones: GymAsignacion[];
   rutinas: GymRutina[];
   ejercicios: GymEjercicio[];
   cobros: Cobro[];
@@ -78,6 +82,10 @@ export function GestionProfesor({
   const [seccion, setSeccion] = useState<Seccion>("alumnos");
   const [busqueda, setBusqueda] = useState("");
   const [cobrarA, setCobrarA] = useState<GymAlumno | null>(null);
+
+  const asignacionPorCliente = new Map(
+    asignaciones.map((a) => [a.cliente_id, a]),
+  );
   const [altaAlumno, setAltaAlumno] = useState(false);
 
   const totalMes = totalCobradoDelMes(cobros, hoy.slice(0, 7));
@@ -177,6 +185,12 @@ export function GestionProfesor({
                 const nombre = cliente?.nombre ?? "Sin nombre";
                 const estado = estadoPorVencimiento(cliente?.vence, hoy);
                 const info = ETIQUETA_ESTADO[estado];
+                const asignacion = asignacionPorCliente.get(alumno.cliente_id);
+                const rutina =
+                  asignacion?.rutina ??
+                  (asignacion
+                    ? rutinas.find((r) => r.id === asignacion.rutina_id)
+                    : undefined);
                 return (
                   <Card key={alumno.cliente_id} className="p-4">
                     <div className="flex items-start justify-between gap-3">
@@ -208,6 +222,22 @@ export function GestionProfesor({
                             cliente?.frecuencia_intervalo ?? null,
                           )}
                         </p>
+                        <p className="m-0 text-sm">
+                          {rutina ? (
+                            <>
+                              🏋️{" "}
+                              <span className="font-medium">
+                                {rutina.nombre}
+                              </span>
+                              {" · "}Sesión {asignacion?.sesion_actual ?? 1}/
+                              {rutina.sesiones_total}
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              Sin rutina asignada
+                            </span>
+                          )}
+                        </p>
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-2">
                         <Button
@@ -228,7 +258,7 @@ export function GestionProfesor({
                             "rounded-[10px]",
                           )}
                         >
-                          🏋️ Asignar rutina
+                          {rutina ? "🔄 Cambiar rutina" : "🏋️ Asignar rutina"}
                         </a>
                       </div>
                     </div>
