@@ -86,6 +86,10 @@ const guardarPresupuestoSchema = z.object({
   slug: z.string().min(1),
   equipo_id: z.string().min(1),
   monto: z.coerce.number().positive("Ingresá un monto válido"),
+  servicio_id: z.preprocess(
+    (valor) => (valor === "" || valor === null ? undefined : valor),
+    z.uuid().optional(),
+  ),
 });
 
 const agregarRepuestoSchema = z.object({
@@ -312,7 +316,12 @@ export async function guardarPresupuesto(
   if (!parsed.success) {
     return { ok: false, error: "Ingresá un monto válido." };
   }
-  const { slug, equipo_id: equipoId, monto } = parsed.data;
+  const {
+    slug,
+    equipo_id: equipoId,
+    monto,
+    servicio_id: servicioId,
+  } = parsed.data;
   const negocio = await requireNegocio(slug);
   const supabase = await createClient();
 
@@ -326,9 +335,18 @@ export async function guardarPresupuesto(
     };
   }
 
+  const cambios: {
+    presupuesto: number;
+    estado: "presupuesto_enviado";
+    servicio_id?: string;
+  } = { presupuesto: monto, estado: "presupuesto_enviado" };
+  // El servicio se puede asignar/cambiar al cargar el presupuesto. Si no se
+  // eligió ninguno, se conserva el actual.
+  if (servicioId) cambios.servicio_id = servicioId;
+
   const { error } = await supabase
     .from("equipos")
-    .update({ presupuesto: monto, estado: "presupuesto_enviado" })
+    .update(cambios)
     .eq("id", equipoId)
     .eq("negocio_id", negocio.id);
   if (error) {

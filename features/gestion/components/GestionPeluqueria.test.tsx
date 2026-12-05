@@ -123,6 +123,12 @@ describe("GestionPeluqueria", () => {
     expect(screen.getByText(/Total del mes:/)).toHaveTextContent("$12.000");
   });
 
+  it("expone 'Editar' en cada turno para cambiar servicio/cliente", () => {
+    renderModulo();
+
+    expect(screen.getAllByRole("button", { name: /Editar/ })).toHaveLength(3);
+  });
+
   it("filtra por estado cobrado", async () => {
     const user = userEvent.setup();
     renderModulo();

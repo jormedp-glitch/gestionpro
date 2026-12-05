@@ -96,6 +96,7 @@ export function GestionPeluqueria({
   const [nuevoCliente, setNuevoCliente] = useState(false);
   const [mostrarCatalogo, setMostrarCatalogo] = useState(false);
   const [cobrar, setCobrar] = useState<Turno | null>(null);
+  const [editar, setEditar] = useState<Turno | null>(null);
 
   const servicioPorId = new Map(servicios.map((s) => [s.id, s]));
   const cobradoPorTurno = new Set(
@@ -270,6 +271,14 @@ export function GestionPeluqueria({
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEditar(turno)}
+                      className="rounded-[10px]"
+                    >
+                      ✏️ Editar
+                    </Button>
                     {turno.estado === "confirmado" && (
                       <AtenderTurnoBoton
                         slug={slug}
@@ -312,6 +321,20 @@ export function GestionPeluqueria({
           servicios={servicios}
           clientes={clientes}
           onClose={() => setNuevoTurno(false)}
+          onToast={showToast}
+        />
+      )}
+
+      {editar && (
+        <NuevoTurnoModal
+          slug={slug}
+          rubro="peluqueria"
+          fechaInicial={editar.fecha}
+          turno={editar}
+          turnosExistentes={turnos}
+          servicios={servicios}
+          clientes={clientes}
+          onClose={() => setEditar(null)}
           onToast={showToast}
         />
       )}

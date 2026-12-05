@@ -48,6 +48,7 @@ export function ReparacionesLista({
   const [busqueda, setBusqueda] = useState("");
   const [mostrarCatalogo, setMostrarCatalogo] = useState(false);
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
+  const servicioPorId = new Map(servicios.map((s) => [s.id, s]));
 
   const equiposFiltrados = equipos.filter((e) => {
     const coincideEstado =
@@ -202,6 +203,13 @@ export function ReparacionesLista({
                       {equipo.marca ? " · " + equipo.marca : ""}
                       {equipo.modelo ? " " + equipo.modelo : ""}
                     </div>
+                    {equipo.servicio_id && (
+                      <div className="mt-0.5 text-sm text-muted-foreground">
+                        🛠️{" "}
+                        {servicioPorId.get(equipo.servicio_id)?.nombre ??
+                          "Servicio"}
+                      </div>
+                    )}
                     <div className="mt-0.5 text-sm text-muted-foreground">
                       👤 {equipo.clientes?.nombre || "Sin cliente"}
                       {equipo.tecnico_asignado
