@@ -125,8 +125,10 @@ export async function crearTurno(
     cliente_nombre: input.cliente_nombre,
     telefono: input.telefono || "",
     servicio: input.servicio,
-    servicio_id: input.servicio_id ?? null,
-    precio: input.precio ?? null,
+    // Columnas nuevas (0011): se omiten cuando no hay valor para no romper
+    // entornos con el esquema previo (p. ej. la base de E2E).
+    ...(input.servicio_id ? { servicio_id: input.servicio_id } : {}),
+    ...(input.precio != null ? { precio: input.precio } : {}),
     fecha,
     hora: input.hora,
     duracion: input.duracion ?? 60,
