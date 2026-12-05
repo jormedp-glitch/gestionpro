@@ -123,10 +123,18 @@ describe("GestionPeluqueria", () => {
     expect(screen.getByText(/Total del mes:/)).toHaveTextContent("$12.000");
   });
 
-  it("expone 'Editar' en cada turno para cambiar servicio/cliente", () => {
+  it("expone 'Editar' en los turnos no cobrados", () => {
     renderModulo();
 
-    expect(screen.getAllByRole("button", { name: /Editar/ })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: /Editar/ })).toHaveLength(2);
+  });
+
+  it("bloquea el turno cobrado (sin editar ni volver a cobrar)", () => {
+    renderModulo();
+
+    expect(screen.getByText("🔒 Cobrado")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Editar/ })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /Cobrar/ })).toHaveLength(2);
   });
 
   it("filtra por estado cobrado", async () => {

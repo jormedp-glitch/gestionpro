@@ -99,9 +99,12 @@ export function GestionPeluqueria({
   const [editar, setEditar] = useState<Turno | null>(null);
 
   const servicioPorId = new Map(servicios.map((s) => [s.id, s]));
-  const cobradoPorTurno = new Set(
-    cobros.map((c) => c.turno_id).filter((id): id is string => Boolean(id)),
+  // Cobro por turno: sirve para bloquear el turno y mostrar el monto real
+  // cobrado (el `precio` del turno puede ser 0 en turnos viejos).
+  const cobroPorTurno = new Map(
+    cobros.filter((c) => c.turno_id).map((c) => [c.turno_id as string, c]),
   );
+  const cobradoPorTurno = new Set(cobroPorTurno.keys());
 
   const totalMes = totalCobradoDelMes(cobros, hoy.slice(0, 7));
   const confirmados = turnos.filter((t) => t.estado === "confirmado").length;
@@ -232,8 +235,11 @@ export function GestionPeluqueria({
             const servicio = turno.servicio_id
               ? servicioPorId.get(turno.servicio_id)
               : undefined;
-            const precio = Number(turno.precio ?? servicio?.precio ?? 0);
-            const cobrado = cobradoPorTurno.has(turno.id);
+            const cobro = cobroPorTurno.get(turno.id);
+            const cobrado = Boolean(cobro);
+            const precio = Number(
+              cobro?.monto ?? turno.precio ?? servicio?.precio ?? 0,
+            );
             const atendido = turno.estado === "completado";
             return (
               <Card key={turno.id} className="p-4">
@@ -271,30 +277,39 @@ export function GestionPeluqueria({
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditar(turno)}
-                      className="rounded-[10px]"
-                    >
-                      ✏️ Editar
-                    </Button>
-                    {turno.estado === "confirmado" && (
-                      <AtenderTurnoBoton
-                        slug={slug}
-                        turnoId={turno.id}
-                        onToast={showToast}
-                      />
-                    )}
-                    {!cobrado && (
-                      <Button
-                        variant="accent"
-                        size="sm"
-                        onClick={() => setCobrar(turno)}
-                        className="rounded-[10px] font-bold"
+                    {cobrado ? (
+                      <span
+                        className="rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground"
+                        title="El turno ya está cobrado: no se puede editar ni volver a cobrar"
                       >
-                        💵 Cobrar
-                      </Button>
+                        🔒 Cobrado
+                      </span>
+                    ) : (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setEditar(turno)}
+                          className="rounded-[10px]"
+                        >
+                          ✏️ Editar
+                        </Button>
+                        {turno.estado === "confirmado" && (
+                          <AtenderTurnoBoton
+                            slug={slug}
+                            turnoId={turno.id}
+                            onToast={showToast}
+                          />
+                        )}
+                        <Button
+                          variant="accent"
+                          size="sm"
+                          onClick={() => setCobrar(turno)}
+                          className="rounded-[10px] font-bold"
+                        >
+                          💵 Cobrar
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>
