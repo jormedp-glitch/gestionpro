@@ -127,6 +127,15 @@ describe("GestionProfesor", () => {
     expect(screen.getByText("+ Nuevo Alumno")).toBeInTheDocument();
   });
 
+  it("enlaza a la ficha del alumno para asignar rutina", () => {
+    renderModulo();
+
+    const links = screen.getAllByRole("link", { name: /Asignar rutina/ });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute("href", "/profe-test/gym/alumnos/c1");
+    expect(links[1]).toHaveAttribute("href", "/profe-test/gym/alumnos/c2");
+  });
+
   it("ofrece el alta de alumno desde el estado vacío", async () => {
     const user = userEvent.setup();
     renderModulo([]);

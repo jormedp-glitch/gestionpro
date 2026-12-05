@@ -22,7 +22,7 @@ import { estadoPorVencimiento } from "@/lib/domain/cuotas";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
 import { Badge } from "@/lib/ui/badge";
-import { Button } from "@/lib/ui/button";
+import { Button, buttonVariants } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
 import { EmptyState } from "@/lib/ui/empty-state";
 import { Input } from "@/lib/ui/input";
@@ -209,14 +209,28 @@ export function GestionProfesor({
                           )}
                         </p>
                       </div>
-                      <Button
-                        variant="accent"
-                        size="sm"
-                        onClick={() => setCobrarA(alumno)}
-                        className="shrink-0 rounded-[10px] font-bold"
-                      >
-                        💵 Cobrar
-                      </Button>
+                      <div className="flex shrink-0 flex-col items-end gap-2">
+                        <Button
+                          variant="accent"
+                          size="sm"
+                          onClick={() => setCobrarA(alumno)}
+                          className="rounded-[10px] font-bold"
+                        >
+                          💵 Cobrar
+                        </Button>
+                        {/* La asignación de rutina vive en la ficha del alumno
+                            (DetalleAlumno): el módulo consolidado la expone
+                            acá para no perder el flujo. */}
+                        <a
+                          href={`/${slug}/gym/alumnos/${alumno.cliente_id}`}
+                          className={cn(
+                            buttonVariants({ variant: "outline", size: "sm" }),
+                            "rounded-[10px]",
+                          )}
+                        >
+                          🏋️ Asignar rutina
+                        </a>
+                      </div>
                     </div>
                   </Card>
                 );
