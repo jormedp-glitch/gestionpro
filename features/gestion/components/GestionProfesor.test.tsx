@@ -1,0 +1,150 @@
+// features/gestion/components/GestionProfesor.test.tsx
+//
+// Módulo de profesor: alumnos con cuota/vence/estado, cobro en el contexto del
+// alumno y sección interna de entrenamientos (sin pestaña Cobros).
+
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/features/cobros/actions/cobros", () => ({
+  registrarCobro: vi.fn(),
+  registrarPagoAlumno: vi.fn(),
+}));
+vi.mock("@/features/gym/actions/alumnos", () => ({
+  agregarAlumno: vi.fn(),
+  actualizarAlumno: vi.fn(),
+  eliminarAlumno: vi.fn(),
+  regenerarCodigoAcceso: vi.fn(),
+}));
+vi.mock("@/lib/ui/toast", () => ({ toast: vi.fn(), Toaster: () => null }));
+vi.mock("@/features/gym/components/RutinasGym", () => ({
+  RutinasGym: () => <div data-testid="rutinas" />,
+}));
+vi.mock("@/features/gym/components/BibliotecaEjercicios", () => ({
+  BibliotecaEjercicios: () => <div data-testid="biblioteca" />,
+}));
+
+import { GestionProfesor } from "./GestionProfesor";
+import type { GymAlumno } from "@/features/gym/data/gym";
+
+const HOY = "2026-09-25";
+
+const ALUMNOS: GymAlumno[] = [
+  {
+    cliente_id: "c1",
+    negocio_id: "negocio-1",
+    objetivo: null,
+    notas: null,
+    altura_cm: null,
+    fecha_nac: null,
+    portal_token: "token-1",
+    codigo_acceso: null,
+    created_at: "2026-01-01T00:00:00Z",
+    cliente: {
+      nombre: "Ana",
+      telefono: "11 5555-0000",
+      email: null,
+      plan: "Mensual",
+      cuota: 15000,
+      vence: "2026-10-10",
+      estado: "activo",
+      frecuencia_unidad: "mes",
+      frecuencia_intervalo: 1,
+    },
+  },
+  {
+    cliente_id: "c2",
+    negocio_id: "negocio-1",
+    objetivo: null,
+    notas: null,
+    altura_cm: null,
+    fecha_nac: null,
+    portal_token: "token-2",
+    codigo_acceso: null,
+    created_at: "2026-01-02T00:00:00Z",
+    cliente: {
+      nombre: "Beto",
+      telefono: null,
+      email: null,
+      plan: null,
+      cuota: 10000,
+      vence: "2026-09-01",
+      estado: "activo",
+      frecuencia_unidad: "mes",
+      frecuencia_intervalo: 1,
+    },
+  },
+];
+
+function renderModulo(alumnos: GymAlumno[] = ALUMNOS) {
+  return render(
+    <GestionProfesor
+      slug="profe-test"
+      alumnos={alumnos}
+      rutinas={[]}
+      ejercicios={[]}
+      cobros={[]}
+      hoy={HOY}
+    />,
+  );
+}
+
+describe("GestionProfesor", () => {
+  it("lista alumnos con cuota, vence y estado derivado", () => {
+    renderModulo();
+
+    expect(screen.getByText("Ana")).toBeInTheDocument();
+    expect(screen.getByText("Beto")).toBeInTheDocument();
+    expect(screen.getByText(/10\/10\/2026/)).toBeInTheDocument();
+    expect(screen.getByText(/01\/09\/2026/)).toBeInTheDocument();
+    expect(screen.getByText("Al día")).toBeInTheDocument();
+    expect(screen.getByText("Vencido")).toBeInTheDocument();
+    expect(screen.getByText("$15.000")).toBeInTheDocument();
+    expect(screen.getAllByText("Cada mes")).toHaveLength(2);
+  });
+
+  it("cobra en el contexto del alumno con monto y concepto prellenados", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    await user.click(screen.getAllByRole("button", { name: /Cobrar/ })[0]);
+
+    expect(screen.getByText("💵 Registrar cobro")).toBeInTheDocument();
+    // Cero tipeo: cuota + plan del alumno viajan como valores iniciales.
+    expect(screen.getByRole("textbox", { name: "Monto" })).toHaveValue("15000");
+    expect(screen.getByRole("textbox", { name: "Concepto" })).toHaveValue(
+      "Cuota Mensual",
+    );
+  });
+
+  it("abre el alta de alumno desde el header", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    await user.click(screen.getByRole("button", { name: "+ Agregar" }));
+
+    expect(screen.getByText("+ Nuevo Alumno")).toBeInTheDocument();
+  });
+
+  it("ofrece el alta de alumno desde el estado vacío", async () => {
+    const user = userEvent.setup();
+    renderModulo([]);
+
+    expect(screen.getByText("Sin alumnos todavía")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "+ Agregar alumno" }));
+
+    expect(screen.getByText("+ Nuevo Alumno")).toBeInTheDocument();
+  });
+
+  it("la sección Entrenamientos reusa rutinas y biblioteca", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    await user.click(screen.getByRole("button", { name: "Entrenamientos" }));
+
+    expect(screen.getByTestId("rutinas")).toBeInTheDocument();
+    expect(screen.getByTestId("biblioteca")).toBeInTheDocument();
+    expect(screen.queryByText("Ana")).not.toBeInTheDocument();
+  });
+});

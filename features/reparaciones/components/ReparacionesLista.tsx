@@ -12,10 +12,13 @@
 import { useState } from "react";
 import { ESTADOS, ESTADOS_CONTADORES } from "@/lib/domain/estados-reparacion";
 import { formatARS } from "@/lib/domain/formato";
+import { ServiciosCatalogo } from "@/features/servicios/components/ServiciosCatalogo";
+import type { Servicio } from "@/features/servicios/data/servicios";
 import { Badge } from "@/lib/ui/badge";
 import { buttonVariants } from "@/lib/ui/button";
 import { EmptyState } from "@/lib/ui/empty-state";
 import { Input } from "@/lib/ui/input";
+import { toast, Toaster } from "@/lib/ui/toast";
 import { cn } from "@/lib/ui/utils";
 import type { EquipoConCliente } from "@/features/reparaciones/data/reparaciones";
 
@@ -34,12 +37,17 @@ function colorDias(d: number) {
 export function ReparacionesLista({
   slug,
   equipos,
+  servicios,
 }: {
   slug: string;
   equipos: EquipoConCliente[];
+  /** Catálogo del taller: alta/edición del precio de los servicios. */
+  servicios: Servicio[];
 }) {
   const [filtroEstado, setFiltroEstado] = useState("todos");
   const [busqueda, setBusqueda] = useState("");
+  const [mostrarCatalogo, setMostrarCatalogo] = useState(false);
+  const showToast = (msg: string) => toast(msg, { duration: 3000 });
 
   const equiposFiltrados = equipos.filter((e) => {
     const coincideEstado =
@@ -67,13 +75,32 @@ export function ReparacionesLista({
             {equipos.length} equipos en total
           </p>
         </div>
-        <a
-          href={"/" + slug + "/reparaciones/nuevo"}
-          className={cn(buttonVariants({ variant: "accent" }), "rounded-lg")}
-        >
-          + Nueva reparación
-        </a>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setMostrarCatalogo((v) => !v)}
+            className={cn(buttonVariants({ variant: "outline" }), "rounded-lg")}
+          >
+            ⚙️ Revisar servicios
+          </button>
+          <a
+            href={"/" + slug + "/reparaciones/nuevo"}
+            className={cn(buttonVariants({ variant: "accent" }), "rounded-lg")}
+          >
+            + Nueva reparación
+          </a>
+        </div>
       </div>
+
+      {mostrarCatalogo && (
+        <div className="mb-6 rounded-xl border border-border bg-card p-4">
+          <ServiciosCatalogo
+            slug={slug}
+            servicios={servicios}
+            onToast={showToast}
+          />
+        </div>
+      )}
 
       <div className="mb-6 grid grid-cols-4 gap-2">
         {ESTADOS_CONTADORES.map((val) => {
@@ -207,6 +234,8 @@ export function ReparacionesLista({
           })}
         </div>
       )}
+
+      <Toaster />
     </div>
   );
 }

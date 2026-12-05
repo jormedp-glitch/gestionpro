@@ -1,0 +1,175 @@
+// features/gestion/components/GestionPeluqueria.test.tsx
+//
+// Módulo de peluquería: contadores confirmado/atendido/cobrado, total del mes,
+// filtro por estado y cobro en contexto del turno (precio del servicio).
+
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/features/turnos/actions/turnos", () => ({
+  completarTurno: vi.fn(),
+}));
+vi.mock("@/features/cobros/actions/cobros", () => ({
+  registrarCobroContexto: vi.fn(),
+}));
+vi.mock("@/features/clientes/actions/clientes", () => ({
+  agregarClienteSimple: vi.fn(),
+}));
+vi.mock("@/features/turnos/components/NuevoTurnoModal", () => ({
+  NuevoTurnoModal: () => null,
+}));
+vi.mock("@/features/servicios/components/ServiciosCatalogo", () => ({
+  ServiciosCatalogo: () => <div data-testid="catalogo" />,
+}));
+vi.mock("@/lib/ui/toast", () => ({ toast: vi.fn(), Toaster: () => null }));
+
+import { GestionPeluqueria } from "./GestionPeluqueria";
+import type { Turno } from "@/features/turnos/data/turnos";
+import type { Servicio } from "@/features/servicios/data/servicios";
+import type { Cobro } from "@/features/cobros/data/cobros";
+
+const HOY = "2026-09-25";
+
+function turno(parcial: Partial<Turno>): Turno {
+  return {
+    id: "t1",
+    negocio_id: "negocio-1",
+    cliente_id: null,
+    cliente_nombre: "Cliente A",
+    created_at: null,
+    duracion: 30,
+    estado: "confirmado",
+    fecha: HOY,
+    hora: "10:00",
+    lugar: null,
+    notas: null,
+    servicio: "Corte",
+    servicio_id: "s1",
+    precio: 12000,
+    telefono: null,
+    ...parcial,
+  };
+}
+
+const SERVICIOS: Servicio[] = [
+  {
+    id: "s1",
+    negocio_id: "negocio-1",
+    nombre: "Corte",
+    precio: 12000,
+    duracion_min: 30,
+    activo: true,
+    orden: 1,
+    created_at: "2026-01-01T00:00:00Z",
+  },
+];
+
+const COBROS: Cobro[] = [
+  {
+    id: "c1",
+    negocio_id: "negocio-1",
+    cliente_id: null,
+    turno_id: "t3",
+    equipo_id: null,
+    monto: 12000,
+    concepto: "Corte",
+    medio_pago: "efectivo",
+    fecha: HOY,
+    created_at: "2026-09-25T10:00:00Z",
+  },
+];
+
+const TURNOS: Turno[] = [
+  turno({ id: "t1", cliente_nombre: "Cliente A" }),
+  turno({
+    id: "t2",
+    cliente_nombre: "Cliente B",
+    estado: "completado",
+    hora: "11:00",
+  }),
+  turno({
+    id: "t3",
+    cliente_nombre: "Cliente C",
+    estado: "completado",
+    hora: "12:00",
+  }),
+];
+
+function renderModulo() {
+  return render(
+    <GestionPeluqueria
+      slug="pelo-test"
+      negocioNombre="Peluquería Test"
+      turnos={TURNOS}
+      clientes={[]}
+      servicios={SERVICIOS}
+      cobros={COBROS}
+      hoy={HOY}
+    />,
+  );
+}
+
+describe("GestionPeluqueria", () => {
+  it("muestra contadores y total del mes", () => {
+    renderModulo();
+
+    const confirmados = screen.getByRole("button", { name: /Confirmados/ });
+    const atendidos = screen.getByRole("button", { name: /Atendidos/ });
+    const cobrados = screen.getByRole("button", { name: /Cobrados/ });
+    expect(within(confirmados).getByText("1")).toBeInTheDocument();
+    expect(within(atendidos).getByText("2")).toBeInTheDocument();
+    expect(within(cobrados).getByText("1")).toBeInTheDocument();
+    expect(screen.getByText(/Total del mes:/)).toHaveTextContent("$12.000");
+  });
+
+  it("filtra por estado cobrado", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    await user.click(screen.getByRole("button", { name: /Cobrados/ }));
+
+    expect(screen.getByText("Cliente C")).toBeInTheDocument();
+    expect(screen.queryByText("Cliente A")).not.toBeInTheDocument();
+    expect(screen.queryByText("Cliente B")).not.toBeInTheDocument();
+  });
+
+  it("busca por cliente", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    await user.type(
+      screen.getByRole("searchbox", { name: "Buscar turnos" }),
+      "B",
+    );
+
+    expect(screen.getByText("Cliente B")).toBeInTheDocument();
+    expect(screen.queryByText("Cliente A")).not.toBeInTheDocument();
+  });
+
+  it("abre el alta simple de cliente (sin plan/cuota)", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    await user.click(screen.getByRole("button", { name: "+ Agregar cliente" }));
+
+    expect(screen.getByText("+ Nuevo cliente")).toBeInTheDocument();
+    expect(screen.getByLabelText("Nombre del cliente")).toBeInTheDocument();
+    expect(screen.getByLabelText("Teléfono del cliente")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email del cliente")).toBeInTheDocument();
+    // No hay campos de membresía en el alta de peluquería.
+    expect(screen.queryByLabelText(/Cuota/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Plan/)).not.toBeInTheDocument();
+  });
+
+  it("'Cobrar' abre el cobro en contexto con el precio del servicio", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    const botones = screen.getAllByRole("button", { name: /Cobrar/ });
+    await user.click(botones[0]);
+
+    expect(screen.getByText("💵 Registrar cobro")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Monto" })).toHaveValue("12000");
+  });
+});

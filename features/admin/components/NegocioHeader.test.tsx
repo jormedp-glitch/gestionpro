@@ -1,8 +1,10 @@
 // features/admin/components/NegocioHeader.test.tsx
 //
-// Tests del header compartido (issue #183): dentro del shell las tabs de
-// vista delegan en `onVista` (botones); fuera del shell (rutas) son links
-// con `?vista=`; la sección activa se marca y "Usuarios" es solo del owner.
+// Tests del header compartido (issue #183 + navegación por rubro): el core es
+// Dashboard · Agenda · Caja y hay EXACTAMENTE UNA entrada de gestión por
+// rubro (profesor→Alumnos, peluquería→Servicios, taller→Reparaciones). Las
+// viejas pestañas Cobros/Clientes/Rutinas ya no se muestran. Dentro del shell
+// las vistas son botones; en rutas con guard son links con `?vista=`.
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -47,7 +49,7 @@ function renderHeader({
   );
 }
 
-describe("NegocioHeader (issue #183: sección activa y vuelta)", () => {
+describe("NegocioHeader (navegación por rubro)", () => {
   it("con onVista, click en una tab de vista delega la vista correcta", async () => {
     const user = userEvent.setup();
     const onVista = vi.fn();
@@ -60,7 +62,7 @@ describe("NegocioHeader (issue #183: sección activa y vuelta)", () => {
     expect(onVista).toHaveBeenCalledWith("gastos");
   });
 
-  it("sin onVista, las tabs de vista son links con ?vista= (dashboard sin query)", () => {
+  it("sin onVista, las tabs del core son links con ?vista= (dashboard sin query)", () => {
     renderHeader();
 
     expect(
@@ -80,7 +82,51 @@ describe("NegocioHeader (issue #183: sección activa y vuelta)", () => {
     );
   });
 
-  it("marca solo la sección activa (botones del shell)", () => {
+  it("peluquería: una sola entrada de gestión 'Servicios' a /gestion", () => {
+    renderHeader({ rubro: "peluqueria" });
+
+    expect(screen.getByRole("link", { name: /Servicios/ })).toHaveAttribute(
+      "href",
+      "/taller-test/gestion",
+    );
+    for (const vieja of [/Clientes/, /Cobros/, /Rutinas/]) {
+      expect(
+        screen.queryByRole("link", { name: vieja }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: vieja }),
+      ).not.toBeInTheDocument();
+    }
+  });
+
+  it("profesor: una sola entrada de gestión 'Alumnos' a /gestion", () => {
+    renderHeader({ rubro: "profesor" });
+
+    expect(screen.getByRole("link", { name: /Alumnos/ })).toHaveAttribute(
+      "href",
+      "/taller-test/gestion",
+    );
+    expect(
+      screen.queryByRole("link", { name: /Entrenamientos/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Rutinas/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("servicio técnico: 'Reparaciones' apunta a su ruta existente", () => {
+    renderHeader({ rubro: "servicio_tecnico" });
+
+    expect(screen.getByRole("link", { name: /Reparaciones/ })).toHaveAttribute(
+      "href",
+      "/taller-test/reparaciones",
+    );
+    expect(
+      screen.queryByRole("link", { name: /Servicios/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("marca la sección activa (botones del shell)", () => {
     renderHeader({ activa: "agenda", onVista: vi.fn() });
 
     expect(screen.getByRole("button", { name: /Agenda/ })).toHaveClass(
@@ -93,29 +139,21 @@ describe("NegocioHeader (issue #183: sección activa y vuelta)", () => {
     );
   });
 
-  it("marca solo la sección activa (links de ruta: Reparaciones)", () => {
+  it("marca la gestión activa en su ruta", () => {
+    renderHeader({ rubro: "peluqueria", activa: "gestion" });
+
+    expect(screen.getByRole("link", { name: /Servicios/ })).toHaveClass(
+      "bg-accent/15",
+      "text-accent-ink",
+    );
+  });
+
+  it("marca Reparaciones activa en su ruta", () => {
     renderHeader({ rubro: "servicio_tecnico", activa: "reparaciones" });
 
     expect(screen.getByRole("link", { name: /Reparaciones/ })).toHaveClass(
       "bg-accent/15",
       "text-accent-ink",
-    );
-    expect(screen.getByRole("link", { name: /Dashboard/ })).toHaveClass(
-      "bg-transparent",
-      "text-muted-foreground",
-    );
-    expect(screen.getByRole("link", { name: /Caja/ })).toHaveClass(
-      "bg-transparent",
-      "text-muted-foreground",
-    );
-  });
-
-  it("servicio técnico incluye Agenda con el deep link ?vista=agenda (#189)", () => {
-    renderHeader({ rubro: "servicio_tecnico" });
-
-    expect(screen.getByRole("link", { name: /Agenda/ })).toHaveAttribute(
-      "href",
-      "/taller-test?vista=agenda",
     );
   });
 
@@ -136,7 +174,7 @@ describe("NegocioHeader (issue #183: sección activa y vuelta)", () => {
   });
 });
 
-describe("NegocioHeader (SDD rubro-profesor: disciplina + icono + tabs)", () => {
+describe("NegocioHeader (disciplina + icono)", () => {
   it("profesor: 'Nombre — Disciplina' solo con profesor y disciplina no vacía", () => {
     renderHeader({
       rubro: "profesor",
@@ -181,21 +219,5 @@ describe("NegocioHeader (SDD rubro-profesor: disciplina + icono + tabs)", () => 
     renderHeader({ rubro: "profesor" });
 
     expect(screen.getByText("🏃")).toBeInTheDocument();
-  });
-
-  it("profesor sin onVista: tabs links 'Alumnos' y 'Entrenamientos' con ?vista= de vista gym", () => {
-    renderHeader({ rubro: "profesor" });
-
-    expect(screen.getByRole("link", { name: /Alumnos/ })).toHaveAttribute(
-      "href",
-      "/taller-test?vista=alumnos",
-    );
-    expect(
-      screen.getByRole("link", { name: /Entrenamientos/ }),
-    ).toHaveAttribute("href", "/taller-test?vista=rutinas");
-    // Terminología de gym no aparece para profesor.
-    expect(
-      screen.queryByRole("link", { name: /Rutinas/ }),
-    ).not.toBeInTheDocument();
   });
 });

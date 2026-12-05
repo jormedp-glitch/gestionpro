@@ -73,19 +73,56 @@ export function estadoPorVencimiento(
   return "activo";
 }
 
+/** Unidades de frecuencia de membresía (migración 0011). */
+export type FrecuenciaUnidad = "dia" | "semana" | "mes" | "anio";
+
+/** Suma `anios` años con clamp de fin de mes (29/02 → 28/02 no bisiesto). */
+function sumarAnios(dias: number, anios: number): number {
+  const fecha = new Date(dias * MS_POR_DIA);
+  const anio = fecha.getUTCFullYear() + anios;
+  const mes = fecha.getUTCMonth();
+  const dia = fecha.getUTCDate();
+  const ultimoDiaDestino = new Date(Date.UTC(anio, mes + 1, 0)).getUTCDate();
+  return Date.UTC(anio, mes, Math.min(dia, ultimoDiaDestino)) / MS_POR_DIA;
+}
+
 /**
- * Próximo vencimiento al registrar el pago: si el `vence` ya pasó (o es
- * null/vacío/inválido) → hoy + 1 mes; si no → un mes más desde el `vence`
- * actual. Siempre con clamp de fin de mes y cruce de año natural.
+ * Próximo vencimiento al registrar el pago según la frecuencia de la
+ * membresía (profesor/gimnasio). Si el `vence` ya pasó (o es
+ * null/vacío/inválido) la base es hoy; si no, el `vence` actual. `intervalo`
+ * es la cantidad de unidades a sumar (mínimo 1). Mismo criterio honesto de
+ * fechas que el resto del módulo (UTC, sin Date.now()).
  */
-export function proximoVencimiento(
+export function proximoVencimientoPorFrecuencia(
   vence: string | null | undefined,
   hoy: string,
+  unidad: FrecuenciaUnidad = "mes",
+  intervalo = 1,
 ): string {
   const diasHoy = aDiasUTC(hoy);
   // Sin ancla válida no hay cálculo posible: se devuelve `hoy` sin cambios.
   if (diasHoy === null) return hoy;
   const diasVence = aDiasUTC(vence ?? "");
   const base = diasVence === null || diasVence < diasHoy ? diasHoy : diasVence;
-  return aFechaISO(sumarUnMes(base));
+  const paso = Math.max(1, Math.trunc(intervalo) || 1);
+
+  if (unidad === "dia") return aFechaISO(base + paso);
+  if (unidad === "semana") return aFechaISO(base + paso * 7);
+  if (unidad === "anio") return aFechaISO(sumarAnios(base, paso));
+
+  // Mes: se aplica `paso` veces el clamp de fin de mes.
+  let dias = base;
+  for (let i = 0; i < paso; i += 1) dias = sumarUnMes(dias);
+  return aFechaISO(dias);
+}
+
+/**
+ * Próximo vencimiento mensual (compatibilidad v1): el comportamiento previo
+ * del pago de cuota. Delega en la frecuencia con unidad mes / intervalo 1.
+ */
+export function proximoVencimiento(
+  vence: string | null | undefined,
+  hoy: string,
+): string {
+  return proximoVencimientoPorFrecuencia(vence, hoy, "mes", 1);
 }

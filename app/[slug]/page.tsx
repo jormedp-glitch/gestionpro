@@ -11,6 +11,7 @@ import { requireNegocio } from "@/lib/server/negocio";
 import { getClientesDeNegocio } from "@/features/clientes/data/clientes";
 import { getCobrosDeNegocio } from "@/features/cobros/data/cobros";
 import { getTurnosDeNegocio } from "@/features/turnos/data/turnos";
+import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
 import { getGastosDeNegocio } from "@/features/gastos/data/gastos";
 import {
   getAlumnosDeNegocio,
@@ -27,13 +28,11 @@ import type { Vista } from "@/features/admin/components/NegocioHeader";
 // Vistas válidas para `?vista=` (issue #183): el shell solo inicializa en
 // estas secciones; cualquier otro valor cae en dashboard. El `satisfies`
 // avisa en compile-time si el shell suma una vista nueva.
+// La gestión vive en sus rutas (/gestion, /reparaciones); el shell solo
+// expone el core común. Cualquier ?vista= legacy cae en dashboard.
 const VISTAS_VALIDAS = [
   "dashboard",
   "agenda",
-  "clientes",
-  "alumnos",
-  "rutinas",
-  "cobros",
   "gastos",
 ] as const satisfies readonly Vista[];
 
@@ -67,6 +66,7 @@ export default async function NegocioPage({
   // fuente de la unión de rubros gym-core); el flag se resuelve antes del
   // Promise.all para no serializar el segundo fetch.
   const esGymCore = esRubroGymCore(negocio.rubro);
+  const esPeluqueria = negocio.rubro === "peluqueria";
 
   const [
     clientes,
@@ -77,6 +77,7 @@ export default async function NegocioPage({
     progreso,
     rutinas,
     ejercicios,
+    servicios,
   ] = await Promise.all([
     getClientesDeNegocio(negocio.id),
     getTurnosDeNegocio(negocio.id),
@@ -87,6 +88,8 @@ export default async function NegocioPage({
     esGymCore ? getProgresoDeNegocio(negocio.id) : Promise.resolve([]),
     esGymCore ? getRutinasDeNegocio(negocio.id) : Promise.resolve([]),
     esGymCore ? getEjerciciosDeNegocio(negocio.id) : Promise.resolve([]),
+    // Peluquería: catálogo para el alta/edición de turnos desde la agenda.
+    esPeluqueria ? getServiciosDeNegocio(negocio.id) : Promise.resolve([]),
   ]);
 
   const hoy = new Date().toISOString().split("T")[0];
@@ -121,6 +124,7 @@ export default async function NegocioPage({
       progreso={progreso}
       rutinas={rutinas}
       ejercicios={ejercicios}
+      servicios={servicios}
       vistaInicial={vistaInicial}
     />
   );

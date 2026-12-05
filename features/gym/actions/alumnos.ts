@@ -107,6 +107,8 @@ export async function agregarAlumno(
   }
 
   revalidatePath(`/${input.slug}`);
+  // El alta también se dispara desde el módulo consolidado /gestion (profesor).
+  revalidatePath(`/${input.slug}/gestion`);
   return { ok: true };
 }
 

@@ -15,7 +15,11 @@ import { createClient } from "@/lib/supabase/server";
 export interface Cobro {
   id: string;
   negocio_id: string;
-  cliente_id: string;
+  /** Nullable desde 0011: cobros de mostrador sin cliente registrado. */
+  cliente_id: string | null;
+  /** Contexto del cobro (peluquería/taller): turno o equipo. */
+  turno_id: string | null;
+  equipo_id: string | null;
   monto: number;
   concepto: string | null;
   medio_pago: string;

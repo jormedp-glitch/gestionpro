@@ -23,6 +23,8 @@ function cobro(parcial: Partial<Cobro>): Cobro {
     id: "cobro-1",
     negocio_id: "negocio-1",
     cliente_id: "cliente-1",
+    turno_id: null,
+    equipo_id: null,
     monto: 15000,
     concepto: "Cuota septiembre",
     medio_pago: "transferencia",

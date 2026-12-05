@@ -47,6 +47,8 @@ export interface Equipo {
   id: string;
   negocio_id: string;
   cliente_id: string | null;
+  /** Servicio del catálogo aplicado a la reparación (migración 0011). */
+  servicio_id: string | null;
   numero_orden: string;
   /** Capability del seguimiento público (migración 0002): viaja en el link ?token=. */
   acceso_token: string;

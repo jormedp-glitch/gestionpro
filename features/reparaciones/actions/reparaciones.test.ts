@@ -120,6 +120,7 @@ describe("marcarEntregado (issue #177)", () => {
     expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith({
       negocio_id: "negocio-1",
       cliente_id: "cliente-1",
+      equipo_id: "equipo-1",
       monto: 47000,
       concepto: "Reparación 0001 — Notebook Samsung Galaxy Book",
       medio_pago: "transferencia",
@@ -149,9 +150,9 @@ describe("marcarEntregado (issue #177)", () => {
     );
   });
 
-  it("sin cliente_id: NO inserta cobro y la entrega sigue siendo exitosa", async () => {
+  it("sin cliente_id: registra el cobro imputado al equipo (cliente_id null)", async () => {
     encolarFlujo({ ...EQUIPO, cliente_id: null, clientes: null });
-    const spyError = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.encolar("cobros", { data: null, error: null });
 
     const result = await marcarEntregado(
       { ok: false },
@@ -164,9 +165,12 @@ describe("marcarEntregado (issue #177)", () => {
     );
 
     expect(result).toEqual({ ok: true });
-    expect(db.consultas("cobros")).toHaveLength(0);
-    expect(spyError).toHaveBeenCalledWith(
-      "[marcarEntregado] sin cliente: no se registra el cobro de la reparación",
+    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cliente_id: null,
+        equipo_id: "equipo-1",
+        monto: 47000,
+      }),
     );
     expect(mockRevalidatePath).toHaveBeenCalledWith("/taller-test");
   });

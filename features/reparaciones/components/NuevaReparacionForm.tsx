@@ -22,11 +22,14 @@ import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Button } from "@/lib/ui/button";
 import { Input } from "@/lib/ui/input";
 import type { ClienteOpcion } from "@/features/reparaciones/data/reparaciones";
+import type { Servicio } from "@/features/servicios/data/servicios";
 
 interface FormularioReparacion {
   cliente_id: string;
   cliente_nombre: string;
   cliente_telefono: string;
+  servicio_id: string;
+  presupuesto: string;
   categoria: string;
   marca: string;
   modelo: string;
@@ -42,6 +45,8 @@ const FORM_INICIAL: FormularioReparacion = {
   cliente_id: "",
   cliente_nombre: "",
   cliente_telefono: "",
+  servicio_id: "",
+  presupuesto: "",
   categoria: "",
   marca: "",
   modelo: "",
@@ -57,10 +62,12 @@ export function NuevaReparacionForm({
   slug,
   clientes,
   categorias,
+  servicios,
 }: {
   slug: string;
   clientes: ClienteOpcion[];
   categorias: readonly string[];
+  servicios: Servicio[];
 }) {
   const router = useRouter();
   const [state, formAction, pending] = useActionState(crearReparacion, {
@@ -247,6 +254,61 @@ export function NuevaReparacionForm({
           <h2 className="mb-3 font-semibold">💻 Equipo</h2>
 
           <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2">
+              <label
+                htmlFor="servicio"
+                className="mb-1 block text-xs text-muted-foreground"
+              >
+                Servicio (opcional)
+              </label>
+              <select
+                name="servicio_id"
+                id="servicio"
+                value={form.servicio_id}
+                onChange={(e) => {
+                  const servicio = servicios.find(
+                    (s) => s.id === e.target.value,
+                  );
+                  setForm((f) => ({
+                    ...f,
+                    servicio_id: e.target.value,
+                    // Prefill del presupuesto con el precio del servicio.
+                    presupuesto: servicio
+                      ? String(servicio.precio)
+                      : f.presupuesto,
+                  }));
+                }}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="">Sin servicio</option>
+                {servicios.map((servicio) => (
+                  <option key={servicio.id} value={servicio.id}>
+                    {servicio.nombre} — ${servicio.precio} ·{" "}
+                    {servicio.duracion_min} min
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="col-span-2">
+              <label
+                htmlFor="presupuesto"
+                className="mb-1 block text-xs text-muted-foreground"
+              >
+                Presupuesto inicial
+              </label>
+              <Input
+                type="number"
+                inputMode="decimal"
+                name="presupuesto"
+                id="presupuesto"
+                min={0}
+                placeholder="Opcional — se sugiere desde el servicio"
+                value={form.presupuesto}
+                onChange={(e) => setCampo("presupuesto", e.target.value)}
+              />
+            </div>
+
             <div className="col-span-2">
               <label
                 htmlFor="categoria"

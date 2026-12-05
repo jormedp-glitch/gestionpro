@@ -38,6 +38,8 @@ const TURNO: Turno = {
   lugar: "Sala 3",
   notas: null,
   servicio: "Clase",
+  servicio_id: null,
+  precio: null,
   telefono: null,
 };
 

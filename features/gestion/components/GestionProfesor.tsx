@@ -1,0 +1,288 @@
+// features/gestion/components/GestionProfesor.tsx
+//
+// Módulo único de gestión del profesor/gimnasio: alumnos con cuota, vence y
+// estado, cobro de la cuota EN el contexto del alumno (sin pestaña "Cobros")
+// y entrenamientos (rutinas + biblioteca) como sección interna. Un solo
+// acceso desde la navegación; el cobro nunca obliga a salir del módulo.
+
+"use client";
+
+import { useState } from "react";
+import { RutinasGym } from "@/features/gym/components/RutinasGym";
+import { BibliotecaEjercicios } from "@/features/gym/components/BibliotecaEjercicios";
+import { AlumnoModal } from "@/features/gym/components/AlumnoModal";
+import { RegistrarCobroModal } from "@/features/cobros/components/RegistrarCobroModal";
+import type {
+  GymAlumno,
+  GymEjercicio,
+  GymRutina,
+} from "@/features/gym/data/gym";
+import type { Cobro } from "@/features/cobros/data/cobros";
+import { estadoPorVencimiento } from "@/lib/domain/cuotas";
+import { formatARS, formatFecha } from "@/lib/domain/formato";
+import { totalCobradoDelMes } from "@/lib/domain/ingresos";
+import { Badge } from "@/lib/ui/badge";
+import { Button } from "@/lib/ui/button";
+import { Card } from "@/lib/ui/card";
+import { EmptyState } from "@/lib/ui/empty-state";
+import { Input } from "@/lib/ui/input";
+import { toast, Toaster } from "@/lib/ui/toast";
+import { cn } from "@/lib/ui/utils";
+
+type Seccion = "alumnos" | "entrenamientos";
+
+const ETIQUETA_ESTADO: Record<string, { texto: string; clase: string }> = {
+  activo: {
+    texto: "Al día",
+    clase: "bg-emerald-400/15 text-emerald-700 dark:text-emerald-400",
+  },
+  vence_pronto: {
+    texto: "Vence pronto",
+    clase: "bg-amber-400/15 text-amber-700 dark:text-amber-400",
+  },
+  vencido: {
+    texto: "Vencido",
+    clase: "bg-red-400/15 text-red-600 dark:text-red-400",
+  },
+};
+
+const UNIDAD_FRECUENCIA: Record<string, string> = {
+  dia: "día",
+  semana: "semana",
+  mes: "mes",
+  anio: "año",
+};
+
+function textoFrecuencia(unidad: string | null, intervalo: number | null) {
+  const u = UNIDAD_FRECUENCIA[unidad ?? "mes"] ?? "mes";
+  const n = intervalo ?? 1;
+  return n === 1 ? `Cada ${u}` : `Cada ${n} ${u}s`;
+}
+
+export function GestionProfesor({
+  slug,
+  alumnos,
+  rutinas,
+  ejercicios,
+  cobros,
+  hoy,
+}: {
+  slug: string;
+  alumnos: GymAlumno[];
+  rutinas: GymRutina[];
+  ejercicios: GymEjercicio[];
+  cobros: Cobro[];
+  hoy: string;
+}) {
+  const showToast = (msg: string) => toast(msg, { duration: 3000 });
+  const [seccion, setSeccion] = useState<Seccion>("alumnos");
+  const [busqueda, setBusqueda] = useState("");
+  const [cobrarA, setCobrarA] = useState<GymAlumno | null>(null);
+  const [altaAlumno, setAltaAlumno] = useState(false);
+
+  const totalMes = totalCobradoDelMes(cobros, hoy.slice(0, 7));
+  const nombrePorCliente = new Map(
+    alumnos.map((a) => [a.cliente_id, a.cliente?.nombre ?? "Alumno"]),
+  );
+  const ultimosCobros = cobros.slice(0, 5);
+  const texto = busqueda.trim().toLowerCase();
+  const alumnosFiltrados = alumnos.filter((a) => {
+    if (texto === "") return true;
+    return (
+      (a.cliente?.nombre ?? "").toLowerCase().includes(texto) ||
+      (a.cliente?.telefono ?? "").includes(texto)
+    );
+  });
+
+  return (
+    <div className="mx-auto max-w-[960px] px-4 py-6">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="m-0 font-serif text-[1.6rem]">🏃 Alumnos</h1>
+          <p className="m-0 text-sm text-muted-foreground">
+            Total del mes:{" "}
+            <span className="font-bold text-accent-ink">
+              {formatARS(totalMes)}
+            </span>
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="accent"
+            size="sm"
+            onClick={() => setAltaAlumno(true)}
+            className="rounded-[10px] font-bold"
+          >
+            + Agregar
+          </Button>
+          <div className="flex gap-1 rounded-xl border border-border p-1">
+            {(["alumnos", "entrenamientos"] as const).map((valor) => (
+              <button
+                key={valor}
+                type="button"
+                aria-pressed={seccion === valor}
+                onClick={() => setSeccion(valor)}
+                className={cn(
+                  "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                  seccion === valor
+                    ? "bg-accent/15 text-accent-ink"
+                    : "text-muted-foreground",
+                )}
+              >
+                {valor === "alumnos" ? "Alumnos" : "Entrenamientos"}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {seccion === "entrenamientos" ? (
+        <div className="space-y-8">
+          <RutinasGym slug={slug} rutinas={rutinas} showToast={showToast} />
+          <BibliotecaEjercicios
+            slug={slug}
+            ejercicios={ejercicios}
+            showToast={showToast}
+          />
+        </div>
+      ) : (
+        <>
+          <Input
+            type="search"
+            placeholder="Buscar alumno..."
+            aria-label="Buscar alumno"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            className="mb-4"
+          />
+
+          {alumnosFiltrados.length === 0 ? (
+            <EmptyState
+              title={
+                alumnos.length === 0
+                  ? "Sin alumnos todavía"
+                  : "Sin alumnos que coincidan"
+              }
+              description="Cargá alumnos desde el alta para gestionar su cuota."
+              action={
+                <Button variant="accent" onClick={() => setAltaAlumno(true)}>
+                  + Agregar alumno
+                </Button>
+              }
+            />
+          ) : (
+            <div className="space-y-2">
+              {alumnosFiltrados.map((alumno) => {
+                const cliente = alumno.cliente;
+                const nombre = cliente?.nombre ?? "Sin nombre";
+                const estado = estadoPorVencimiento(cliente?.vence, hoy);
+                const info = ETIQUETA_ESTADO[estado];
+                return (
+                  <Card key={alumno.cliente_id} className="p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate font-medium">{nombre}</span>
+                          <Badge
+                            className={cn("border-transparent", info.clase)}
+                          >
+                            {info.texto}
+                          </Badge>
+                        </div>
+                        <p className="m-0 mt-0.5 text-sm text-muted-foreground">
+                          {cliente?.telefono ? `📱 ${cliente.telefono}` : "—"}
+                        </p>
+                        <p className="m-0 text-sm">
+                          Cuota:{" "}
+                          <span className="font-medium">
+                            {formatARS(Number(cliente?.cuota ?? 0))}
+                          </span>
+                          {" · "}
+                          {cliente?.vence
+                            ? `Vence ${formatFecha(cliente.vence)}`
+                            : "Sin vencimiento"}
+                        </p>
+                        <p className="m-0 text-xs text-muted-foreground">
+                          {textoFrecuencia(
+                            cliente?.frecuencia_unidad ?? null,
+                            cliente?.frecuencia_intervalo ?? null,
+                          )}
+                        </p>
+                      </div>
+                      <Button
+                        variant="accent"
+                        size="sm"
+                        onClick={() => setCobrarA(alumno)}
+                        className="shrink-0 rounded-[10px] font-bold"
+                      >
+                        💵 Cobrar
+                      </Button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+
+          {ultimosCobros.length > 0 && (
+            <Card className="mt-5 overflow-hidden p-0">
+              <h2 className="m-0 px-4 py-3 font-serif text-[1.15rem]">
+                🧾 Últimos cobros
+              </h2>
+              <div className="divide-y divide-border/60">
+                {ultimosCobros.map((cobro) => (
+                  <div
+                    key={cobro.id}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className="m-0 truncate font-medium">
+                        {cobro.cliente_id
+                          ? (nombrePorCliente.get(cobro.cliente_id) ?? "—")
+                          : "—"}
+                      </p>
+                      <p className="m-0 text-xs text-muted-foreground">
+                        {formatFecha(cobro.fecha)}
+                        {cobro.concepto ? ` · ${cobro.concepto}` : ""}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-bold text-accent-ink">
+                      {formatARS(Number(cobro.monto))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+        </>
+      )}
+
+      {cobrarA && (
+        <RegistrarCobroModal
+          slug={slug}
+          clienteId={cobrarA.cliente_id}
+          clienteNombre={cobrarA.cliente?.nombre ?? "Alumno"}
+          // Cero tipeo: monto = cuota del alumno y concepto = su plan.
+          montoInicial={Number(cobrarA.cliente?.cuota ?? 0) || undefined}
+          conceptoInicial={
+            cobrarA.cliente?.plan?.trim()
+              ? `Cuota ${cobrarA.cliente.plan.trim()}`
+              : undefined
+          }
+          onClose={() => setCobrarA(null)}
+          onToast={showToast}
+        />
+      )}
+
+      {altaAlumno && (
+        <AlumnoModal
+          slug={slug}
+          onClose={() => setAltaAlumno(false)}
+          onToast={showToast}
+        />
+      )}
+
+      <Toaster />
+    </div>
+  );
+}

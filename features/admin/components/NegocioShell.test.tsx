@@ -1,13 +1,10 @@
 // features/admin/components/NegocioShell.test.tsx
 //
-// Test del shell del negocio (spec R1 · escenario 1: tabs por rubro). Se
-// renderiza el shell REAL con las secciones hijas mockeadas: así se prueba la
-// navegación por tabs (estado interno del shell) sin arrastrar las Server
+// Test del shell del negocio: navegación = core común (Dashboard · Agenda ·
+// Caja) + UNA entrada de gestión por rubro (link a /gestion o /reparaciones).
+// Las viejas pestañas Cobros/Clientes/Rutinas ya no aparecen. Se renderiza el
+// shell REAL con las secciones hijas mockeadas para no arrastrar las Server
 // Actions ni las lecturas de cada feature.
-//
-// Gimnasio → Dashboard · Agenda · Alumnos · Rutinas · Cobros · Caja (sin
-// Clientes); otros rubros conservan sus tabs y no ganan los del gym;
-// servicio técnico mantiene Reparaciones.
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -81,49 +78,54 @@ function renderShell(rubro: string, esOwner = true, vistaInicial?: Vista) {
   );
 }
 
-describe("NegocioShell (R1 · escenario 1: tabs por rubro)", () => {
-  it("gimnasio: muestra Alumnos, Rutinas y Cobros, y no muestra Clientes", () => {
-    renderShell("gimnasio");
+describe("NegocioShell (core común + una entrada de gestión)", () => {
+  it("profesor: core + Alumnos, sin pestañas de Cobros/Rutinas/Clientes", () => {
+    renderShell("profesor");
 
-    for (const tab of [
-      /Dashboard/,
-      /Agenda/,
-      /Alumnos/,
-      /Rutinas/,
-      /Cobros/,
-      /Caja/,
-    ]) {
+    for (const tab of [/Dashboard/, /Agenda/, /Caja/]) {
       expect(screen.getByRole("button", { name: tab })).toBeInTheDocument();
     }
-    expect(
-      screen.queryByRole("button", { name: /Clientes/ }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Usuarios/ })).toBeInTheDocument();
-  });
-
-  it("otro rubro: conserva Clientes y Caja sin ganar los tabs del gym", () => {
-    renderShell("peluqueria");
-
-    for (const tab of [/Dashboard/, /Agenda/, /Clientes/, /Caja/]) {
-      expect(screen.getByRole("button", { name: tab })).toBeInTheDocument();
-    }
-    for (const tab of [/Alumnos/, /Rutinas/, /Cobros/]) {
+    expect(screen.getByRole("link", { name: /Alumnos/ })).toHaveAttribute(
+      "href",
+      "/gym-test/gestion",
+    );
+    for (const vieja of [/Cobros/, /Rutinas/, /Entrenamientos/, /Clientes/]) {
       expect(
-        screen.queryByRole("button", { name: tab }),
+        screen.queryByRole("button", { name: vieja }),
       ).not.toBeInTheDocument();
     }
   });
 
-  it("servicio técnico: mantiene Reparaciones y suma Agenda (#189)", () => {
-    renderShell("servicio_tecnico");
+  it("peluquería: core + Servicios en /gestion", () => {
+    renderShell("peluqueria");
 
+    for (const tab of [/Dashboard/, /Agenda/, /Caja/]) {
+      expect(screen.getByRole("button", { name: tab })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("link", { name: /Servicios/ })).toHaveAttribute(
+      "href",
+      "/gym-test/gestion",
+    );
     expect(
-      screen.getByRole("link", { name: /Reparaciones/ }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Agenda/ })).toBeInTheDocument();
+      screen.queryByRole("button", { name: /Clientes/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Cobros/ }),
+    ).not.toBeInTheDocument();
   });
 
-  it("servicio técnico: el tab Agenda renderiza la sección de agenda", async () => {
+  it("servicio técnico: core + Reparaciones y Agenda", () => {
+    renderShell("servicio_tecnico");
+
+    expect(screen.getByRole("link", { name: /Reparaciones/ })).toHaveAttribute(
+      "href",
+      "/gym-test/reparaciones",
+    );
+    expect(screen.getByRole("button", { name: /Agenda/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Caja/ })).toBeInTheDocument();
+  });
+
+  it("el tab Agenda renderiza la sección de agenda", async () => {
     const user = userEvent.setup();
     renderShell("servicio_tecnico");
 
@@ -138,13 +140,13 @@ describe("NegocioShell (R1 · escenario 1: tabs por rubro)", () => {
 
     expect(screen.getByTestId("seccion-dashboard")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Alumnos/ }));
-    expect(screen.getByTestId("seccion-alumnos")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Agenda/ }));
+    expect(screen.getByTestId("seccion-agenda")).toBeInTheDocument();
     expect(screen.queryByTestId("seccion-dashboard")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Cobros/ }));
-    expect(screen.getByTestId("seccion-cobros")).toBeInTheDocument();
-    expect(screen.queryByTestId("seccion-alumnos")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Caja/ }));
+    expect(screen.getByTestId("seccion-gastos")).toBeInTheDocument();
+    expect(screen.queryByTestId("seccion-agenda")).not.toBeInTheDocument();
   });
 
   it("el link a Usuarios es solo para el owner", () => {
@@ -156,56 +158,19 @@ describe("NegocioShell (R1 · escenario 1: tabs por rubro)", () => {
   });
 
   it("vistaInicial abre el shell en la sección pedida (?vista=)", () => {
-    renderShell("gimnasio", true, "cobros");
+    renderShell("gimnasio", true, "gastos");
 
-    expect(screen.getByTestId("seccion-cobros")).toBeInTheDocument();
+    expect(screen.getByTestId("seccion-gastos")).toBeInTheDocument();
     expect(screen.queryByTestId("seccion-dashboard")).not.toBeInTheDocument();
   });
-});
 
-describe("NegocioShell (SDD rubro-profesor: tabs neutral + core gym)", () => {
-  it("profesor: tabs Dashboard/Agenda/Alumnos/Entrenamientos/Cobros/Caja e icono 🏃", () => {
-    renderShell("profesor");
-
-    for (const tab of [
-      /Dashboard/,
-      /Agenda/,
-      /Alumnos/,
-      /Entrenamientos/,
-      /Cobros/,
-      /Caja/,
-    ]) {
-      expect(screen.getByRole("button", { name: tab })).toBeInTheDocument();
-    }
-    // Terminología de gym no aparece para profesor.
-    expect(
-      screen.queryByRole("button", { name: /Rutinas/ }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("🏃")).toBeInTheDocument();
-  });
-
-  it("profesor: la navegación renderiza las secciones del core gym sin error", async () => {
-    const user = userEvent.setup();
-    renderShell("profesor");
-
-    await user.click(screen.getByRole("button", { name: /Alumnos/ }));
-    expect(screen.getByTestId("seccion-alumnos")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Entrenamientos/ }));
-    expect(screen.getByTestId("seccion-rutinas")).toBeInTheDocument();
-    expect(screen.getByTestId("seccion-biblioteca")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Cobros/ }));
-    expect(screen.getByTestId("seccion-cobros")).toBeInTheDocument();
-  });
-
-  it("regresión gimnasio: mismas tabs del core gym sin terminología neutral", () => {
+  it("regresión gimnasio: icono 🏋️ y link Alumnos a /gestion", () => {
     renderShell("gimnasio");
 
-    expect(screen.getByRole("button", { name: /Rutinas/ })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /Entrenamientos/ }),
-    ).not.toBeInTheDocument();
     expect(screen.getByText("🏋️")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Alumnos/ })).toHaveAttribute(
+      "href",
+      "/gym-test/gestion",
+    );
   });
 });

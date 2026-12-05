@@ -10,7 +10,10 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { proximoVencimiento } from "@/lib/domain/cuotas";
+import {
+  proximoVencimientoPorFrecuencia,
+  type FrecuenciaUnidad,
+} from "@/lib/domain/cuotas";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -27,6 +30,36 @@ const registrarCobroSchema = z.object({
   ),
   fecha: z.string().trim().min(1, "Completá todos los campos"),
 });
+
+/** UUID opcional: un input vacío se normaliza a undefined. */
+const idOpcional = z.preprocess(
+  (valor) => (valor === "" || valor === null ? undefined : valor),
+  z.uuid().optional(),
+);
+
+/**
+ * Cobro en contexto (peluquería/taller): se imputa a un turno o equipo (o,
+ * sin contexto, a un cliente de mostrador). No toca el plan/vence del
+ * cliente: peluquería y taller son pay-per-service.
+ */
+const registrarCobroContextoSchema = z
+  .object({
+    slug: z.string().min(1),
+    monto: z.coerce.number().positive("Completá el monto"),
+    concepto: z.string().trim().optional(),
+    medio_pago: z.enum(
+      ["efectivo", "transferencia", "mercadopago", "otro"],
+      "Medio de pago inválido",
+    ),
+    fecha: z.string().trim().min(1, "Completá la fecha"),
+    cliente_id: idOpcional,
+    turno_id: idOpcional,
+    equipo_id: idOpcional,
+  })
+  .refine(
+    (d) => Boolean(d.cliente_id || d.turno_id || d.equipo_id),
+    "El cobro necesita un cliente, un turno o un equipo.",
+  );
 
 const pagoAlumnoSchema = registrarCobroSchema.extend({
   pago_id: z.uuid(),
@@ -125,10 +158,14 @@ export async function registrarCobro(
 
   const { data: cliente, error: errorCliente } = await supabase
     .from("clientes")
-    .select("vence")
+    .select("vence, frecuencia_unidad, frecuencia_intervalo")
     .eq("id", input.cliente_id)
     .eq("negocio_id", negocio.id)
-    .maybeSingle<{ vence: string | null }>();
+    .maybeSingle<{
+      vence: string | null;
+      frecuencia_unidad: string | null;
+      frecuencia_intervalo: number | null;
+    }>();
   if (errorCliente || !cliente) {
     console.error(
       "[registrarCobro] select:",
@@ -155,10 +192,17 @@ export async function registrarCobro(
   }
 
   const hoy = new Date().toISOString().split("T")[0];
+  const unidad = (cliente.frecuencia_unidad ?? "mes") as FrecuenciaUnidad;
+  const intervalo = cliente.frecuencia_intervalo ?? 1;
   const { error: errorUpdate } = await supabase
     .from("clientes")
     .update({
-      vence: proximoVencimiento(cliente.vence, hoy),
+      vence: proximoVencimientoPorFrecuencia(
+        cliente.vence,
+        hoy,
+        unidad,
+        intervalo,
+      ),
       estado: "activo",
     })
     .eq("id", input.cliente_id)
@@ -181,5 +225,48 @@ export async function registrarCobro(
   }
 
   revalidatePath(`/${input.slug}`);
+  return { ok: true };
+}
+
+/**
+ * Registra un cobro imputado a un turno o equipo (o a un cliente suelto) sin
+ * tocar el plan/vence: peluquería y taller cobran por servicio. `cliente_id`
+ * es opcional desde la migración 0011 (mostrador sin cliente registrado).
+ */
+export async function registrarCobroContexto(
+  _prev: CobroActionResult,
+  formData: FormData,
+): Promise<CobroActionResult> {
+  const parsed = registrarCobroContextoSchema.safeParse(
+    Object.fromEntries(formData),
+  );
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Revisá el monto, la fecha y el medio de pago.",
+    };
+  }
+  const input = parsed.data;
+  const negocio = await requireNegocio(input.slug);
+  const supabase = await createClient();
+
+  const { error } = await supabase.from("cobros").insert({
+    negocio_id: negocio.id,
+    cliente_id: input.cliente_id ?? null,
+    turno_id: input.turno_id ?? null,
+    equipo_id: input.equipo_id ?? null,
+    monto: input.monto,
+    concepto: input.concepto || null,
+    medio_pago: input.medio_pago,
+    fecha: input.fecha,
+  });
+  if (error) {
+    console.error("[registrarCobroContexto] insert:", error.message);
+    return { ok: false, error: "No se pudo registrar el cobro." };
+  }
+
+  revalidatePath(`/${input.slug}`);
+  revalidatePath(`/${input.slug}/gestion`);
+  revalidatePath(`/${input.slug}/reparaciones`);
   return { ok: true };
 }

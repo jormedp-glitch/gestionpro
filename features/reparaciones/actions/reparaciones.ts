@@ -63,6 +63,16 @@ const crearReparacionSchema = z.object({
   tecnico_asignado: z.string().trim().optional(),
   fecha_estimada_entrega: z.string().trim().optional(),
   observaciones_internas: z.string().trim().optional(),
+  // Servicio del catálogo (0011) + presupuesto inicial prefillado con su
+  // precio. Ambos opcionales: una reparación puede no tener servicio.
+  servicio_id: z.preprocess(
+    (valor) => (valor === "" || valor === null ? undefined : valor),
+    z.uuid().optional(),
+  ),
+  presupuesto: z.preprocess(
+    (valor) => (valor === "" || valor === null ? undefined : valor),
+    z.coerce.number().nonnegative().optional(),
+  ),
 });
 
 const cambiarEstadoSchema = z.object({
@@ -170,12 +180,14 @@ export async function crearReparacion(
     .insert({
       negocio_id: negocio.id,
       cliente_id: clienteId,
+      servicio_id: input.servicio_id ?? null,
       numero_orden: numeroOrden,
       categoria: input.categoria,
       marca: input.marca || null,
       modelo: input.modelo || null,
       numero_serie: input.numero_serie || null,
       problema_reportado: input.problema_reportado,
+      presupuesto: input.presupuesto ?? null,
       accesorios: input.accesorios || null,
       tecnico_asignado: input.tecnico_asignado || null,
       fecha_estimada_entrega: input.fecha_estimada_entrega || null,
@@ -488,26 +500,21 @@ export async function marcarEntregado(
   }
 
   // Ingresos reales (issue #177): la entrega cobrada registra su cobro para
-  // que Caja/Dashboard sumen plata cobrada. No bloqueante: si el insert falla,
-  // la entrega (operación primaria) ya quedó firme — mismo criterio que el
-  // historial, que solo loguea.
-  if (equipo.cliente_id) {
-    const { error: errorCobro } = await supabase.from("cobros").insert({
-      negocio_id: negocio.id,
-      cliente_id: equipo.cliente_id,
-      monto: precio_final,
-      concepto: `Reparación ${equipo.numero_orden} — ${equipo.categoria}${equipo.marca ? " " + equipo.marca : ""}${equipo.modelo ? " " + equipo.modelo : ""}`,
-      medio_pago: medioPago,
-      fecha: new Date().toISOString().split("T")[0],
-    });
-    if (errorCobro) {
-      console.error("[marcarEntregado] cobro:", errorCobro.message);
-    }
-  } else {
-    // `cobros.cliente_id` es NOT NULL: sin cliente no hay a quién imputarlo.
-    console.error(
-      "[marcarEntregado] sin cliente: no se registra el cobro de la reparación",
-    );
+  // que Caja/Dashboard sumen plata cobrada. Desde 0011 `cobros.cliente_id` es
+  // nullable y el cobro se imputa al equipo (`equipo_id`), así una reparación
+  // sin cliente registrado también suma en Caja. No bloqueante: si el insert
+  // falla, la entrega (operación primaria) ya quedó firme.
+  const { error: errorCobro } = await supabase.from("cobros").insert({
+    negocio_id: negocio.id,
+    cliente_id: equipo.cliente_id ?? null,
+    equipo_id: equipo.id,
+    monto: precio_final,
+    concepto: `Reparación ${equipo.numero_orden} — ${equipo.categoria}${equipo.marca ? " " + equipo.marca : ""}${equipo.modelo ? " " + equipo.modelo : ""}`,
+    medio_pago: medioPago,
+    fecha: new Date().toISOString().split("T")[0],
+  });
+  if (errorCobro) {
+    console.error("[marcarEntregado] cobro:", errorCobro.message);
   }
 
   revalidarReparaciones(slug, equipoId);

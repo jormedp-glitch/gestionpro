@@ -102,7 +102,9 @@ export function CobrosNegocio({
                   {formatFecha(cobro.fecha)}
                 </span>
                 <span className="min-w-0 truncate">
-                  {nombrePorCliente.get(cobro.cliente_id) ?? "—"}
+                  {(cobro.cliente_id
+                    ? nombrePorCliente.get(cobro.cliente_id)
+                    : null) ?? "—"}
                 </span>
                 <span className="min-w-0 truncate text-xs text-muted-foreground">
                   {cobro.concepto ?? "—"}

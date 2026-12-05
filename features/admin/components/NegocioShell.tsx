@@ -32,6 +32,7 @@ import type { Cliente } from "@/features/clientes/data/clientes";
 import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Gasto } from "@/features/gastos/data/gastos";
+import type { Servicio } from "@/features/servicios/data/servicios";
 import type {
   GymAlumno,
   GymEjercicio,
@@ -57,6 +58,7 @@ export function NegocioShell({
   progreso,
   rutinas,
   ejercicios,
+  servicios,
   vistaInicial,
 }: {
   slug: string;
@@ -77,6 +79,8 @@ export function NegocioShell({
   progreso?: GymProgresoResumen[];
   rutinas?: GymRutina[];
   ejercicios?: GymEjercicio[];
+  /** Catálogo de servicios de peluquería/taller (alta/edición de turnos). */
+  servicios?: Servicio[];
   /** Vista con la que abre el shell (`?vista=`); por defecto dashboard. */
   vistaInicial?: Vista;
 }) {
@@ -85,6 +89,10 @@ export function NegocioShell({
   const [modalData, setModalData] = useState<{ fecha?: string }>({});
 
   const icon = iconoRubro(negocio.rubro);
+  const serviciosTurno =
+    negocio.rubro === "peluqueria" && servicios && servicios.length > 0
+      ? servicios
+      : undefined;
 
   const showToast = (msg: string) => {
     toast(msg, { duration: 3000 });
@@ -127,6 +135,7 @@ export function NegocioShell({
             negocioNombre={negocio.nombre}
             turnos={turnos}
             hoy={hoy}
+            servicios={serviciosTurno}
             // Issue #189: el alta usa la fecha del día seleccionado.
             onNuevoTurno={abrirTurno}
             showToast={showToast}
@@ -212,6 +221,7 @@ export function NegocioShell({
           // Aviso no bloqueante de superposición (#190) con los turnos ya
           // cargados del negocio.
           turnosExistentes={turnos}
+          servicios={serviciosTurno}
           onClose={() => setModal(null)}
           onToast={showToast}
         />

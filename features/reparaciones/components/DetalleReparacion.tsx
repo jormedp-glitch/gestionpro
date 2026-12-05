@@ -27,7 +27,7 @@ import type {
   CambiarEstadoResult,
 } from "@/features/reparaciones/actions/reparaciones";
 import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
-import { ESTADOS } from "@/lib/domain/estados-reparacion";
+import { ESTADOS, puedeTransicionar } from "@/lib/domain/estados-reparacion";
 import { formatARS, formatFechaHora } from "@/lib/domain/formato";
 import { mensajeSeguimiento } from "@/lib/domain/mensajes";
 import { linkDeApp } from "@/lib/domain/origen";
@@ -44,6 +44,7 @@ import type {
   HistorialReparacion,
   RepuestoReparacion,
 } from "@/features/reparaciones/data/reparaciones";
+import type { Servicio } from "@/features/servicios/data/servicios";
 
 export function DetalleReparacion({
   slug,
@@ -51,14 +52,20 @@ export function DetalleReparacion({
   equipo,
   historial,
   repuestos,
+  servicios,
 }: {
   slug: string;
   rubro: string;
   equipo: EquipoConCliente;
   historial: HistorialReparacion[];
   repuestos: RepuestoReparacion[];
+  /** Catálogo del taller (prefill del precio y nombre del servicio). */
+  servicios: Servicio[];
 }) {
   const router = useRouter();
+  const servicio = equipo.servicio_id
+    ? servicios.find((s) => s.id === equipo.servicio_id)
+    : undefined;
 
   // Toast del aviso "Turno creado" al agendar desde la reparación (#180).
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
@@ -199,6 +206,12 @@ export function DetalleReparacion({
         <div className="grid grid-cols-2 gap-1 text-sm">
           <span className="text-muted-foreground">Categoría</span>
           <span>{equipo.categoria}</span>
+          {servicio && (
+            <>
+              <span className="text-muted-foreground">Servicio</span>
+              <span>{servicio.nombre}</span>
+            </>
+          )}
           {equipo.marca && (
             <>
               <span className="text-muted-foreground">Marca</span>
@@ -285,13 +298,18 @@ export function DetalleReparacion({
         </div>
 
         <div className="mt-3 flex flex-wrap gap-2">
-          {equipo.presupuesto == null && (
+          {/* El presupuesto se puede cargar/enviar mientras la transición a
+              presupuesto_enviado esté permitida. Si ya vino prefillado desde
+              el servicio, se muestra igual para poder enviarlo. */}
+          {puedeTransicionar(equipo.estado, "presupuesto_enviado") && (
             <button
               type="button"
               onClick={() => setMostrarPresupuesto(!mostrarPresupuesto)}
               className="rounded-lg bg-yellow-100 px-3 py-1.5 text-sm text-yellow-700 transition-colors hover:bg-yellow-200 dark:bg-yellow-400/15 dark:text-yellow-300 dark:hover:bg-yellow-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              + Cargar presupuesto
+              {equipo.presupuesto == null
+                ? "+ Cargar presupuesto"
+                : "✏️ Enviar presupuesto"}
             </button>
           )}
           {equipo.estado === "listo_para_retirar" &&
@@ -328,6 +346,7 @@ export function DetalleReparacion({
               name="monto"
               placeholder="Monto $"
               aria-label="Monto del presupuesto"
+              defaultValue={equipo.presupuesto ?? servicio?.precio ?? ""}
               className="flex-1"
             />
             <button
@@ -366,6 +385,7 @@ export function DetalleReparacion({
               name="precio_final"
               placeholder="Precio final cobrado $"
               aria-label="Precio final cobrado"
+              defaultValue={equipo.presupuesto ?? servicio?.precio ?? ""}
               className="flex-1"
             />
             <select

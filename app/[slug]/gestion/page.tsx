@@ -1,0 +1,92 @@
+// app/[slug]/gestion/page.tsx
+//
+// Módulo único de gestión por rubro: peluquería → turnos/servicios/cobro;
+// profesor/gimnasio → alumnos/cuotas/entrenamientos. El taller mantiene su
+// ruta /reparaciones. Server Component: resuelve negocio + membresía, lee los
+// datos con el cliente server y delega el render a los módulos cliente.
+
+import { redirect } from "next/navigation";
+import { getSessionUser, isOwner } from "@/lib/auth/dal";
+import { requireNegocio } from "@/lib/server/negocio";
+import { esRubroGymCore } from "@/lib/domain/rubros";
+import { getClientesDeNegocio } from "@/features/clientes/data/clientes";
+import { getCobrosDeNegocio } from "@/features/cobros/data/cobros";
+import { getTurnosDeNegocio } from "@/features/turnos/data/turnos";
+import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
+import {
+  getAlumnosDeNegocio,
+  getEjerciciosDeNegocio,
+  getRutinasDeNegocio,
+} from "@/features/gym/data/gym";
+import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
+import { GestionPeluqueria } from "@/features/gestion/components/GestionPeluqueria";
+import { GestionProfesor } from "@/features/gestion/components/GestionProfesor";
+
+export default async function GestionPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const negocio = await requireNegocio(slug);
+
+  // El taller ya tiene su módulo propio en /reparaciones.
+  if (negocio.rubro === "servicio_tecnico") {
+    redirect(`/${slug}/reparaciones`);
+  }
+
+  const esGymCore = esRubroGymCore(negocio.rubro);
+  const esPeluqueria = negocio.rubro === "peluqueria";
+  if (!esGymCore && !esPeluqueria) redirect(`/${slug}`);
+
+  const hoy = new Date().toISOString().split("T")[0];
+
+  const [cobros, clientes, turnos, servicios, alumnos, rutinas, ejercicios] =
+    await Promise.all([
+      getCobrosDeNegocio(negocio.id),
+      esPeluqueria ? getClientesDeNegocio(negocio.id) : Promise.resolve([]),
+      esPeluqueria ? getTurnosDeNegocio(negocio.id) : Promise.resolve([]),
+      esPeluqueria ? getServiciosDeNegocio(negocio.id) : Promise.resolve([]),
+      esGymCore ? getAlumnosDeNegocio(negocio.id) : Promise.resolve([]),
+      esGymCore ? getRutinasDeNegocio(negocio.id) : Promise.resolve([]),
+      esGymCore ? getEjerciciosDeNegocio(negocio.id) : Promise.resolve([]),
+    ]);
+
+  const user = await getSessionUser();
+  const esOwner = user ? await isOwner(user.id, negocio.id) : false;
+
+  return (
+    <>
+      <NegocioHeader
+        slug={slug}
+        negocio={negocio}
+        esOwner={esOwner}
+        activa="gestion"
+      />
+      {esPeluqueria ? (
+        <GestionPeluqueria
+          slug={slug}
+          negocioNombre={negocio.nombre}
+          turnos={turnos}
+          clientes={clientes.map((c) => ({
+            id: c.id,
+            nombre: c.nombre,
+            telefono: c.telefono,
+          }))}
+          servicios={servicios}
+          cobros={cobros}
+          hoy={hoy}
+        />
+      ) : (
+        <GestionProfesor
+          slug={slug}
+          alumnos={alumnos}
+          rutinas={rutinas}
+          ejercicios={ejercicios}
+          cobros={cobros}
+          hoy={hoy}
+        />
+      )}
+    </>
+  );
+}

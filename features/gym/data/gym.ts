@@ -34,6 +34,9 @@ export interface GymAlumno {
     cuota: number | null;
     vence: string | null;
     estado: string | null;
+    /** Frecuencia de la membresía (profesor/gimnasio), migración 0011. */
+    frecuencia_unidad: string | null;
+    frecuencia_intervalo: number | null;
   } | null;
 }
 
@@ -142,7 +145,7 @@ export async function getAlumnosDeNegocio(
   const { data } = await supabase
     .from("gym_alumnos")
     .select(
-      "*, cliente:clientes(nombre, telefono, email, plan, cuota, vence, estado)",
+      "*, cliente:clientes(nombre, telefono, email, plan, cuota, vence, estado, frecuencia_unidad, frecuencia_intervalo)",
     )
     .eq("negocio_id", negocioId)
     .order("created_at", { ascending: false });

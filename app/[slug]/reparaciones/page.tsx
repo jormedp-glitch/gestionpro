@@ -14,6 +14,7 @@ import {
   requireNegocio,
 } from "@/features/reparaciones/data/reparaciones";
 import { ReparacionesLista } from "@/features/reparaciones/components/ReparacionesLista";
+import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
 
 export default async function ReparacionesPage({
   params,
@@ -22,7 +23,10 @@ export default async function ReparacionesPage({
 }) {
   const { slug } = await params;
   const negocio = await requireNegocio(slug);
-  const equipos = await getEquiposDeNegocio(negocio.id);
+  const [equipos, servicios] = await Promise.all([
+    getEquiposDeNegocio(negocio.id),
+    getServiciosDeNegocio(negocio.id),
+  ]);
 
   // El link "Usuarios" del header solo se muestra al owner (R6): mismo
   // cálculo que el page del shell.
@@ -37,7 +41,7 @@ export default async function ReparacionesPage({
         esOwner={esOwner}
         activa="reparaciones"
       />
-      <ReparacionesLista slug={slug} equipos={equipos} />
+      <ReparacionesLista slug={slug} equipos={equipos} servicios={servicios} />
     </>
   );
 }

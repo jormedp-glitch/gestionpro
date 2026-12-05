@@ -24,6 +24,21 @@ const agregarClienteSchema = z.object({
   vence: z.string().trim().optional(),
 });
 
+/**
+ * Alta simple de cliente para rubros pay-per-service (peluquería): sin plan,
+ * cuota ni vencimiento. El email es opcional y se valida solo si viene.
+ */
+const agregarClienteSimpleSchema = z.object({
+  slug: z.string().min(1),
+  nombre: z.string().trim().min(1, "Completá el nombre"),
+  telefono: z.string().trim().optional(),
+  email: z
+    .string()
+    .trim()
+    .pipe(z.literal("").or(z.email("Ingresá un email válido")))
+    .optional(),
+});
+
 const pagarClienteSchema = z.object({
   slug: z.string().min(1),
   cliente_id: z.string().min(1),
@@ -66,6 +81,45 @@ export async function agregarCliente(
   }
 
   revalidatePath(`/${input.slug}`);
+  return { ok: true };
+}
+
+/**
+ * Alta simple de cliente (peluquería): inserta el mínimo contacto sin plan ni
+ * cuota. Revalida el negocio y el módulo de gestión para que el nuevo cliente
+ * aparezca en el selector del alta de turno.
+ */
+export async function agregarClienteSimple(
+  _prev: ClienteActionResult,
+  formData: FormData,
+): Promise<ClienteActionResult> {
+  const parsed = agregarClienteSimpleSchema.safeParse(
+    Object.fromEntries(formData),
+  );
+  if (!parsed.success) {
+    return { ok: false, error: "Completá el nombre y revisá el email." };
+  }
+  const input = parsed.data;
+  const negocio = await requireNegocio(input.slug);
+  const supabase = await createClient();
+
+  const { error } = await supabase.from("clientes").insert({
+    negocio_id: negocio.id,
+    nombre: input.nombre,
+    telefono: input.telefono || "",
+    email: input.email || null,
+    plan: "",
+    cuota: 0,
+    vence: null,
+    estado: "activo",
+  });
+  if (error) {
+    console.error("[agregarClienteSimple] insert:", error.message);
+    return { ok: false, error: "No se pudo guardar el cliente." };
+  }
+
+  revalidatePath(`/${input.slug}`);
+  revalidatePath(`/${input.slug}/gestion`);
   return { ok: true };
 }
 

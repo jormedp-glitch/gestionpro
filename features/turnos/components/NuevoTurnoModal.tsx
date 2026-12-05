@@ -25,6 +25,8 @@ import { useActionState } from "react";
 import { actualizarTurno, crearTurno } from "@/features/turnos/actions/turnos";
 import type { TurnoActionResult } from "@/features/turnos/actions/turnos";
 import type { Turno } from "@/features/turnos/data/turnos";
+import type { Servicio } from "@/features/servicios/data/servicios";
+import { formatARS } from "@/lib/domain/formato";
 import { avisoTurnoPorDefecto } from "@/lib/domain/rubros";
 import { fechasRecurrentes, MAX_REPETICIONES } from "@/lib/domain/agenda";
 import { Button } from "@/lib/ui/button";
@@ -39,9 +41,13 @@ import {
 } from "@/lib/ui/select";
 
 interface FormularioTurno {
+  clienteId: string;
   clienteNombre: string;
   telefono: string;
   servicio: string;
+  servicioId: string;
+  duracion: string;
+  precio: string;
   fecha: string;
   hora: string;
   notas: string;
@@ -86,12 +92,18 @@ export function NuevoTurnoModal({
   valoresIniciales,
   turno,
   turnosExistentes,
+  servicios,
+  clientes,
   onClose,
   onToast,
 }: {
   slug: string;
   rubro: string;
   fechaInicial: string;
+  /** Catálogo de servicios (peluquería/taller): selector con precio/duración. */
+  servicios?: Servicio[];
+  /** Clientes para el selector del alta (flujo de 3 toques en gestión). */
+  clientes?: Array<{ id: string; nombre: string; telefono: string | null }>;
   // Prefill opcional (#180): agendar desde una reparación trae cliente,
   // teléfono, servicio y notas ya armados desde el equipo.
   valoresIniciales?: Partial<{
@@ -123,10 +135,14 @@ export function NuevoTurnoModal({
   const pending = editando ? pendingEditar : pendingCrear;
 
   const [form, setForm] = useState<FormularioTurno>({
+    clienteId: turno?.cliente_id ?? "",
     clienteNombre:
       turno?.cliente_nombre ?? valoresIniciales?.clienteNombre ?? "",
     telefono: turno?.telefono ?? valoresIniciales?.telefono ?? "",
     servicio: turno?.servicio ?? valoresIniciales?.servicio ?? "",
+    servicioId: turno?.servicio_id ?? "",
+    duracion: turno?.duracion != null ? String(turno.duracion) : "",
+    precio: turno?.precio != null ? String(turno.precio) : "",
     fecha: turno?.fecha ?? fechaInicial,
     hora: turno?.hora ?? "",
     notas: turno?.notas ?? valoresIniciales?.notas ?? "",
@@ -137,6 +153,12 @@ export function NuevoTurnoModal({
     avisar: avisoTurnoPorDefecto(rubro),
   });
   const manejado = useRef(false);
+
+  // Un cliente de la lista seleccionado oculta los campos de texto; "+ Cliente
+  // nuevo" (o un turno con cliente libre) vuelve a mostrarlos.
+  const clienteEnLista = clientes?.find((c) => c.id === form.clienteId);
+  const mostrarCamposCliente = !clientes || !clienteEnLista;
+  const servicioSeleccionado = servicios?.find((s) => s.id === form.servicioId);
 
   // Fechas que va a generar la serie (rubro profesor). Se acotan al máximo
   // permitido para que un número tipeado a mano no congele el navegador.
@@ -196,30 +218,98 @@ export function NuevoTurnoModal({
         <form action={formAction} className="flex flex-col gap-3">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="hora" value={form.hora} />
-          {turno && (
+          {/* "+ Cliente nuevo" es un valor de UI, no un UUID: al enviar un
+              cliente nuevo el id va vacío para que zod lo descarte. */}
+          <input
+            type="hidden"
+            name="cliente_id"
+            value={form.clienteId === "__nuevo" ? "" : form.clienteId}
+          />
+          <input type="hidden" name="servicio_id" value={form.servicioId} />
+          <input type="hidden" name="precio" value={form.precio} />
+          {turno && <input type="hidden" name="turno_id" value={turno.id} />}
+          {/* La duración viaja oculta: la del turno editado o la del servicio
+              elegido. Sin valor (alta libre) el action aplica su default. */}
+          {(form.duracion !== "" || turno) && (
+            <input
+              type="hidden"
+              name="duracion"
+              value={form.duracion || String(turno?.duracion ?? 60)}
+            />
+          )}
+
+          {clientes && (
+            <Select
+              value={form.clienteId || undefined}
+              onValueChange={(v) => {
+                if (v === "__nuevo") {
+                  setForm((f) => ({
+                    ...f,
+                    clienteId: "__nuevo",
+                    clienteNombre: "",
+                    telefono: "",
+                  }));
+                  return;
+                }
+                const cliente = clientes.find((c) => c.id === v);
+                setForm((f) => ({
+                  ...f,
+                  clienteId: v,
+                  clienteNombre: cliente?.nombre ?? "",
+                  telefono: cliente?.telefono ?? "",
+                }));
+              }}
+            >
+              <SelectTrigger aria-label="Cliente del turno">
+                <SelectValue placeholder="Elegí un cliente" />
+              </SelectTrigger>
+              <SelectContent>
+                {clientes.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.nombre}
+                  </SelectItem>
+                ))}
+                <SelectItem value="__nuevo">+ Cliente nuevo</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+
+          {mostrarCamposCliente ? (
             <>
-              <input type="hidden" name="turno_id" value={turno.id} />
-              {/* El form no expone duración: viaja oculta para conservar la
-                  del turno original en vez de resetearla al default. */}
-              <input
-                type="hidden"
-                name="duracion"
-                value={turno.duracion ?? 60}
+              <Input
+                placeholder={
+                  clientes ? "Nombre del cliente nuevo" : "Cliente o tarea"
+                }
+                name="cliente_nombre"
+                value={form.clienteNombre}
+                onChange={(e) => setCampo("clienteNombre", e.target.value)}
+              />
+              <Input
+                placeholder="Teléfono (opcional — con teléfono podés avisarle)"
+                name="telefono"
+                value={form.telefono}
+                onChange={(e) => setCampo("telefono", e.target.value)}
               />
             </>
+          ) : (
+            /* Cliente elegido de la lista: el nombre/teléfono viajan ocultos
+               (los inputs visibles se ocultan para el flujo de 3 toques). */
+            <>
+              <input
+                type="hidden"
+                name="cliente_nombre"
+                value={form.clienteNombre}
+              />
+              <input type="hidden" name="telefono" value={form.telefono} />
+            </>
           )}
-          <Input
-            placeholder="Cliente o tarea"
-            name="cliente_nombre"
-            value={form.clienteNombre}
-            onChange={(e) => setCampo("clienteNombre", e.target.value)}
-          />
-          <Input
-            placeholder="Teléfono (opcional — con teléfono podés avisarle)"
-            name="telefono"
-            value={form.telefono}
-            onChange={(e) => setCampo("telefono", e.target.value)}
-          />
+          {clienteEnLista && (
+            <p className="m-0 text-sm text-accent-ink">
+              ✓ {clienteEnLista.nombre}
+              {clienteEnLista.telefono ? ` · ${clienteEnLista.telefono}` : ""}
+            </p>
+          )}
+
           <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
             <input
               type="checkbox"
@@ -231,12 +321,50 @@ export function NuevoTurnoModal({
             />
             Avisar al cliente por WhatsApp
           </label>
-          <Input
-            placeholder="Servicio"
-            name="servicio"
-            value={form.servicio}
-            onChange={(e) => setCampo("servicio", e.target.value)}
-          />
+
+          {servicios ? (
+            <div className="flex flex-col gap-1">
+              <input type="hidden" name="servicio" value={form.servicio} />
+              <Select
+                value={form.servicioId || undefined}
+                onValueChange={(id) => {
+                  const servicio = servicios.find((s) => s.id === id);
+                  if (!servicio) return;
+                  setForm((f) => ({
+                    ...f,
+                    servicioId: id,
+                    servicio: servicio.nombre,
+                    duracion: String(servicio.duracion_min),
+                    precio: String(servicio.precio),
+                  }));
+                }}
+              >
+                <SelectTrigger aria-label="Servicio del turno">
+                  <SelectValue placeholder="Elegí un servicio" />
+                </SelectTrigger>
+                <SelectContent>
+                  {servicios.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {servicioSeleccionado && (
+                <p className="m-0 text-xs text-muted-foreground">
+                  {formatARS(servicioSeleccionado.precio)} ·{" "}
+                  {servicioSeleccionado.duracion_min} min
+                </p>
+              )}
+            </div>
+          ) : (
+            <Input
+              placeholder="Servicio"
+              name="servicio"
+              value={form.servicio}
+              onChange={(e) => setCampo("servicio", e.target.value)}
+            />
+          )}
           <Input
             placeholder="Lugar (opcional — ej: Sala 2, Centro Natación)"
             name="lugar"

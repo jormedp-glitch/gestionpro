@@ -25,6 +25,8 @@ function turno(
     negocio_id: "negocio-1",
     notas: null,
     servicio: "Corte",
+    servicio_id: null,
+    precio: null,
     telefono: null,
     ...parcial,
   };

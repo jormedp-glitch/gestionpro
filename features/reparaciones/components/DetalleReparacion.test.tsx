@@ -38,6 +38,7 @@ const EQUIPO: EquipoConCliente = {
   id: "equipo-1",
   negocio_id: "negocio-1",
   cliente_id: "cliente-1",
+  servicio_id: null,
   numero_orden: "0042",
   acceso_token: "token-abc",
   categoria: "Notebook",
@@ -70,6 +71,7 @@ function renderDetalle(equipo: EquipoConCliente = EQUIPO) {
       equipo={equipo}
       historial={[]}
       repuestos={[]}
+      servicios={[]}
     />,
   );
 }
@@ -84,6 +86,7 @@ describe("DetalleReparacion (#180: agendar turno desde la reparación)", () => {
         equipo={EQUIPO}
         historial={[]}
         repuestos={[]}
+        servicios={[]}
       />,
     );
 

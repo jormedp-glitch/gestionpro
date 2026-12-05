@@ -36,6 +36,7 @@ import { Card } from "@/lib/ui/card";
 import { EmptyState } from "@/lib/ui/empty-state";
 import { cn } from "@/lib/ui/utils";
 import type { Turno } from "@/features/turnos/data/turnos";
+import type { Servicio } from "@/features/servicios/data/servicios";
 
 /** Hora + 30 min (misma lógica que la vista original, demora fija de 30'). */
 function sumarTreintaMin(hora: string): string {
@@ -118,6 +119,7 @@ export function TurnosAgenda({
   negocioNombre,
   turnos,
   hoy,
+  servicios,
   onNuevoTurno,
   showToast,
 }: {
@@ -127,6 +129,8 @@ export function TurnosAgenda({
   negocioNombre: string;
   turnos: Turno[];
   hoy: string;
+  /** Catálogo de servicios (peluquería): selector en el alta/edición. */
+  servicios?: Servicio[];
   /** Abre el alta de turno con la fecha del día visible. */
   onNuevoTurno: (fecha: string) => void;
   showToast: (msg: string) => void;
@@ -394,6 +398,7 @@ export function TurnosAgenda({
           fechaInicial={turnoEnEdicion.fecha}
           turno={turnoEnEdicion}
           turnosExistentes={turnos}
+          servicios={servicios}
           onClose={() => setTurnoEnEdicion(null)}
           onToast={showToast}
         />

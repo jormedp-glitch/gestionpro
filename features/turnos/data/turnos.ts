@@ -12,11 +12,15 @@ import { createClient } from "@/lib/supabase/server";
 import type { Tables } from "@/types/database.types";
 
 /**
- * Turno de la agenda — fila real de la tabla `turnos` (types/database.types.ts,
- * snapshot PRE-rollout). `duracion` y `estado` son nullables en la DB; los
- * client components los renderizan con ReactNode (aceptan null).
+ * Turno de la agenda — fila de `turnos` + columnas nuevas de la migración
+ * 0011 (types/database.types.ts sigue siendo el snapshot PRE-rollout, así que
+ * `servicio_id` y `precio` se agregan a mano). `duracion` y `estado` son
+ * nullables en la DB; los client components los renderizan con ReactNode.
  */
-export type Turno = Tables<"turnos">;
+export type Turno = Tables<"turnos"> & {
+  servicio_id: string | null;
+  precio: number | null;
+};
 
 /** Turnos del negocio (R8: lectura con el cliente server). */
 export async function getTurnosDeNegocio(negocioId: string): Promise<Turno[]> {

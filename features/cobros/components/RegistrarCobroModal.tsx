@@ -51,6 +51,9 @@ type CobroProps = {
   slug: string;
   onClose: () => void;
   onToast: (msg: string) => void;
+  /** Prefill opcional para cobrar sin tipear (p. ej. cuota del alumno). */
+  montoInicial?: number;
+  conceptoInicial?: string;
 } & (
   | { clienteId: string; clienteNombre: string }
   | {
@@ -70,8 +73,8 @@ export function RegistrarCobroModal(props: CobroProps) {
     } as CobroActionResult,
   );
   const [form, setForm] = useState<FormularioCobro>({
-    monto: "",
-    concepto: "",
+    monto: props.montoInicial != null ? String(props.montoInicial) : "",
+    concepto: props.conceptoInicial ?? "",
     medioPago: "efectivo",
     fecha: new Date().toISOString().split("T")[0],
   });

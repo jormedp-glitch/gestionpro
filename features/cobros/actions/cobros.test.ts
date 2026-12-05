@@ -35,7 +35,11 @@ import {
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
-import { registrarCobro, registrarPagoAlumno } from "./cobros";
+import {
+  registrarCobro,
+  registrarCobroContexto,
+  registrarPagoAlumno,
+} from "./cobros";
 
 const NEGOCIO = {
   id: "negocio-1",
@@ -258,6 +262,36 @@ describe("registrarCobro (R10/R11 · escenario 10)", () => {
     expect(db.consultas("cobros")).toHaveLength(0);
   });
 
+  it("usa la frecuencia del cliente (semana) para calcular el vencimiento", async () => {
+    db.encolar("clientes", {
+      data: {
+        vence: "2026-09-20",
+        frecuencia_unidad: "semana",
+        frecuencia_intervalo: 2,
+      },
+      error: null,
+    });
+    db.encolar("cobros", { data: { id: "cobro-f" }, error: null });
+    db.encolar("clientes", { data: null, error: null });
+
+    await registrarCobro(
+      { ok: false },
+      fd({
+        slug: "gym-test",
+        cliente_id: "cliente-1",
+        monto: "15000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    // El vence ya pasó: la base es hoy (25/09) + 2 semanas.
+    expect(db.consultas("clientes")[1].update).toHaveBeenCalledWith({
+      vence: "2026-10-09",
+      estado: "activo",
+    });
+  });
+
   it("validación zod: medio de pago, monto y fecha inválidos no tocan datos", async () => {
     const medioMalo = await registrarCobro(
       { ok: false },
@@ -294,6 +328,102 @@ describe("registrarCobro (R10/R11 · escenario 10)", () => {
     expect(montoCero).toEqual({ ok: false, error: "Datos inválidos." });
     expect(sinFecha).toEqual({ ok: false, error: "Datos inválidos." });
     expect(mockRequireNegocio).not.toHaveBeenCalled();
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+});
+
+describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
+  const TURNO_ID = "b3087001-8239-4d11-9440-6c9016a84297";
+  const EQUIPO_ID = "bbdb8112-1179-4bdf-9b24-c8cf56917ccc";
+  const CLIENTE_ID = "c1a3f6a0-0b1e-4c7d-8e2f-123456789abc";
+
+  it("cobra un turno sin cliente: cliente_id null y turno_id", async () => {
+    db.encolar("cobros", { data: null, error: null });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        turno_id: TURNO_ID,
+        monto: "12000",
+        concepto: "Corte",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith({
+      negocio_id: NEGOCIO.id,
+      cliente_id: null,
+      turno_id: TURNO_ID,
+      equipo_id: null,
+      monto: 12000,
+      concepto: "Corte",
+      medio_pago: "efectivo",
+      fecha: "2026-09-25",
+    });
+    expect(db.consultas("clientes")).toHaveLength(0);
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/pelo-test/gestion");
+  });
+
+  it("cobra un equipo con cliente sin tocar el plan/vence", async () => {
+    db.encolar("cobros", { data: null, error: null });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: EQUIPO_ID,
+        cliente_id: CLIENTE_ID,
+        monto: "35000",
+        medio_pago: "transferencia",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cliente_id: CLIENTE_ID,
+        equipo_id: EQUIPO_ID,
+        turno_id: null,
+        monto: 35000,
+      }),
+    );
+    expect(db.consultas("clientes")).toHaveLength(0);
+    expect(mockRevalidatePath).toHaveBeenCalledWith(
+      "/taller-test/reparaciones",
+    );
+  });
+
+  it("sin cliente/turno/equipo no inserta nada", async () => {
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        monto: "12000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it("id con formato inválido no toca datos", async () => {
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        turno_id: "no-es-uuid",
+        monto: "12000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+    expect(result.ok).toBe(false);
     expect(mockFrom).not.toHaveBeenCalled();
   });
 });

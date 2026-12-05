@@ -27,6 +27,9 @@ export interface Cliente {
   vence: string | null;
   estado: string;
   created_at: string;
+  /** Frecuencia de la membresía (profesor/gimnasio): v1 default mes / 1. */
+  frecuencia_unidad: string;
+  frecuencia_intervalo: number;
 }
 
 /**

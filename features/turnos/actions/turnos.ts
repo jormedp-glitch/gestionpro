@@ -28,11 +28,28 @@ export type TurnoActionResult = {
   creados?: number;
 };
 
+/** UUID opcional: el input vacío se normaliza a undefined. */
+const idOpcional = z.preprocess(
+  (valor) => (valor === "" || valor === null ? undefined : valor),
+  z.uuid().optional(),
+);
+
+/** Numérico opcional: "" (input vacío) y ausente → undefined. */
+const numeroOpcional = z.preprocess(
+  (valor) => (valor === "" || valor === null ? undefined : valor),
+  z.coerce.number().nonnegative().optional(),
+);
+
 const crearTurnoSchema = z.object({
   slug: z.string().min(1),
+  cliente_id: idOpcional,
   cliente_nombre: z.string().trim().min(1, "Completá el nombre"),
   telefono: z.string().trim().optional(),
   servicio: z.string().trim().min(1, "Completá el servicio"),
+  // Catálogo de servicios (peluquería/taller): id + precio cobrado. El nombre
+  // del servicio se guarda en `servicio` (snapshot textual para la agenda).
+  servicio_id: idOpcional,
+  precio: numeroOpcional,
   fecha: z.string().trim().min(1, "Completá la fecha"),
   hora: z.string().trim().min(1, "Completá la hora"),
   duracion: z.coerce.number().int().positive().optional(),
@@ -104,9 +121,12 @@ export async function crearTurno(
 
   const filas = fechasSerie.map((fecha) => ({
     negocio_id: negocio.id,
+    cliente_id: input.cliente_id ?? null,
     cliente_nombre: input.cliente_nombre,
     telefono: input.telefono || "",
     servicio: input.servicio,
+    servicio_id: input.servicio_id ?? null,
+    precio: input.precio ?? null,
     fecha,
     hora: input.hora,
     duracion: input.duracion ?? 60,
@@ -189,9 +209,12 @@ export async function actualizarTurno(
   const { error } = await supabase
     .from("turnos")
     .update({
+      cliente_id: input.cliente_id ?? null,
       cliente_nombre: input.cliente_nombre,
       telefono: input.telefono || "",
       servicio: input.servicio,
+      servicio_id: input.servicio_id ?? null,
+      precio: input.precio ?? null,
       fecha: input.fecha,
       hora: input.hora,
       duracion: input.duracion ?? 60,

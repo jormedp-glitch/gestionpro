@@ -34,7 +34,7 @@ import {
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
-import { pagarCliente } from "./clientes";
+import { agregarClienteSimple, pagarCliente } from "./clientes";
 
 const NEGOCIO = {
   id: "negocio-1",
@@ -63,6 +63,66 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe("agregarClienteSimple (peluquería pay-per-service)", () => {
+  it("inserta contacto con plan vacío, cuota 0 y vence null", async () => {
+    db.encolar("clientes", { data: null, error: null });
+
+    const result = await agregarClienteSimple(
+      { ok: false },
+      fd({
+        slug: "gym-test",
+        nombre: "  Ana  ",
+        telefono: "11 5555 0000",
+        email: "ana@test.com",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(mockRequireNegocio).toHaveBeenCalledWith("gym-test");
+    expect(db.consultas("clientes")[0].insert).toHaveBeenCalledWith({
+      negocio_id: "negocio-1",
+      nombre: "Ana",
+      telefono: "11 5555 0000",
+      email: "ana@test.com",
+      plan: "",
+      cuota: 0,
+      vence: null,
+      estado: "activo",
+    });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/gym-test");
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/gym-test/gestion");
+  });
+
+  it("email vacío se normaliza a null", async () => {
+    db.encolar("clientes", { data: null, error: null });
+
+    await agregarClienteSimple(
+      { ok: false },
+      fd({ slug: "gym-test", nombre: "Beto", email: "" }),
+    );
+
+    expect(db.consultas("clientes")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ email: null }),
+    );
+  });
+
+  const invalidos: Array<Record<string, string>> = [
+    { nombre: "" },
+    { email: "no-es-email" },
+  ];
+  it.each(invalidos)(
+    "rechaza datos inválidos sin tocar la DB: %o",
+    async (campos) => {
+      const result = await agregarClienteSimple(
+        { ok: false },
+        fd({ slug: "gym-test", nombre: "Ana", ...campos }),
+      );
+      expect(result.ok).toBe(false);
+      expect(mockFrom).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("pagarCliente (issue #177)", () => {
