@@ -29,6 +29,11 @@ import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
 import { diasDeLaSemana, sumarDias } from "@/lib/domain/agenda";
 import { claseEstadoTurno } from "@/lib/domain/estados-turno";
 import { mensajeDemora, mensajeRecordatorioTurno } from "@/lib/domain/mensajes";
+import {
+  ETIQUETAS_TIPO_TURNO,
+  ICONO_TIPO_TURNO,
+  esTipoTurno,
+} from "@/lib/domain/turnos";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { formatFecha } from "@/lib/domain/formato";
 import { Button } from "@/lib/ui/button";
@@ -133,6 +138,7 @@ export function TurnosAgenda({
   servicios,
   clientes,
   disciplina,
+  entregas,
   onNuevoTurno,
   showToast,
 }: {
@@ -148,6 +154,16 @@ export function TurnosAgenda({
   clientes?: Array<{ id: string; nombre: string; telefono: string | null }>;
   /** Disciplina del negocio: servicio por defecto editable del profe. */
   disciplina?: string | null;
+  /** Entregas prometidas de reparaciones: read-only, marcadas aparte. */
+  entregas?: Array<{
+    id: string;
+    fecha_estimada_entrega: string | null;
+    estado: string;
+    numero_orden: string;
+    categoria: string;
+    marca: string | null;
+    clientes: { nombre: string; telefono: string } | null;
+  }>;
   /** Abre el alta de turno con la fecha del día visible. */
   onNuevoTurno: (fecha: string) => void;
   showToast: (msg: string) => void;
@@ -161,6 +177,9 @@ export function TurnosAgenda({
   const turnosDelDia = turnos
     .filter((t) => t.fecha === dia)
     .sort((a, b) => a.hora.localeCompare(b.hora));
+  const entregasDelDia = (entregas ?? []).filter(
+    (e) => e.fecha_estimada_entrega === dia && e.estado !== "entregado",
+  );
 
   // Cantidad de turnos por fecha: badge del strip (sin badge si es 0).
   const turnosPorFecha = new Map<string, number>();
@@ -254,15 +273,8 @@ export function TurnosAgenda({
       </div>
 
       <Card className="overflow-hidden p-0">
-        {turnosDelDia.length === 0 && (
-          <EmptyState
-            title="Sin turnos este día"
-            action={
-              <Button variant="accent" onClick={() => onNuevoTurno(dia)}>
-                + Nuevo turno
-              </Button>
-            }
-          />
+        {turnosDelDia.length === 0 && entregasDelDia.length === 0 && (
+          <EmptyState title="Sin turnos este día" />
         )}
         {turnosDelDia.map((t) => {
           const telefono = t.telefono;
@@ -271,6 +283,8 @@ export function TurnosAgenda({
           // resuelto (completado/cancelado/no vino) no aplican.
           const vigente = t.estado === "confirmado";
           const cancelado = t.estado === "cancelado";
+          const tipo = t.tipo && esTipoTurno(t.tipo) ? t.tipo : null;
+          const esTarea = tipo !== null && tipo !== "turno";
           return (
             <div
               key={t.id}
@@ -278,19 +292,42 @@ export function TurnosAgenda({
             >
               <div>
                 <span className="mr-3 font-bold text-accent-ink">{t.hora}</span>
-                {/* Sin teléfono el turno es un compromiso interno (#179):
-                    📌; con teléfono hay a quién avisarle: 👤. */}
-                <span
-                  className={cn(
-                    "font-medium",
-                    cancelado && "text-muted-foreground line-through",
-                  )}
-                >
-                  {telefono ? "👤" : "📌"} {t.cliente_nombre}
-                </span>
-                <span className="ml-2 text-sm text-muted-foreground">
-                  · {t.servicio} ({t.duracion}min)
-                </span>
+                {esTarea && tipo ? (
+                  <>
+                    <span
+                      className={cn(
+                        "font-medium",
+                        cancelado && "text-muted-foreground line-through",
+                      )}
+                    >
+                      {ICONO_TIPO_TURNO[tipo]} {t.servicio}
+                    </span>
+                    {t.cliente_nombre.trim() && (
+                      <span className="ml-2 text-sm text-muted-foreground">
+                        · {t.cliente_nombre}
+                      </span>
+                    )}
+                    <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                      {ETIQUETAS_TIPO_TURNO[tipo]}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {/* Sin teléfono el turno es un compromiso interno (#179):
+                        📌; con teléfono hay a quién avisarle: 👤. */}
+                    <span
+                      className={cn(
+                        "font-medium",
+                        cancelado && "text-muted-foreground line-through",
+                      )}
+                    >
+                      {telefono ? "👤" : "📌"} {t.cliente_nombre}
+                    </span>
+                    <span className="ml-2 text-sm text-muted-foreground">
+                      · {t.servicio} ({t.duracion}min)
+                    </span>
+                  </>
+                )}
                 {/* Lugar de la clase/prestación (rubro profesor): solo si
                     tiene texto. */}
                 {lugar && (
@@ -422,6 +459,37 @@ export function TurnosAgenda({
             </div>
           );
         })}
+        {/* Entregas prometidas de Reparaciones: read-only y marcadas aparte. */}
+        {entregasDelDia.map((entrega) => (
+          <div
+            key={`entrega-${entrega.id}`}
+            className="flex items-start justify-between gap-3 border-b border-dashed border-border/60 bg-muted/20 px-4 py-3"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span aria-hidden="true" className="text-lg">
+                  🔧
+                </span>
+                <span className="text-sm font-medium">Entrega prometida</span>
+                <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">
+                  Taller
+                </span>
+              </div>
+              <div className="mt-0.5 text-sm text-muted-foreground">
+                {entrega.clientes?.nombre || "Sin cliente"} ·{" "}
+                {entrega.categoria}
+                {entrega.marca ? ` ${entrega.marca}` : ""} · N°{" "}
+                {entrega.numero_orden}
+              </div>
+            </div>
+            <a
+              href={`/${slug}/reparaciones/${entrega.id}`}
+              className="shrink-0 text-xs text-accent-ink hover:underline"
+            >
+              Ver
+            </a>
+          </div>
+        ))}
       </Card>
 
       {/* Edición (#190): el modal reusa el alta y guarda con actualizarTurno. */}

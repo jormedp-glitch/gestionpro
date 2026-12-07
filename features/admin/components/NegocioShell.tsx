@@ -174,6 +174,15 @@ export function NegocioShell({
             servicios={serviciosTurno}
             clientes={clientes}
             disciplina={negocio.disciplina}
+            entregas={equipos?.map((equipo) => ({
+              id: equipo.id,
+              fecha_estimada_entrega: equipo.fecha_estimada_entrega,
+              estado: equipo.estado,
+              numero_orden: equipo.numero_orden,
+              categoria: equipo.categoria,
+              marca: equipo.marca,
+              clientes: equipo.clientes,
+            }))}
             // Issue #189: el alta usa la fecha del día seleccionado.
             onNuevoTurno={abrirTurno}
             showToast={showToast}

@@ -51,9 +51,11 @@ const numeroOpcional = z.preprocess(
 const crearTurnoSchema = z.object({
   slug: z.string().min(1),
   cliente_id: idOpcional,
-  cliente_nombre: z.string().trim().min(1, "Completá el nombre"),
+  // En el taller una tarea/visita puede no tener cliente ni servicio de
+  // catálogo; el título va en `servicio`. Se valida abajo según `tipo`.
+  cliente_nombre: z.string().trim().optional(),
   telefono: z.string().trim().optional(),
-  servicio: z.string().trim().min(1, "Completá el servicio"),
+  servicio: z.string().trim().optional(),
   // Catálogo de servicios (peluquería/taller): id + precio cobrado. El nombre
   // del servicio se guarda en `servicio` (snapshot textual para la agenda).
   servicio_id: idOpcional,
@@ -138,6 +140,29 @@ export async function crearTurno(
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
 
+  const tipo = input.tipo ?? "turno";
+  const esTareaTaller = tipo !== "turno";
+  const servicio = input.servicio?.trim() ?? "";
+  if (!servicio) {
+    return {
+      ok: false,
+      error: esTareaTaller
+        ? "Completá el título de la tarea."
+        : "Completá el servicio.",
+    };
+  }
+  if (
+    !esTareaTaller &&
+    !input.cliente_id &&
+    input.crear_cliente !== "1" &&
+    !input.cliente_nombre?.trim()
+  ) {
+    return { ok: false, error: "Elegí un cliente." };
+  }
+  if (input.crear_cliente === "1" && !input.cliente_nombre?.trim()) {
+    return { ok: false, error: "Completá el nombre del cliente." };
+  }
+
   // Cliente: si viene id, se reutiliza. Si el formulario marcó "cliente
   // nuevo", se crea la fila en clientes para que el turno quede vinculado.
   let clienteId = input.cliente_id ?? null;
@@ -146,7 +171,7 @@ export async function crearTurno(
       .from("clientes")
       .insert({
         negocio_id: negocio.id,
-        nombre: input.cliente_nombre,
+        nombre: input.cliente_nombre?.trim() ?? "",
         telefono: input.telefono || "",
         estado: "activo",
       })
@@ -186,9 +211,9 @@ export async function crearTurno(
   const filas = fechasSerie.map((fecha) => ({
     negocio_id: negocio.id,
     cliente_id: clienteId,
-    cliente_nombre: input.cliente_nombre,
+    cliente_nombre: input.cliente_nombre?.trim() || "",
     telefono: input.telefono || "",
-    servicio: input.servicio,
+    servicio,
     // Columnas nuevas (0011): se omiten cuando no hay valor para no romper
     // entornos con el esquema previo (p. ej. la base de E2E).
     ...(input.servicio_id ? { servicio_id: input.servicio_id } : {}),
@@ -220,7 +245,7 @@ export async function crearTurno(
       input.telefono,
       mensajeTurnoConfirmado(
         negocio.nombre,
-        input.cliente_nombre,
+        input.cliente_nombre?.trim() || "cliente",
         formatFecha(fechasSerie[0]),
         input.hora,
       ),
@@ -276,13 +301,28 @@ export async function actualizarTurno(
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
 
+  const tipo = input.tipo ?? "turno";
+  const servicio = input.servicio?.trim() ?? "";
+  if (!servicio) {
+    return {
+      ok: false,
+      error:
+        tipo === "turno"
+          ? "Completá el servicio."
+          : "Completá el título de la tarea.",
+    };
+  }
+  if (tipo === "turno" && !input.cliente_id && !input.cliente_nombre?.trim()) {
+    return { ok: false, error: "Elegí un cliente." };
+  }
+
   const { error } = await supabase
     .from("turnos")
     .update({
       cliente_id: input.cliente_id ?? null,
-      cliente_nombre: input.cliente_nombre,
+      cliente_nombre: input.cliente_nombre?.trim() || "",
       telefono: input.telefono || "",
-      servicio: input.servicio,
+      servicio,
       servicio_id: input.servicio_id ?? null,
       precio: input.precio ?? null,
       fecha: input.fecha,
@@ -290,6 +330,7 @@ export async function actualizarTurno(
       duracion: input.duracion ?? 60,
       notas: input.notas || "",
       lugar: input.lugar || null,
+      tipo,
     })
     .eq("id", input.turno_id)
     .eq("negocio_id", negocio.id);
@@ -306,7 +347,7 @@ export async function actualizarTurno(
       input.telefono,
       mensajeTurnoConfirmado(
         negocio.nombre,
-        input.cliente_nombre,
+        input.cliente_nombre?.trim() || "cliente",
         formatFecha(input.fecha),
         input.hora,
       ),

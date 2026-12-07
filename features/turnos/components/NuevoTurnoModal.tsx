@@ -34,6 +34,13 @@ import {
 import { ultimoDiaMes } from "@/lib/domain/caja";
 import { formatARS } from "@/lib/domain/formato";
 import { avisoTurnoPorDefecto } from "@/lib/domain/rubros";
+import {
+  ETIQUETAS_TIPO_TURNO,
+  ICONO_TIPO_TURNO,
+  TIPOS_TURNO,
+  esTipoTurno,
+  type TipoTurno,
+} from "@/lib/domain/turnos";
 import { Button } from "@/lib/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
@@ -199,6 +206,10 @@ export function NuevoTurnoModal({
   const [modoSeries, setModoSeries] = useState<"semanas" | "fin_mes">(
     "semanas",
   );
+  const [tipo, setTipo] = useState<TipoTurno>(() => {
+    const valor = turno?.tipo;
+    return valor && esTipoTurno(valor) ? valor : "turno";
+  });
   const [dias, setDias] = useState<number[]>(() => {
     const dia = diaDeSemana(fechaInicial);
     return dia !== null && dia >= 1 && dia <= 6 ? [dia] : [];
@@ -219,6 +230,7 @@ export function NuevoTurnoModal({
   );
   const manejado = useRef(false);
 
+  const esTareaTaller = rubro === "servicio_tecnico" && tipo !== "turno";
   const serviciosDisponibles = Boolean(servicios && servicios.length > 0);
   const servicioSeleccionado = servicios?.find((s) => s.id === form.servicioId);
   const clienteSeleccionado = form.clienteId !== "";
@@ -285,15 +297,33 @@ export function NuevoTurnoModal({
 
   // Sin teléfono no hay a quién avisar: el checkbox queda deshabilitado.
   const telefonoCargado = form.telefono.trim() !== "";
-  const clienteValido = modoCliente === "nuevo" || clienteSeleccionado;
+  const clienteValido =
+    esTareaTaller || modoCliente === "nuevo" || clienteSeleccionado;
   const servicioValido = form.servicio.trim() !== "";
   const diasValido = editando || rubro !== "profesor" || dias.length > 0;
+  const crearCliente =
+    modoCliente === "nuevo" &&
+    !form.clienteId &&
+    (!esTareaTaller || form.clienteNombre.trim() !== "");
+  const descripcionCliente = esTareaTaller ? "Cliente (opcional)" : "Cliente";
 
   function setCampo<K extends keyof FormularioTurno>(
     campo: K,
     valor: FormularioTurno[K],
   ) {
     setForm((f) => ({ ...f, [campo]: valor }));
+  }
+
+  function cambiarTipo(nuevo: TipoTurno) {
+    setTipo(nuevo);
+    if (nuevo !== "turno") {
+      setForm((f) => ({
+        ...f,
+        servicioId: "",
+        precio: "",
+        duracion: "",
+      }));
+    }
   }
 
   function limpiarCliente() {
@@ -361,8 +391,9 @@ export function NuevoTurnoModal({
           <input
             type="hidden"
             name="crear_cliente"
-            value={modoCliente === "nuevo" && !form.clienteId ? "1" : ""}
+            value={crearCliente ? "1" : ""}
           />
+          <input type="hidden" name="tipo" value={tipo} />
           <input type="hidden" name="servicio_id" value={form.servicioId} />
           <input type="hidden" name="precio" value={form.precio} />
           {!editando && rubro === "profesor" && (
@@ -386,11 +417,43 @@ export function NuevoTurnoModal({
             />
           )}
 
+          {rubro === "servicio_tecnico" && (
+            <div>
+              <div className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
+                Tipo
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                {TIPOS_TURNO.map((valor) => {
+                  const activo = tipo === valor;
+                  return (
+                    <button
+                      key={valor}
+                      type="button"
+                      aria-pressed={activo}
+                      onClick={() => cambiarTipo(valor)}
+                      className={cn(
+                        "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 p-2.5 text-xs font-medium transition",
+                        activo
+                          ? "border-accent bg-accent/15 text-accent-ink"
+                          : "border-border bg-background text-muted-foreground hover:bg-muted/50",
+                      )}
+                    >
+                      <span aria-hidden="true" className="text-lg">
+                        {ICONO_TIPO_TURNO[valor]}
+                      </span>
+                      {ETIQUETAS_TIPO_TURNO[valor]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Cliente: búsqueda + lista; cliente nuevo sin salir del modal. */}
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-xs uppercase tracking-wider text-muted-foreground">
-                Cliente
+                {descripcionCliente}
               </span>
               {clientes && clientes.length > 0 && modoCliente === "nuevo" && (
                 <button
@@ -519,12 +582,20 @@ export function NuevoTurnoModal({
             Avisar al cliente por WhatsApp
           </label>
 
-          {/* Servicio: botones del catálogo; en profesor, texto editable. */}
+          {/* Título de tarea (taller) o servicio del catálogo/texto libre. */}
           <div>
             <div className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
-              Servicio
+              {esTareaTaller ? "Título de la tarea" : "Servicio"}
             </div>
-            {serviciosDisponibles ? (
+            {esTareaTaller ? (
+              <Input
+                placeholder="Título de la tarea (ej: Retiro de notebook)"
+                aria-label="Título de la tarea"
+                name="servicio"
+                value={form.servicio}
+                onChange={(e) => setCampo("servicio", e.target.value)}
+              />
+            ) : serviciosDisponibles ? (
               <>
                 <input type="hidden" name="servicio" value={form.servicio} />
                 <div className="max-h-48 overflow-y-auto rounded-lg border border-border">

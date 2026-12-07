@@ -141,13 +141,73 @@ describe("TurnosAgenda (#189 · agenda navegable)", () => {
     expect(screen.getByText("Sin turnos este día")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "LUN 05" })).toBeInTheDocument();
 
-    // El botón del empty state también respeta el día visible.
-    const botonesAlta = screen.getAllByRole("button", {
-      name: "+ Nuevo turno",
-    });
-    await user.click(botonesAlta[1]);
+    // El botón de alta respeta el día visible.
+    await user.click(screen.getByRole("button", { name: "+ Nuevo turno" }));
 
     expect(onNuevoTurno).toHaveBeenCalledWith("2026-10-05");
+  });
+});
+
+describe("TurnosAgenda (taller: tareas y entregas)", () => {
+  it("muestra una tarea con su tipo y título", () => {
+    render(
+      <TurnosAgenda
+        slug="taller-test"
+        rubro="servicio_tecnico"
+        negocioNombre="Taller Test"
+        turnos={[
+          turno({
+            id: "t1",
+            fecha: HOY,
+            hora: "10:00",
+            cliente_nombre: "",
+            servicio: "Visita a domicilio",
+            tipo: "visita",
+          }),
+        ]}
+        hoy={HOY}
+        onNuevoTurno={vi.fn()}
+        showToast={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(/Visita a domicilio/)).toBeInTheDocument();
+    expect(screen.getByText("Visita")).toBeInTheDocument();
+  });
+
+  it("muestra la entrega prometida read-only sin edición", () => {
+    render(
+      <TurnosAgenda
+        slug="taller-test"
+        rubro="servicio_tecnico"
+        negocioNombre="Taller Test"
+        turnos={[]}
+        hoy={HOY}
+        entregas={[
+          {
+            id: "e1",
+            fecha_estimada_entrega: HOY,
+            estado: "en_reparacion",
+            numero_orden: "0042",
+            categoria: "Notebook",
+            marca: "Lenovo",
+            clientes: { nombre: "Ana", telefono: "11" },
+          },
+        ]}
+        onNuevoTurno={vi.fn()}
+        showToast={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("Entrega prometida")).toBeInTheDocument();
+    expect(screen.getByText(/Ana/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver" })).toHaveAttribute(
+      "href",
+      "/taller-test/reparaciones/e1",
+    );
+    expect(
+      screen.queryByRole("button", { name: /Editar turno/ }),
+    ).not.toBeInTheDocument();
   });
 });
 

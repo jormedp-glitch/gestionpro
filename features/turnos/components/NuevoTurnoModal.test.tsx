@@ -187,6 +187,16 @@ describe("NuevoTurnoModal (lugar + recurrencia semanal)", () => {
     );
   });
 
+  it("taller: elige tipo tarea y muestra el título libre", async () => {
+    const user = userEvent.setup();
+    renderModal({ rubro: "servicio_tecnico" });
+
+    await user.click(screen.getByRole("button", { name: "Visita" }));
+
+    expect(document.querySelector('input[name="tipo"]')).toHaveValue("visita");
+    expect(screen.getByLabelText("Título de la tarea")).toBeInTheDocument();
+  });
+
   it("en modo edición el input de repetición no se muestra", () => {
     renderModal({ turno: TURNO });
 

@@ -186,6 +186,43 @@ describe("crearTurno (cliente_id + cliente nuevo)", () => {
   });
 });
 
+describe("crearTurno (taller: tareas y visitas)", () => {
+  it("una tarea/visita no exige cliente y guarda el tipo y el título", async () => {
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        cliente_nombre: "",
+        telefono: "",
+        servicio: "Visita a domicilio",
+        tipo: "visita",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("turnos")[0].insert).toHaveBeenCalledWith([
+      expect.objectContaining({
+        tipo: "visita",
+        cliente_id: null,
+        cliente_nombre: "",
+        servicio: "Visita a domicilio",
+      }),
+    ]);
+  });
+
+  it("un turno normal sin cliente falla y no inserta", async () => {
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, cliente_nombre: "" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(db.consultas("turnos")).toHaveLength(0);
+  });
+});
+
 describe("crearTurno (serie semanal por días)", () => {
   it("con dias L/X/V y 2 semanas genera las 6 fechas con serie_id compartido", async () => {
     db.encolar("turnos", { data: null, error: null });
