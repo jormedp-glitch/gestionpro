@@ -117,6 +117,14 @@ export function mensajeCobro(negocio: string, cliente: string): string {
 }
 
 /**
+ * Reactivación de peluquería: cliente que no vuelve hace más de N días.
+ * Se usa desde el dashboard, con el botón de WhatsApp.
+ */
+export function mensajeReactivacion(negocio: string, cliente: string): string {
+  return `Hola ${cliente} 👋 Hace un tiempo no te vemos por *${negocio}*. ¿Te reservamos un turno? ¡Te esperamos!`;
+}
+
+/**
  * Portal del alumno: link público de acceso (el token es la capacidad).
  * Se lo manda el profe al alumno por WhatsApp.
  */

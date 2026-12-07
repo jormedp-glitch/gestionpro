@@ -157,6 +157,8 @@ export function NegocioShell({
               turnos={turnos}
               ingresoMes={ingresoMes}
               hoy={hoy}
+              clientes={clientes}
+              negocioNombre={negocio.nombre}
             />
           ) : negocio.rubro === "profesor" ? (
             <DashboardProfesor {...dashboardProps} />

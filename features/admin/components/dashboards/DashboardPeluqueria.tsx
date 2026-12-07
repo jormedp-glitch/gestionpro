@@ -1,26 +1,32 @@
 // features/admin/components/dashboards/DashboardPeluqueria.tsx
 //
-// Dashboard del rubro peluquería (Paso 3, alcance reducido).
+// Dashboard del rubro peluquería. Tarjetas: turnos de hoy, ocupación de la
+// semana, ingreso del mes y ticket promedio. Paso E: turnos de mañana para
+// recordar por WhatsApp y clientes que no vuelven (última visita > 45 días).
 //
-// Solo tarjetas: turnos de hoy, ocupación de la semana, ingreso del mes y
-// ticket promedio. Sin "Alertas de cobro" (heredada del gimnasio) y sin las
-// secciones que dependen de que el turno guarde el cliente:
-//
-//   PENDIENTE (hasta arreglar el guardado de cliente en la agenda):
-//   - Turnos de mañana para recordar por WhatsApp.
-//   - Clientes que no vuelven (última visita > 45 días) con WhatsApp.
-//
-// Cálculos: `hoy` llega en zona America/Argentina/Buenos_Aires; la semana es
-// lunes a domingo (lib/domain/agenda) y la ocupación usa la constante de
-// horario de abajo. No hay queries propias: los turnos ya vienen del Server
-// Component scopeados por negocio.
+// Fechas en America/Argentina/Buenos_Aires (`hoy` viene del server); la
+// ocupación usa la constante de horario de abajo. Los turnos con cliente_id
+// nulo se toleran: se muestran por cliente_nombre/telefono y se ignoran para
+// "clientes que no vuelven" (no se pueden atribuir a un cliente).
 
 "use client";
 
-import { diasDeLaSemana } from "@/lib/domain/agenda";
+import { useState } from "react";
+import {
+  diasDeLaSemana,
+  diasEntreFechas,
+  sumarDias,
+} from "@/lib/domain/agenda";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
+import {
+  mensajeReactivacion,
+  mensajeTurnoConfirmado,
+} from "@/lib/domain/mensajes";
+import { buildWhatsAppLink } from "@/lib/domain/wa";
+import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
 import { cn } from "@/lib/ui/utils";
+import type { Cliente } from "@/features/clientes/data/clientes";
 import type { Turno } from "@/features/turnos/data/turnos";
 
 /**
@@ -33,6 +39,9 @@ const HORARIO_PELUQUERIA = {
   dias: [1, 2, 3, 4, 5, 6] as number[],
 };
 
+/** Días sin visita a partir de los cuales se considera "no vuelve". */
+const DIAS_SIN_VOLVER = 45;
+
 /** Día de la semana (0=domingo) de una fecha YYYY-MM-DD. */
 function diaDeSemana(fecha: string): number {
   const [anio, mes, dia] = fecha.split("-").map(Number);
@@ -43,11 +52,16 @@ export function DashboardPeluqueria({
   turnos,
   ingresoMes,
   hoy,
+  clientes,
+  negocioNombre,
 }: {
   turnos: Turno[];
   ingresoMes: number;
   hoy: string;
+  clientes: Cliente[];
+  negocioNombre: string;
 }) {
+  const [verTodosInactivos, setVerTodosInactivos] = useState(false);
   const mesActual = hoy.slice(0, 7);
   const semana = diasDeLaSemana(hoy);
   const fechasSemana = new Set(semana.map((d) => d.fecha));
@@ -88,6 +102,72 @@ export function DashboardPeluqueria({
     (t) => t.fecha.startsWith(mesActual) && t.estado === "completado",
   ).length;
   const ticketPromedio = visitasMes > 0 ? ingresoMes / visitasMes : 0;
+
+  const manana = sumarDias(hoy, 1);
+  const turnosManana = turnos
+    .filter((t) => t.fecha === manana && t.estado !== "cancelado")
+    .sort((a, b) => a.hora.localeCompare(b.hora));
+
+  // Última visita completada por cliente. Los turnos con cliente_id nulo se
+  // ignoran: no se pueden atribuir a un cliente sin registro.
+  const ultimaVisitaPorCliente = new Map<string, string>();
+  for (const turno of turnos) {
+    if (
+      !turno.cliente_id ||
+      turno.estado !== "completado" ||
+      turno.fecha >= hoy
+    ) {
+      continue;
+    }
+    const previa = ultimaVisitaPorCliente.get(turno.cliente_id);
+    if (!previa || turno.fecha > previa) {
+      ultimaVisitaPorCliente.set(turno.cliente_id, turno.fecha);
+    }
+  }
+
+  const inactivos = clientes
+    .map((cliente) => {
+      const ultima = ultimaVisitaPorCliente.get(cliente.id);
+      if (!ultima) return null;
+      const dias = diasEntreFechas(ultima, hoy);
+      if (dias <= DIAS_SIN_VOLVER) return null;
+      return { cliente, ultima, dias };
+    })
+    .filter(
+      (item): item is { cliente: Cliente; ultima: string; dias: number } =>
+        item !== null,
+    )
+    .sort((a, b) => b.dias - a.dias);
+  const inactivosVisibles = verTodosInactivos
+    ? inactivos
+    : inactivos.slice(0, 5);
+
+  function avisarTurno(turno: Turno) {
+    if (!turno.telefono) return;
+    window.open(
+      buildWhatsAppLink(
+        turno.telefono,
+        mensajeTurnoConfirmado(
+          negocioNombre,
+          turno.cliente_nombre || "cliente",
+          formatFecha(turno.fecha),
+          turno.hora,
+        ),
+      ),
+      "_blank",
+    );
+  }
+
+  function reactivar(cliente: Cliente) {
+    if (!cliente.telefono) return;
+    window.open(
+      buildWhatsAppLink(
+        cliente.telefono,
+        mensajeReactivacion(negocioNombre, cliente.nombre),
+      ),
+      "_blank",
+    );
+  }
 
   const kpis: Array<{
     valor: string;
@@ -167,6 +247,114 @@ export function DashboardPeluqueria({
         Ocupación calculada con horario {HORARIO_PELUQUERIA.apertura} a{" "}
         {HORARIO_PELUQUERIA.cierre} hs, lunes a sábado.
       </p>
+
+      <Card className="mt-5 p-4 sm:p-6">
+        <div className="mb-1 text-xs uppercase tracking-wider text-muted-foreground">
+          📅 Turnos de mañana para recordar
+        </div>
+        <p className="mb-3 text-xs text-muted-foreground">
+          {formatFecha(manana)}
+        </p>
+        {turnosManana.length === 0 ? (
+          <p className="rounded-lg border border-dashed bg-muted/30 px-4 py-4 text-center text-sm text-muted-foreground">
+            No hay turnos para mañana 👌
+          </p>
+        ) : (
+          <div>
+            {turnosManana.map((turno) => (
+              <div
+                key={turno.id}
+                className="flex flex-col gap-2 border-b border-border/60 py-2.5 last:border-0 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-medium">
+                    <span className="mr-2 font-bold text-accent-ink">
+                      {turno.hora}
+                    </span>
+                    {turno.cliente_nombre || "Cliente"} · {turno.servicio}
+                  </div>
+                  {turno.telefono && (
+                    <div className="text-xs text-muted-foreground">
+                      {turno.telefono}
+                    </div>
+                  )}
+                </div>
+                {turno.telefono && (
+                  <button
+                    type="button"
+                    aria-label="Avisar por WhatsApp"
+                    onClick={() => avisarTurno(turno)}
+                    className="shrink-0 cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
+                  >
+                    📲 Avisar por WhatsApp
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card className="mt-5 p-4 sm:p-6">
+        <div className="mb-1 text-xs uppercase tracking-wider text-muted-foreground">
+          💌 Clientes que no vuelven
+        </div>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Última visita hace más de {DIAS_SIN_VOLVER} días
+        </p>
+        {inactivos.length === 0 ? (
+          <p className="rounded-lg border border-dashed bg-muted/30 px-4 py-4 text-center text-sm text-muted-foreground">
+            No hay clientes para recontactar 👌
+          </p>
+        ) : (
+          <>
+            <div>
+              {inactivosVisibles.map(({ cliente, ultima, dias }) => (
+                <div
+                  key={cliente.id}
+                  className="flex flex-col gap-2 border-b border-border/60 py-2.5 last:border-0 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">
+                      {cliente.nombre}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Última visita: {formatFecha(ultima)} · hace {dias} días
+                    </div>
+                    {cliente.telefono && (
+                      <div className="text-xs text-muted-foreground">
+                        {cliente.telefono}
+                      </div>
+                    )}
+                  </div>
+                  {cliente.telefono && (
+                    <button
+                      type="button"
+                      aria-label="Avisar por WhatsApp"
+                      onClick={() => reactivar(cliente)}
+                      className="shrink-0 cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
+                    >
+                      📲 Avisar por WhatsApp
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            {inactivos.length > 5 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setVerTodosInactivos((valor) => !valor)}
+                className="mt-3 w-full sm:w-auto"
+              >
+                {verTodosInactivos
+                  ? "Ver menos"
+                  : `Ver más (${inactivos.length - 5})`}
+              </Button>
+            )}
+          </>
+        )}
+      </Card>
     </div>
   );
 }
