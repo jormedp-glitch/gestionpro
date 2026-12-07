@@ -62,6 +62,7 @@ function AccionTurnoBoton({
   toastOk,
   showToast,
   className,
+  extra,
 }: {
   accion: (
     prev: TurnoActionResult,
@@ -77,6 +78,8 @@ function AccionTurnoBoton({
   toastOk: string;
   showToast: (msg: string) => void;
   className: string;
+  /** Campos extra del form (p. ej. alcance/serie_id para anular la serie). */
+  extra?: Array<{ name: string; value: string }>;
 }) {
   const [state, formAction] = useActionState(accion, {
     ok: false,
@@ -97,6 +100,14 @@ function AccionTurnoBoton({
     <form action={formAction}>
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="turno_id" value={turnoId} />
+      {extra?.map((field) => (
+        <input
+          key={field.name}
+          type="hidden"
+          name={field.name}
+          value={field.value}
+        />
+      ))}
       <button
         type="submit"
         title={descripcion}
@@ -365,6 +376,23 @@ export function TurnosAgenda({
                       showToast={showToast}
                       className="cursor-pointer rounded-lg border border-red-400/25 bg-red-400/10 px-2.5 py-1 text-xs text-red-600 dark:text-red-400"
                     />
+                    {t.serie_id && (
+                      <AccionTurnoBoton
+                        accion={cancelarTurno}
+                        slug={slug}
+                        turnoId={t.id}
+                        etiqueta="Anular serie"
+                        descripcion="Anular toda la serie"
+                        confirmar="¿Anular toda la serie?"
+                        toastOk="Serie anulada ✓"
+                        showToast={showToast}
+                        className="cursor-pointer rounded-lg border border-red-400/25 bg-red-400/10 px-2.5 py-1 text-xs text-red-600 dark:text-red-400"
+                        extra={[
+                          { name: "alcance", value: "serie" },
+                          { name: "serie_id", value: String(t.serie_id) },
+                        ]}
+                      />
+                    )}
                     <AccionTurnoBoton
                       accion={marcarNoAsistio}
                       slug={slug}

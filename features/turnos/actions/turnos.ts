@@ -11,6 +11,7 @@
 
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -18,7 +19,14 @@ import { requireNegocio } from "@/lib/server/negocio";
 import { mensajeTurnoConfirmado } from "@/lib/domain/mensajes";
 import { formatFecha } from "@/lib/domain/formato";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
-import { fechasRecurrentes, MAX_REPETICIONES } from "@/lib/domain/agenda";
+import {
+  fechasHastaPorDias,
+  fechasRecurrentes,
+  fechasSemanalesPorDias,
+  MAX_REPETICIONES,
+} from "@/lib/domain/agenda";
+import { ultimoDiaMes } from "@/lib/domain/caja";
+import { TIPOS_TURNO } from "@/lib/domain/turnos";
 
 export type TurnoActionResult = {
   ok: boolean;
@@ -71,6 +79,13 @@ const crearTurnoSchema = z.object({
   // nombre/teléfono y usar su id en el turno. Sin flag se conserva el
   // comportamiento histórico (turno con cliente_id null y texto libre).
   crear_cliente: z.string().optional(),
+  // Tipo de turno/tarea del taller (columna agregada en Supabase).
+  tipo: z.enum(TIPOS_TURNO).optional(),
+  // Días de la serie semanal (1=lunes ... 6=sábado), separados por coma.
+  // Sin `dias` se conserva la recurrencia histórica por `repetir` semanas.
+  dias: z.string().trim().optional(),
+  // "1" = generar la serie hasta el último día del mes de `fecha`.
+  hasta_fin_mes: z.string().optional(),
 });
 
 const completarTurnoSchema = z.object({
@@ -90,6 +105,12 @@ const actualizarTurnoSchema = crearTurnoSchema.extend({
 const turnoIdSchema = z.object({
   slug: z.string().min(1),
   turno_id: z.string().min(1),
+});
+
+/** Cancelación: un turno suelto o toda la serie. */
+const cancelarTurnoSchema = turnoIdSchema.extend({
+  alcance: z.enum(["uno", "serie"]).optional(),
+  serie_id: idOpcional,
 });
 
 /**
@@ -138,11 +159,29 @@ export async function crearTurno(
     clienteId = cliente.id;
   }
 
-  const veces = input.repetir ?? 1;
-  const fechas = fechasRecurrentes(input.fecha, veces);
-  // Fecha inválida: se mantiene el comportamiento de siempre (un solo insert
-  // y que sea la DB la que rechace la fecha).
-  const fechasSerie = fechas.length > 0 ? fechas : [input.fecha];
+  const dias = (input.dias ?? "")
+    .split(",")
+    .map((dia) => Number(dia.trim()))
+    .filter((dia) => Number.isInteger(dia) && dia >= 1 && dia <= 6);
+
+  let fechasSerie: string[];
+  if (dias.length > 0) {
+    fechasSerie =
+      input.hasta_fin_mes === "1"
+        ? fechasHastaPorDias(input.fecha, dias, ultimoDiaMes(input.fecha))
+        : fechasSemanalesPorDias(input.fecha, dias, input.repetir ?? 4);
+    if (fechasSerie.length === 0) {
+      return { ok: false, error: "Elegí al menos un día de la semana." };
+    }
+  } else {
+    const veces = input.repetir ?? 1;
+    const fechas = fechasRecurrentes(input.fecha, veces);
+    // Fecha inválida: se mantiene el comportamiento de siempre (un solo insert
+    // y que sea la DB la que rechace la fecha).
+    fechasSerie = fechas.length > 0 ? fechas : [input.fecha];
+  }
+
+  const serieId = fechasSerie.length > 1 ? randomUUID() : null;
 
   const filas = fechasSerie.map((fecha) => ({
     negocio_id: negocio.id,
@@ -154,6 +193,10 @@ export async function crearTurno(
     // entornos con el esquema previo (p. ej. la base de E2E).
     ...(input.servicio_id ? { servicio_id: input.servicio_id } : {}),
     ...(input.precio != null ? { precio: input.precio } : {}),
+    // Columnas nuevas (tipo/serie_id): se omiten cuando no aportan para no
+    // romper entornos previos a la migración manual.
+    ...(input.tipo && input.tipo !== "turno" ? { tipo: input.tipo } : {}),
+    ...(serieId ? { serie_id: serieId } : {}),
     fecha,
     hora: input.hora,
     duracion: input.duracion ?? 60,
@@ -282,19 +325,32 @@ export async function cancelarTurno(
   _prev: TurnoActionResult,
   formData: FormData,
 ): Promise<TurnoActionResult> {
-  const parsed = turnoIdSchema.safeParse(Object.fromEntries(formData));
+  const parsed = cancelarTurnoSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     return { ok: false, error: "Datos inválidos." };
   }
-  const { slug, turno_id: turnoId } = parsed.data;
+  const { slug, turno_id: turnoId, alcance, serie_id: serieId } = parsed.data;
   const negocio = await requireNegocio(slug);
   const supabase = await createClient();
 
-  const { error } = await supabase
-    .from("turnos")
-    .update({ estado: "cancelado" })
-    .eq("id", turnoId)
-    .eq("negocio_id", negocio.id);
+  if (alcance === "serie" && !serieId) {
+    return { ok: false, error: "La serie no es válida." };
+  }
+
+  const consulta =
+    alcance === "serie" && serieId
+      ? supabase
+          .from("turnos")
+          .update({ estado: "cancelado" })
+          .eq("negocio_id", negocio.id)
+          .eq("serie_id", serieId)
+      : supabase
+          .from("turnos")
+          .update({ estado: "cancelado" })
+          .eq("id", turnoId)
+          .eq("negocio_id", negocio.id);
+
+  const { error } = await consulta;
   if (error) {
     console.error("[cancelarTurno] update:", error.message);
     return { ok: false, error: "No se pudo cancelar el turno." };

@@ -1,8 +1,38 @@
 // lib/domain/turnos.ts
 //
-// Prefill del alta de turno desde una reparación (issue #180): en el taller el
-// turno natural es el retiro/entrega del equipo, y la reparación ya tiene
-// cliente, teléfono y equipo. Helper puro para testear la regla sin UI.
+// Prefill del alta de turno desde una reparación (issue #180) y catálogo de
+// tipos de turno/tarea (Paso C): en el taller el turno natural es el
+// retiro/entrega del equipo, y las tareas sueltas necesitan un tipo.
+
+export const TIPOS_TURNO = [
+  "turno",
+  "trae_equipo",
+  "retiro",
+  "visita",
+  "compra",
+] as const;
+
+export type TipoTurno = (typeof TIPOS_TURNO)[number];
+
+export const ETIQUETAS_TIPO_TURNO: Record<TipoTurno, string> = {
+  turno: "Turno",
+  trae_equipo: "Trae equipo",
+  retiro: "Retiro",
+  visita: "Visita",
+  compra: "Compra",
+};
+
+export const ICONO_TIPO_TURNO: Record<TipoTurno, string> = {
+  turno: "📅",
+  trae_equipo: "📦",
+  retiro: "🚚",
+  visita: "📍",
+  compra: "🛒",
+};
+
+export function esTipoTurno(valor: string): valor is TipoTurno {
+  return (TIPOS_TURNO as readonly string[]).includes(valor);
+}
 
 /**
  * Arma los valores iniciales del alta de turno desde el equipo: cliente y

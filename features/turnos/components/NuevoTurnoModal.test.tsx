@@ -72,12 +72,26 @@ describe("NuevoTurnoModal (lugar + recurrencia semanal)", () => {
     expect(screen.getByText(/1 = un solo turno/)).toBeInTheDocument();
   });
 
-  it("la repetición arranca en 1 (turno único)", () => {
+  it("profesor: arranca con 4 semanas y el día de la fecha inicial", () => {
     renderModal();
 
     expect(
       screen.getByLabelText("Repetir cada semana por cuántas semanas"),
-    ).toHaveValue(1);
+    ).toHaveValue(4);
+    expect(document.querySelector('input[name="dias"]')).toHaveValue("1");
+  });
+
+  it("profesor: permite elegir varios días y hasta fin de mes", async () => {
+    const user = userEvent.setup();
+    renderModal();
+
+    await user.click(screen.getByRole("button", { name: "Miércoles" }));
+    expect(document.querySelector('input[name="dias"]')).toHaveValue("1,3");
+
+    await user.click(screen.getByLabelText("Hasta fin de mes"));
+    expect(document.querySelector('input[name="hasta_fin_mes"]')).toHaveValue(
+      "1",
+    );
   });
 
   it("al enviar, el FormData incluye lugar y repetir", async () => {

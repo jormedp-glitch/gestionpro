@@ -117,6 +117,70 @@ export function fechasRecurrentes(fecha: string, veces: number): string[] {
 }
 
 /**
+ * Día de la semana (0=domingo, 1=lunes, ... 6=sábado) de una fecha
+ * YYYY-MM-DD; null si la fecha no es real.
+ */
+export function diaDeSemana(fecha: string): number | null {
+  const dias = aDiasUTC(fecha);
+  if (dias === null) return null;
+  return new Date(dias * MS_POR_DIA).getUTCDay();
+}
+
+/** Días 1..6 (lunes..sábado) únicos y ordenados; descarta valores inválidos. */
+function diasValidos(dias: readonly number[]): number[] {
+  return [...new Set(dias)]
+    .filter((d) => Number.isInteger(d) && d >= 1 && d <= 6)
+    .sort((a, b) => a - b);
+}
+
+/**
+ * Fechas de las próximas `semanas` semanas en los días elegidos (1=lunes ...
+ * 6=sábado). Incluye solo fechas >= `fechaInicio`, así una serie que arranca
+ * a mitad de semana no genera días anteriores. Sin días válidos devuelve [].
+ */
+export function fechasSemanalesPorDias(
+  fechaInicio: string,
+  dias: readonly number[],
+  semanas: number,
+): string[] {
+  if (!Number.isInteger(semanas) || semanas <= 0) return [];
+  const seleccionados = diasValidos(dias);
+  if (seleccionados.length === 0) return [];
+  const inicio = aDiasUTC(fechaInicio);
+  if (inicio === null) return [];
+  const diaInicio = new Date(inicio * MS_POR_DIA).getUTCDay();
+  const lunes = inicio - ((diaInicio + 6) % 7);
+  const fechas: string[] = [];
+  for (let semana = 0; semana < semanas; semana += 1) {
+    for (const dia of seleccionados) {
+      const fecha = aFechaISO(lunes + semana * 7 + (dia - 1));
+      if (fecha >= fechaInicio) fechas.push(fecha);
+    }
+  }
+  return [...new Set(fechas)].sort();
+}
+
+/**
+ * Fechas desde `fechaInicio` hasta `hasta` (inclusive) en los días elegidos.
+ * Pensado para "hasta fin de mes"; no genera fechas fuera del rango.
+ */
+export function fechasHastaPorDias(
+  fechaInicio: string,
+  dias: readonly number[],
+  hasta: string,
+): string[] {
+  const inicio = aDiasUTC(fechaInicio);
+  const fin = aDiasUTC(hasta);
+  if (inicio === null || fin === null || fin < inicio) return [];
+  const diaInicio = new Date(inicio * MS_POR_DIA).getUTCDay();
+  const lunes = inicio - ((diaInicio + 6) % 7);
+  const semanas = Math.floor((fin - lunes) / 7) + 1;
+  return fechasSemanalesPorDias(fechaInicio, dias, semanas).filter(
+    (fecha) => fecha <= hasta,
+  );
+}
+
+/**
  * Los 7 días de la semana (lunes a domingo) que contiene `fecha`, con etiqueta
  * corta en español y número de día (issue #189: strip semanal de la agenda).
  * Una fecha inválida no tiene semana calculable: devuelve [].

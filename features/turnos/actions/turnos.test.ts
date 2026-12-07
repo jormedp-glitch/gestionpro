@@ -186,6 +186,64 @@ describe("crearTurno (cliente_id + cliente nuevo)", () => {
   });
 });
 
+describe("crearTurno (serie semanal por días)", () => {
+  it("con dias L/X/V y 2 semanas genera las 6 fechas con serie_id compartido", async () => {
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        fecha: "2026-09-28",
+        dias: "1,3,5",
+        repetir: "2",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.creados).toBe(6);
+    const filas = db.consultas("turnos")[0].insert.mock.calls[0][0] as Array<{
+      fecha: string;
+      serie_id?: string;
+    }>;
+    expect(filas.map((f) => f.fecha)).toEqual([
+      "2026-09-28",
+      "2026-09-30",
+      "2026-10-02",
+      "2026-10-05",
+      "2026-10-07",
+      "2026-10-09",
+    ]);
+    expect(filas[0].serie_id).toEqual(expect.any(String));
+    expect(new Set(filas.map((f) => f.serie_id)).size).toBe(1);
+  });
+
+  it("con hasta_fin_mes genera solo las fechas del mes", async () => {
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        fecha: "2026-09-01",
+        dias: "1",
+        hasta_fin_mes: "1",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    const filas = db.consultas("turnos")[0].insert.mock.calls[0][0] as Array<{
+      fecha: string;
+    }>;
+    expect(filas.map((f) => f.fecha)).toEqual([
+      "2026-09-07",
+      "2026-09-14",
+      "2026-09-21",
+      "2026-09-28",
+    ]);
+  });
+});
+
 describe("crearTurno (recurrencia semanal + lugar)", () => {
   it("con repetir=4 inserta UNA vez un array de 4 filas con las fechas de la serie", async () => {
     db.encolar("turnos", { data: null, error: null });
@@ -382,6 +440,28 @@ describe("cancelarTurno y marcarNoAsistio (#190 · estados)", () => {
     expect(consulta.eq).toHaveBeenCalledWith("id", "turno-1");
     expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
     expect(mockRevalidatePath).toHaveBeenCalledWith("/taller-test");
+  });
+
+  it("cancelarTurno con alcance=serie actualiza toda la serie scopeada al negocio", async () => {
+    db.encolar("turnos", { data: null, error: null });
+    const serieId = "33333333-3333-4333-8333-333333333333";
+
+    const result = await cancelarTurno(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        turno_id: "turno-1",
+        alcance: "serie",
+        serie_id: serieId,
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    const consulta = db.consultas("turnos")[0];
+    expect(consulta.update).toHaveBeenCalledWith({ estado: "cancelado" });
+    expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
+    expect(consulta.eq).toHaveBeenCalledWith("serie_id", serieId);
+    expect(consulta.eq).not.toHaveBeenCalledWith("id", "turno-1");
   });
 
   it("marcarNoAsistio pasa el estado a no_asistio, scopeado al negocio", async () => {

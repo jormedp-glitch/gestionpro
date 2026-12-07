@@ -24,7 +24,14 @@ import { actualizarTurno, crearTurno } from "@/features/turnos/actions/turnos";
 import type { TurnoActionResult } from "@/features/turnos/actions/turnos";
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Servicio } from "@/features/servicios/data/servicios";
-import { fechasRecurrentes, MAX_REPETICIONES } from "@/lib/domain/agenda";
+import {
+  diaDeSemana,
+  fechasHastaPorDias,
+  fechasRecurrentes,
+  fechasSemanalesPorDias,
+  MAX_REPETICIONES,
+} from "@/lib/domain/agenda";
+import { ultimoDiaMes } from "@/lib/domain/caja";
 import { formatARS } from "@/lib/domain/formato";
 import { avisoTurnoPorDefecto } from "@/lib/domain/rubros";
 import { Button } from "@/lib/ui/button";
@@ -48,6 +55,15 @@ interface FormularioTurno {
   repetir: string;
   avisar: boolean;
 }
+
+const DIAS_SEMANA = [
+  { valor: 1, etiqueta: "L", nombre: "Lunes" },
+  { valor: 2, etiqueta: "M", nombre: "Martes" },
+  { valor: 3, etiqueta: "X", nombre: "Miércoles" },
+  { valor: 4, etiqueta: "J", nombre: "Jueves" },
+  { valor: 5, etiqueta: "V", nombre: "Viernes" },
+  { valor: 6, etiqueta: "S", nombre: "Sábado" },
+] as const;
 
 const HORAS = [
   "08:00",
@@ -174,12 +190,19 @@ export function NuevoTurnoModal({
     hora: turno?.hora ?? "",
     notas: turno?.notas ?? valoresIniciales?.notas ?? "",
     lugar: turno?.lugar ?? "",
-    // 1 = turno único; la recurrencia semanal solo aplica al alta.
-    repetir: "1",
+    // Profesor: 4 semanas por defecto. Otros rubros: turno único.
+    repetir: rubro === "profesor" ? "4" : "1",
     // Default por rubro: en servicio técnico el turno no se notifica.
     avisar: avisoTurnoPorDefecto(rubro),
   });
   const [busquedaCliente, setBusquedaCliente] = useState("");
+  const [modoSeries, setModoSeries] = useState<"semanas" | "fin_mes">(
+    "semanas",
+  );
+  const [dias, setDias] = useState<number[]>(() => {
+    const dia = diaDeSemana(fechaInicial);
+    return dia !== null && dia >= 1 && dia <= 6 ? [dia] : [];
+  });
 
   const modoInicial: "lista" | "nuevo" =
     clientes && clientes.length > 0
@@ -233,13 +256,19 @@ export function NuevoTurnoModal({
   );
   const horaOcupada = form.hora !== "" && slotsOcupados.has(form.hora);
 
-  // Fechas que va a generar la serie (rubro profesor). Se acotan al máximo
-  // permitido para que un número tipeado a mano no congele el navegador.
-  const veces = Math.min(
-    Math.max(Number(form.repetir) || 1, 1),
+  // Fechas de la serie. Profesor: días elegidos + semanas / fin de mes.
+  // Otros rubros: turno puntual (sin repetición).
+  const semanas = Math.min(
+    Math.max(Number(form.repetir) || 4, 1),
     MAX_REPETICIONES,
   );
-  const fechasSerie = fechasRecurrentes(form.fecha, veces);
+  const fechasSerie = editando
+    ? [form.fecha]
+    : rubro === "profesor" && dias.length > 0
+      ? modoSeries === "fin_mes"
+        ? fechasHastaPorDias(form.fecha, dias, ultimoDiaMes(form.fecha))
+        : fechasSemanalesPorDias(form.fecha, dias, semanas)
+      : fechasRecurrentes(form.fecha, rubro === "profesor" ? 1 : semanas);
 
   // Aviso no bloqueante (#190): ya hay otro turno a la misma fecha y hora.
   // En edición el turno se excluye a sí mismo para no alertar siempre.
@@ -258,6 +287,7 @@ export function NuevoTurnoModal({
   const telefonoCargado = form.telefono.trim() !== "";
   const clienteValido = modoCliente === "nuevo" || clienteSeleccionado;
   const servicioValido = form.servicio.trim() !== "";
+  const diasValido = editando || rubro !== "profesor" || dias.length > 0;
 
   function setCampo<K extends keyof FormularioTurno>(
     campo: K,
@@ -335,6 +365,16 @@ export function NuevoTurnoModal({
           />
           <input type="hidden" name="servicio_id" value={form.servicioId} />
           <input type="hidden" name="precio" value={form.precio} />
+          {!editando && rubro === "profesor" && (
+            <>
+              <input type="hidden" name="dias" value={dias.join(",")} />
+              <input
+                type="hidden"
+                name="hasta_fin_mes"
+                value={modoSeries === "fin_mes" ? "1" : ""}
+              />
+            </>
+          )}
           {turno && <input type="hidden" name="turno_id" value={turno.id} />}
           {/* La duración viaja oculta: la del turno editado o la del servicio
               elegido. Sin valor (alta libre) el action aplica su default. */}
@@ -591,22 +631,65 @@ export function NuevoTurnoModal({
             )}
           </div>
 
-          {/* Recurrencia semanal (rubro profesor): solo en el alta. Editar un
-              turno nunca crea turnos nuevos. */}
-          {!editando && (
-            <div className="flex flex-col gap-1">
+          {/* Recurrencia semanal (rubro profesor): días + semanas / fin de mes.
+              Solo en el alta; editar un turno nunca crea turnos nuevos. */}
+          {!editando && rubro === "profesor" && (
+            <div className="flex flex-col gap-2">
+              <div className="text-xs uppercase tracking-wider text-muted-foreground">
+                Días de la clase
+              </div>
+              <div className="grid grid-cols-6 gap-2">
+                {DIAS_SEMANA.map(({ valor, etiqueta, nombre }) => {
+                  const activo = dias.includes(valor);
+                  return (
+                    <button
+                      key={valor}
+                      type="button"
+                      aria-pressed={activo}
+                      aria-label={nombre}
+                      onClick={() =>
+                        setDias((prev) =>
+                          activo
+                            ? prev.filter((d) => d !== valor)
+                            : [...prev, valor].sort((a, b) => a - b),
+                        )
+                      }
+                      className={cn(
+                        "cursor-pointer rounded-lg border px-2 py-2 text-xs font-medium transition-colors",
+                        activo
+                          ? "border-accent bg-accent/15 text-accent-ink"
+                          : "border-border text-muted-foreground hover:bg-muted/50",
+                      )}
+                    >
+                      {etiqueta}
+                    </button>
+                  );
+                })}
+              </div>
               <Input
                 type="number"
                 name="repetir"
                 min={1}
                 max={MAX_REPETICIONES}
+                disabled={modoSeries === "fin_mes"}
                 aria-label="Repetir cada semana por cuántas semanas"
                 value={form.repetir}
                 onChange={(e) => setCampo("repetir", e.target.value)}
               />
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={modoSeries === "fin_mes"}
+                  onChange={(e) =>
+                    setModoSeries(e.target.checked ? "fin_mes" : "semanas")
+                  }
+                  className="h-4 w-4 accent-accent"
+                />
+                Hasta fin de mes
+              </label>
               <p className="m-0 text-xs text-muted-foreground">
-                Repetir cada semana · 1 = un solo turno · máximo{" "}
-                {MAX_REPETICIONES}
+                Repetir cada semana · 1 = un solo turno · 4 semanas por defecto
+                · máximo {MAX_REPETICIONES}
               </p>
             </div>
           )}
@@ -640,7 +723,9 @@ export function NuevoTurnoModal({
             <Button
               type="submit"
               variant="accent"
-              disabled={pending || !clienteValido || !servicioValido}
+              disabled={
+                pending || !clienteValido || !servicioValido || !diasValido
+              }
               className="rounded-[10px] font-bold"
             >
               {pending

@@ -208,6 +208,22 @@ describe("TurnosAgenda (#190 · ABM por estado)", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("un turno de una serie ofrece anular toda la serie", () => {
+    renderAgenda([
+      turno({
+        id: "t1",
+        fecha: HOY,
+        hora: "10:00",
+        cliente_nombre: "Ana",
+        serie_id: "serie-1",
+      }),
+    ]);
+
+    expect(
+      screen.getByRole("button", { name: "Anular toda la serie" }),
+    ).toBeInTheDocument();
+  });
+
   it("un turno cancelado queda tachado y muestra solo Eliminar", () => {
     renderAgenda([
       turno({

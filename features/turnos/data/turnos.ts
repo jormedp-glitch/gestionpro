@@ -20,6 +20,10 @@ import type { Tables } from "@/types/database.types";
 export type Turno = Tables<"turnos"> & {
   servicio_id: string | null;
   precio: number | null;
+  /** Columna agregada en Supabase: turno/tarea del taller. */
+  tipo?: string | null;
+  /** Columna agregada en Supabase: agrupa una serie semanal. */
+  serie_id?: string | null;
 };
 
 /** Turnos del negocio (R8: lectura con el cliente server). */
