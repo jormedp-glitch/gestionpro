@@ -94,10 +94,13 @@ test.describe("Smoke flujos clave (REQ-E2E-2)", () => {
       .fill(`Cliente ${Date.now()}`);
     await page.locator('input[name="telefono"]').fill("11 5555 5555");
     await page.locator('input[name="servicio"]').fill("Smoke e2e");
-    await page.getByRole("combobox", { name: "Hora del turno" }).click();
-    await page.getByRole("option", { name: "10:00", exact: true }).click();
+    // El modal nuevo usa botones de franjas horarias (ya no un combobox).
+    await page.getByRole("button", { name: "10:00", exact: true }).click();
     await page.getByRole("button", { name: "Guardar" }).click();
-    await expect(page.getByText("Turno creado ✓")).toBeVisible();
+    // Profesor crea una serie de 4 semanas por defecto.
+    await expect(
+      page.getByText(/Se crearon \d+ turnos|Turno creado/),
+    ).toBeVisible();
     await pasoLimpio(page, errores, "turno");
 
     // 4. Seguimiento (ruta PÚBLICA; token inválido → EmptyState, sin datos)

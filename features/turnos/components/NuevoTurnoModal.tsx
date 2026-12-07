@@ -212,7 +212,9 @@ export function NuevoTurnoModal({
   });
   const [dias, setDias] = useState<number[]>(() => {
     const dia = diaDeSemana(fechaInicial);
-    return dia !== null && dia >= 1 && dia <= 6 ? [dia] : [];
+    // Si la fecha cae domingo (o es inválida) arranca en lunes para no dejar
+    // el formulario sin ningún día seleccionado.
+    return dia !== null && dia >= 1 && dia <= 6 ? [dia] : [1];
   });
 
   const modoInicial: "lista" | "nuevo" =
