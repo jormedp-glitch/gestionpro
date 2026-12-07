@@ -77,9 +77,11 @@ describe("TurnosAgenda (#189 · agenda navegable)", () => {
   it("el strip muestra los 7 días de la semana con el contador por día", () => {
     renderAgenda();
 
-    for (const etiqueta of ["LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM"]) {
+    for (const etiqueta of ["LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"]) {
       expect(screen.getByText(etiqueta)).toBeInTheDocument();
     }
+    // Sin turnos ni entregas el domingo no ocupa lugar en la tira.
+    expect(screen.queryByText("DOM")).not.toBeInTheDocument();
 
     // Lunes (hoy): 2 turnos; miércoles: 1; martes sin turnos: sin badge.
     expect(
@@ -250,16 +252,37 @@ describe("TurnosAgenda (lugar del turno)", () => {
 });
 
 describe("TurnosAgenda (#190 · ABM por estado)", () => {
-  it("un turno confirmado muestra Listo, Editar, Cancelar y No vino", () => {
+  it("muestra el domingo cuando tiene turnos", () => {
     renderAgenda([
-      turno({ id: "t1", fecha: HOY, hora: "10:00", cliente_nombre: "Ana" }),
+      ...TURNOS,
+      turno({
+        id: "t4",
+        fecha: "2026-10-04",
+        hora: "10:00",
+        cliente_nombre: "Domingo",
+      }),
+    ]);
+
+    expect(screen.getByText("DOM")).toBeInTheDocument();
+  });
+
+  it("un turno confirmado muestra Atendido, Editar, Anular, No vino y Avisar", () => {
+    renderAgenda([
+      turno({
+        id: "t1",
+        fecha: HOY,
+        hora: "10:00",
+        cliente_nombre: "Ana",
+        telefono: "11 5555-1234",
+      }),
     ]);
 
     for (const nombre of [
-      "✓ Listo",
+      "Atendido",
       "Editar turno",
-      "Cancelar turno",
+      "Anular turno",
       "Marcar que no vino",
+      "Avisar por WhatsApp",
     ]) {
       expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
     }
@@ -299,10 +322,11 @@ describe("TurnosAgenda (#190 · ABM por estado)", () => {
       screen.getByRole("button", { name: "Eliminar turno" }),
     ).toBeInTheDocument();
     for (const nombre of [
-      "✓ Listo",
+      "Atendido",
       "Editar turno",
-      "Cancelar turno",
+      "Anular turno",
       "Marcar que no vino",
+      "Avisar por WhatsApp",
     ]) {
       expect(
         screen.queryByRole("button", { name: nombre }),

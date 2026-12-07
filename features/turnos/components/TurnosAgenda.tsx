@@ -26,9 +26,9 @@ import {
 } from "@/features/turnos/actions/turnos";
 import type { TurnoActionResult } from "@/features/turnos/actions/turnos";
 import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
-import { diasDeLaSemana, sumarDias } from "@/lib/domain/agenda";
+import { diaDeSemana, diasDeLaSemana, sumarDias } from "@/lib/domain/agenda";
 import { claseEstadoTurno } from "@/lib/domain/estados-turno";
-import { mensajeDemora, mensajeRecordatorioTurno } from "@/lib/domain/mensajes";
+import { mensajeTurnoConfirmado } from "@/lib/domain/mensajes";
 import {
   ETIQUETAS_TIPO_TURNO,
   ICONO_TIPO_TURNO,
@@ -42,15 +42,6 @@ import { EmptyState } from "@/lib/ui/empty-state";
 import { cn } from "@/lib/ui/utils";
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Servicio } from "@/features/servicios/data/servicios";
-
-/** Hora + 30 min (misma lógica que la vista original, demora fija de 30'). */
-function sumarTreintaMin(hora: string): string {
-  const [h, m] = hora.split(":").map(Number);
-  const total = h * 60 + m + 30;
-  const hr = String(Math.floor(total / 60)).padStart(2, "0");
-  const mi = String(total % 60).padStart(2, "0");
-  return `${hr}:${mi}`;
-}
 
 /**
  * Botón de fila (#190): envía una Server Action de turno (slug + turno_id) y
@@ -187,6 +178,17 @@ export function TurnosAgenda({
     turnosPorFecha.set(t.fecha, (turnosPorFecha.get(t.fecha) ?? 0) + 1);
   }
 
+  // Sin configuración de horario, el domingo se muestra solo si tiene agenda
+  // (turnos o entregas prometidas). El resto de la semana siempre se ve.
+  const semanaVisible = semana.filter(
+    (d) =>
+      diaDeSemana(d.fecha) !== 0 ||
+      turnosPorFecha.has(d.fecha) ||
+      (entregas ?? []).some(
+        (e) => e.fecha_estimada_entrega === d.fecha && e.estado !== "entregado",
+      ),
+  );
+
   return (
     <div>
       <div className="mb-5 flex items-center justify-between">
@@ -216,7 +218,7 @@ export function TurnosAgenda({
           ◀
         </button>
         <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto p-1">
-          {semana.map((d) => {
+          {semanaVisible.map((d) => {
             const cantidad = turnosPorFecha.get(d.fecha) ?? 0;
             const seleccionado = d.fecha === dia;
             const esHoy = d.fecha === hoy;
@@ -288,9 +290,9 @@ export function TurnosAgenda({
           return (
             <div
               key={t.id}
-              className="flex items-center justify-between border-b border-border/60 px-4 py-4"
+              className="flex flex-col gap-2 border-b border-border/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div>
+              <div className="min-w-0">
                 <span className="mr-3 font-bold text-accent-ink">{t.hora}</span>
                 {esTarea && tipo ? (
                   <>
@@ -343,35 +345,20 @@ export function TurnosAgenda({
                   {t.estado}
                 </span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2 sm:justify-end">
                 {vigente && telefono && (
                   <button
-                    onClick={() => {
-                      const horaReal = sumarTreintaMin(t.hora);
-                      window.open(
-                        buildWhatsAppLink(
-                          telefono,
-                          mensajeDemora(t.cliente_nombre, t.servicio, horaReal),
-                        ),
-                        "_blank",
-                      );
-                    }}
-                    className="cursor-pointer rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-400"
-                  >
-                    ⏱ Demora
-                  </button>
-                )}
-                {vigente && telefono && (
-                  <button
+                    type="button"
+                    aria-label="Avisar por WhatsApp"
                     onClick={() =>
                       window.open(
                         buildWhatsAppLink(
                           telefono,
-                          mensajeRecordatorioTurno(
-                            t.cliente_nombre,
-                            t.servicio,
-                            t.hora,
+                          mensajeTurnoConfirmado(
                             negocioNombre,
+                            t.cliente_nombre || "cliente",
+                            formatFecha(t.fecha),
+                            t.hora,
                           ),
                         ),
                         "_blank",
@@ -379,7 +366,7 @@ export function TurnosAgenda({
                     }
                     className="cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
                   >
-                    📲 Recordar
+                    📲 Avisar por WhatsApp
                   </button>
                 )}
                 {vigente && (
@@ -388,28 +375,29 @@ export function TurnosAgenda({
                       accion={completarTurno}
                       slug={slug}
                       turnoId={t.id}
-                      etiqueta="✓ Listo"
+                      etiqueta="Atendido"
                       toastOk="Completado ✓"
                       showToast={showToast}
                       className="cursor-pointer rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-1 text-xs text-emerald-700 dark:text-emerald-400"
                     />
-                    <button
-                      type="button"
-                      title="Editar turno"
-                      aria-label="Editar turno"
-                      onClick={() => setTurnoEnEdicion(t)}
-                      className="cursor-pointer rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground"
-                    >
-                      ✏️ Editar
-                    </button>
+                    <AccionTurnoBoton
+                      accion={marcarNoAsistio}
+                      slug={slug}
+                      turnoId={t.id}
+                      etiqueta="No vino"
+                      descripcion="Marcar que no vino"
+                      toastOk="Marcado: no vino"
+                      showToast={showToast}
+                      className="cursor-pointer rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-400"
+                    />
                     <AccionTurnoBoton
                       accion={cancelarTurno}
                       slug={slug}
                       turnoId={t.id}
-                      etiqueta="🚫 Cancelar"
-                      descripcion="Cancelar turno"
-                      confirmar="¿Cancelar este turno?"
-                      toastOk="Turno cancelado ✓"
+                      etiqueta="Anular"
+                      descripcion="Anular turno"
+                      confirmar="¿Anular este turno?"
+                      toastOk="Turno anulado ✓"
                       showToast={showToast}
                       className="cursor-pointer rounded-lg border border-red-400/25 bg-red-400/10 px-2.5 py-1 text-xs text-red-600 dark:text-red-400"
                     />
@@ -430,16 +418,15 @@ export function TurnosAgenda({
                         ]}
                       />
                     )}
-                    <AccionTurnoBoton
-                      accion={marcarNoAsistio}
-                      slug={slug}
-                      turnoId={t.id}
-                      etiqueta="🙈 No vino"
-                      descripcion="Marcar que no vino"
-                      toastOk="Marcado: no vino"
-                      showToast={showToast}
-                      className="cursor-pointer rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-400"
-                    />
+                    <button
+                      type="button"
+                      title="Editar turno"
+                      aria-label="Editar turno"
+                      onClick={() => setTurnoEnEdicion(t)}
+                      className="cursor-pointer rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground"
+                    >
+                      ✏️ Editar
+                    </button>
                   </>
                 )}
                 {(cancelado || t.estado === "no_asistio") && (
