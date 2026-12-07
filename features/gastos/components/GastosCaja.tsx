@@ -1,35 +1,61 @@
 // features/gastos/components/GastosCaja.tsx
 //
-// Caja / gastos (client component). Recibe los gastos ya leídos en el Server
-// Component (R8) y los totales del mes calculados en el shell. Las escrituras
-// (agregar/eliminar) pasan por Server Actions (R9). Los campos del form son
-// uncontrolled: React 19 los resetea solos tras una acción exitosa. Migrado a
-// primitivas lib/ui + tokens (fase5-ui P6): cero estilos inline (REQ-TT-3);
-// EmptyState cuando no hay gastos (REQ-FS-2); el color por prop se eliminó
-// (tokens; KPIs con mapeo discovery #200 exacto a Tailwind 4).
+// Caja / gastos (client component). Recibe TODO el historial de cobros y
+// gastos ya leído en el Server Component (R8) y filtra en memoria por período:
+// Hoy / Semana / Mes. Las escrituras (agregar/anular) pasan por Server
+// Actions (R9). En el Paso C la lista se unifica (ingresos + gastos); en este
+// paso la lista visible sigue siendo de gastos, pero los KPIs ya usan el
+// período elegido para ambos.
+//
+// No hay queries propias: las cargas de `cobros`/`gastos` son completas en
+// app/[slug]/page.tsx (sin .limit ni filtro de fecha), así que el selector
+// puede navegar meses anteriores sin ampliar la carga.
 
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
 import { agregarGasto, eliminarGasto } from "@/features/gastos/actions/gastos";
 import type { GastoActionResult } from "@/features/gastos/actions/gastos";
+import {
+  construirMovimientos,
+  desplazarAncla,
+  enRango,
+  etiquetaMedioPago,
+  rangoPeriodo,
+  type PeriodoCaja,
+} from "@/lib/domain/caja";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
 import { EmptyState } from "@/lib/ui/empty-state";
 import { Input } from "@/lib/ui/input";
 import { cn } from "@/lib/ui/utils";
+import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Gasto } from "@/features/gastos/data/gastos";
 
-/** Botón "✕": elimina el gasto vía Server Action y avisa con toast. */
-function EliminarGastoBoton({
+const PERIODOS: Array<{ valor: PeriodoCaja; etiqueta: string }> = [
+  { valor: "hoy", etiqueta: "Hoy" },
+  { valor: "semana", etiqueta: "Semana" },
+  { valor: "mes", etiqueta: "Mes" },
+];
+
+/**
+ * Botón "Anular": borra el gasto vía Server Action con confirmación explícita.
+ *
+ * No existe `gastos.anulada`, así que no se puede dejar tachado sin una
+ * migración: la operación real sigue siendo un delete. La UI usa el verbo
+ * "Anular" y pide confirmación para que no se borre por error desde la Caja.
+ */
+function AnularGastoBoton({
   slug,
   gastoId,
+  descripcion,
   showToast,
 }: {
   slug: string;
   gastoId: string;
+  descripcion: string;
   showToast: (msg: string) => void;
 }) {
   const [state, formAction] = useActionState(eliminarGasto, {
@@ -44,7 +70,7 @@ function EliminarGastoBoton({
     }
     if (manejado.current) return;
     manejado.current = true;
-    showToast("Eliminado");
+    showToast("Anulado");
   }, [state, showToast]);
 
   return (
@@ -53,9 +79,13 @@ function EliminarGastoBoton({
       <input type="hidden" name="gasto_id" value={gastoId} />
       <button
         type="submit"
-        className="cursor-pointer rounded-lg border-none bg-red-400/10 px-2 py-1 text-xs text-red-600 dark:text-red-400"
+        aria-label={`Anular ${descripcion}`}
+        onClick={(e) => {
+          if (!window.confirm("¿Anular este movimiento?")) e.preventDefault();
+        }}
+        className="cursor-pointer rounded-lg border border-red-400/25 bg-red-400/10 px-3 py-1.5 text-xs text-red-600 dark:text-red-400"
       >
-        ✕
+        Anular
       </button>
     </form>
   );
@@ -64,15 +94,13 @@ function EliminarGastoBoton({
 export function GastosCaja({
   slug,
   gastos,
-  ingresoMes,
-  gastosMes,
+  cobros,
   hoy,
   showToast,
 }: {
   slug: string;
   gastos: Gasto[];
-  ingresoMes: number;
-  gastosMes: number;
+  cobros: Cobro[];
   hoy: string;
   showToast: (msg: string) => void;
 }) {
@@ -80,6 +108,8 @@ export function GastosCaja({
     ok: false,
   } as GastoActionResult);
   const manejado = useRef(false);
+  const [periodo, setPeriodo] = useState<PeriodoCaja>("mes");
+  const [ancla, setAncla] = useState(hoy);
 
   useEffect(() => {
     if (!state.ok) {
@@ -91,14 +121,31 @@ export function GastosCaja({
     showToast("Gasto registrado ✓");
   }, [state, showToast]);
 
-  const neto = ingresoMes - gastosMes;
+  const rango = rangoPeriodo(periodo, ancla);
+  const gastosPeriodo = gastos.filter((g) =>
+    enRango(g.fecha || "", rango.desde, rango.hasta),
+  );
+  const cobrosPeriodo = cobros.filter((c) =>
+    enRango(c.fecha, rango.desde, rango.hasta),
+  );
+  // La lista y los KPIs salen de la MISMA colección mergeada: la suma de los
+  // importes visibles coincide exactamente con los totales del período.
+  const movimientosPeriodo = construirMovimientos(cobrosPeriodo, gastosPeriodo);
+  const ingresoPeriodo = movimientosPeriodo
+    .filter((m) => m.tipo === "ingreso")
+    .reduce((total, m) => total + m.monto, 0);
+  const gastoPeriodo = movimientosPeriodo
+    .filter((m) => m.tipo === "gasto")
+    .reduce((total, m) => total + m.monto, 0);
+  const neto = ingresoPeriodo - gastoPeriodo;
+
   const kpis: Array<[string, string, string]> = [
     [
-      formatARS(ingresoMes),
+      formatARS(ingresoPeriodo),
       "Ingresos",
       "text-emerald-700 dark:text-emerald-400",
     ],
-    [formatARS(gastosMes), "Gastos", "text-red-600 dark:text-red-400"],
+    [formatARS(gastoPeriodo), "Gastos", "text-red-600 dark:text-red-400"],
     [
       formatARS(neto),
       "Neto",
@@ -110,21 +157,87 @@ export function GastosCaja({
 
   return (
     <div>
-      <h1 className="mb-5 font-serif text-[1.6rem]">💸 Caja</h1>
-      <div className="mb-5 grid grid-cols-3 gap-4">
-        {kpis.map(([valor, etiqueta, c], i) => (
-          <Card key={i} className="p-5 text-center">
-            <div className={cn("font-serif text-[1.3rem] font-bold", c)}>
+      <h1 className="mb-4 font-serif text-[1.6rem]">💸 Caja</h1>
+
+      {/* Selector de período: Hoy / Semana / Mes + flechas. */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="flex gap-1 rounded-xl border border-border p-1"
+          role="group"
+          aria-label="Período de la caja"
+        >
+          {PERIODOS.map(({ valor, etiqueta }) => {
+            const activo = periodo === valor;
+            return (
+              <button
+                key={valor}
+                type="button"
+                aria-pressed={activo}
+                onClick={() => {
+                  setPeriodo(valor);
+                  setAncla(hoy);
+                }}
+                className={cn(
+                  "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                  activo
+                    ? "bg-accent/15 text-accent-ink"
+                    : "text-muted-foreground",
+                )}
+              >
+                {etiqueta}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+          <button
+            type="button"
+            aria-label="Período anterior"
+            onClick={() => setAncla(desplazarAncla(periodo, ancla, -1))}
+            className="shrink-0 cursor-pointer rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground"
+          >
+            ◀
+          </button>
+          <span
+            aria-live="polite"
+            className="min-w-0 flex-1 text-center text-xs font-medium sm:text-sm"
+          >
+            {rango.etiqueta}
+          </span>
+          <button
+            type="button"
+            aria-label="Período siguiente"
+            onClick={() => setAncla(desplazarAncla(periodo, ancla, 1))}
+            className="shrink-0 cursor-pointer rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground"
+          >
+            ▶
+          </button>
+        </div>
+      </div>
+
+      {/* KPIs del período: 3 columnas también en celular, con texto compacto. */}
+      <div className="mb-5 grid grid-cols-3 gap-2 sm:gap-4">
+        {kpis.map(([valor, etiqueta, c]) => (
+          <Card key={etiqueta} className="p-3 text-center sm:p-5">
+            <div
+              className={cn(
+                "font-serif text-[1rem] font-bold sm:text-[1.3rem]",
+                c,
+              )}
+            >
               {valor}
             </div>
-            <div className="mt-1 text-xs text-muted-foreground">{etiqueta}</div>
+            <div className="mt-1 text-[0.65rem] text-muted-foreground sm:text-xs">
+              {etiqueta}
+            </div>
           </Card>
         ))}
       </div>
-      <Card className="mb-5 p-6">
+
+      <Card className="mb-5 p-4 sm:p-6">
         <form
           action={formAction}
-          className="grid grid-cols-[1fr_140px_120px_auto] items-end gap-3"
+          className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_140px_120px_auto]"
         >
           <input type="hidden" name="slug" value={slug} />
           <Input
@@ -147,7 +260,7 @@ export function GastosCaja({
           <Button
             type="submit"
             variant="accent"
-            className="h-10 whitespace-nowrap rounded-[10px] font-bold"
+            className="h-10 w-full whitespace-nowrap rounded-[10px] font-bold sm:w-auto"
           >
             + Agregar
           </Button>
@@ -158,31 +271,55 @@ export function GastosCaja({
           </p>
         )}
       </Card>
+
       <Card className="overflow-hidden p-0">
-        {gastos.length === 0 && <EmptyState title="Sin gastos" />}
-        {gastos.map((g) => (
-          <div
-            key={g.id}
-            className="flex items-center justify-between border-b border-border/60 px-4 py-3"
-          >
-            <div>
-              <div className="text-sm">{g.descripcion}</div>
-              <div className="text-xs text-muted-foreground">
-                {formatFecha(g.fecha || "")}
+        {movimientosPeriodo.length === 0 && (
+          <EmptyState title="Todavía no hay movimientos en este período" />
+        )}
+        {movimientosPeriodo.map((m) => {
+          const esIngreso = m.tipo === "ingreso";
+          return (
+            <div
+              key={`${m.tipo}-${m.id}`}
+              className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span aria-hidden="true" className="shrink-0 text-lg">
+                  {m.icono}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-sm">{m.descripcion}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {formatFecha(m.fecha)}
+                    {m.medioPago ? ` · ${etiquetaMedioPago(m.medioPago)}` : ""}
+                  </div>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                <span
+                  className={cn(
+                    "font-bold",
+                    esIngreso
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-red-600 dark:text-red-400",
+                  )}
+                >
+                  {esIngreso ? "+" : "−"} {formatARS(m.monto)}
+                </span>
+                {/* Los ingresos son de solo lectura: anular un cobro
+                    desincronizaría la cuota/vence del cliente. */}
+                {!esIngreso && (
+                  <AnularGastoBoton
+                    slug={slug}
+                    gastoId={m.id}
+                    descripcion={m.descripcion}
+                    showToast={showToast}
+                  />
+                )}
               </div>
             </div>
-            <div className="flex items-center gap-4">
-              <span className="font-bold text-red-600 dark:text-red-400">
-                - {formatARS(g.monto)}
-              </span>
-              <EliminarGastoBoton
-                slug={slug}
-                gastoId={g.id}
-                showToast={showToast}
-              />
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </Card>
     </div>
   );

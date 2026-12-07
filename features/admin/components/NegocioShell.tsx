@@ -239,8 +239,7 @@ export function NegocioShell({
           <GastosCaja
             slug={slug}
             gastos={gastos}
-            ingresoMes={ingresoMes}
-            gastosMes={gastosMes}
+            cobros={cobros}
             hoy={hoy}
             showToast={showToast}
           />

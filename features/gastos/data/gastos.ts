@@ -16,7 +16,15 @@ import type { Tables } from "@/types/database.types";
  * snapshot PRE-rollout). `fecha` es NOT NULL en la DB; `created_at` y
  * `negocio_id` son nullables (fidelidad al schema real).
  */
-export type Gasto = Tables<"gastos">;
+export type Gasto = Tables<"gastos"> & {
+  /**
+   * Columnas agregadas manualmente en Supabase (la migración no está en
+   * types/database.types.ts, que es el snapshot PRE-rollout). Opcionales para
+   * tolerar filas viejas y fixtures de tests.
+   */
+  medio_pago?: string | null;
+  categoria?: string | null;
+};
 
 /** Gastos del negocio (R8: lectura con el cliente server). */
 export async function getGastosDeNegocio(negocioId: string): Promise<Gasto[]> {
