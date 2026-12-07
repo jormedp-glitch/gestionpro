@@ -18,11 +18,14 @@ import { useActionState } from "react";
 import { agregarGasto, eliminarGasto } from "@/features/gastos/actions/gastos";
 import type { GastoActionResult } from "@/features/gastos/actions/gastos";
 import {
+  CATEGORIAS_GASTO,
   construirMovimientos,
   desplazarAncla,
   enRango,
   etiquetaMedioPago,
+  iconoCategoriaGasto,
   rangoPeriodo,
+  type CategoriaGasto,
   type PeriodoCaja,
 } from "@/lib/domain/caja";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
@@ -104,12 +107,16 @@ export function GastosCaja({
   hoy: string;
   showToast: (msg: string) => void;
 }) {
-  const [state, formAction] = useActionState(agregarGasto, {
+  const [state, formAction, pending] = useActionState(agregarGasto, {
     ok: false,
   } as GastoActionResult);
   const manejado = useRef(false);
   const [periodo, setPeriodo] = useState<PeriodoCaja>("mes");
   const [ancla, setAncla] = useState(hoy);
+  const [categoria, setCategoria] = useState<CategoriaGasto>("Otros");
+  const [detalle, setDetalle] = useState("");
+  const [monto, setMonto] = useState("");
+  const [fecha, setFecha] = useState(hoy);
 
   useEffect(() => {
     if (!state.ok) {
@@ -119,7 +126,19 @@ export function GastosCaja({
     if (manejado.current) return;
     manejado.current = true;
     showToast("Gasto registrado ✓");
-  }, [state, showToast]);
+    // Vuelve al estado "sin teclear" para cargar el siguiente gasto.
+    setMonto("");
+    setDetalle("");
+    setCategoria("Otros");
+    setFecha(hoy);
+  }, [state, showToast, hoy]);
+
+  const descripcion = detalle.trim()
+    ? `${categoria} — ${detalle.trim()}`
+    : categoria;
+  const montoNumero = Number(monto);
+  const montoValido =
+    monto.trim() !== "" && Number.isFinite(montoNumero) && montoNumero > 0;
 
   const rango = rangoPeriodo(periodo, ancla);
   const gastosPeriodo = gastos.filter((g) =>
@@ -235,41 +254,131 @@ export function GastosCaja({
       </div>
 
       <Card className="mb-5 p-4 sm:p-6">
-        <form
-          action={formAction}
-          className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_140px_120px_auto]"
-        >
+        <form action={formAction} className="flex flex-col gap-4">
           <input type="hidden" name="slug" value={slug} />
-          <Input
-            placeholder="Descripción"
-            name="descripcion"
-            aria-label="Descripción del gasto"
-          />
-          <Input
-            type="number"
-            placeholder="Monto $"
-            name="monto"
-            aria-label="Monto del gasto"
-          />
-          <Input
-            type="date"
-            name="fecha"
-            defaultValue={hoy}
-            aria-label="Fecha del gasto"
-          />
+          <input type="hidden" name="descripcion" value={descripcion} />
+          <input type="hidden" name="categoria" value={categoria} />
+
+          <div>
+            <div className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
+              Categoría
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              {CATEGORIAS_GASTO.map((c) => {
+                const activo = categoria === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={activo}
+                    onClick={() => setCategoria(c)}
+                    className={cn(
+                      "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 p-3 text-xs font-medium transition",
+                      activo
+                        ? "border-accent bg-accent/15 text-accent-ink"
+                        : "border-border bg-background text-muted-foreground hover:bg-muted/50",
+                    )}
+                  >
+                    <span aria-hidden="true" className="text-xl">
+                      {iconoCategoriaGasto(c)}
+                    </span>
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
+            <div>
+              <label
+                htmlFor="gasto-monto"
+                className="mb-1 block text-xs uppercase tracking-wider text-muted-foreground"
+              >
+                Monto
+              </label>
+              <Input
+                id="gasto-monto"
+                name="monto"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder="Monto $"
+                aria-label="Monto del gasto"
+                value={monto}
+                onChange={(e) => setMonto(e.target.value.replace(/\D/g, ""))}
+              />
+              <div className="mt-2 flex gap-2">
+                {[1000, 5000, 10000].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setMonto(String(n))}
+                    className="flex-1 cursor-pointer rounded-lg border border-border px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted/50"
+                  >
+                    {formatARS(n)}
+                  </button>
+                ))}
+              </div>
+              {monto !== "" && !montoValido && (
+                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                  El monto debe ser mayor a 0.
+                </p>
+              )}
+            </div>
+            <div>
+              <label
+                htmlFor="gasto-fecha"
+                className="mb-1 block text-xs uppercase tracking-wider text-muted-foreground"
+              >
+                Fecha
+              </label>
+              <Input
+                id="gasto-fecha"
+                type="date"
+                name="fecha"
+                value={fecha}
+                onChange={(e) => setFecha(e.target.value)}
+                aria-label="Fecha del gasto"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="gasto-detalle"
+              className="mb-1 block text-xs uppercase tracking-wider text-muted-foreground"
+            >
+              Detalle (opcional)
+            </label>
+            <Input
+              id="gasto-detalle"
+              placeholder="Ej: café, clavos, pintura..."
+              aria-label="Detalle del gasto"
+              value={detalle}
+              onChange={(e) => setDetalle(e.target.value)}
+            />
+          </div>
+
+          <p className="text-xs text-muted-foreground">
+            Se guarda como:{" "}
+            <span className="font-medium text-foreground">{descripcion}</span>
+          </p>
+
+          {!state.ok && state.error && (
+            <p className="text-sm text-red-600 dark:text-red-400">
+              {state.error}
+            </p>
+          )}
+
           <Button
             type="submit"
             variant="accent"
-            className="h-10 w-full whitespace-nowrap rounded-[10px] font-bold sm:w-auto"
+            disabled={pending || !montoValido}
+            className="h-11 w-full whitespace-nowrap rounded-[10px] text-sm font-bold sm:w-auto"
           >
-            + Agregar
+            {pending ? "Guardando..." : "+ Agregar gasto"}
           </Button>
         </form>
-        {!state.ok && state.error && (
-          <p className="mt-3 text-sm text-red-600 dark:text-red-400">
-            {state.error}
-          </p>
-        )}
       </Card>
 
       <Card className="overflow-hidden p-0">

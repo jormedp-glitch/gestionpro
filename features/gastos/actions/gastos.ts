@@ -7,6 +7,8 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { CATEGORIAS_GASTO } from "@/lib/domain/caja";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -17,6 +19,7 @@ const agregarGastoSchema = z.object({
   descripcion: z.string().trim().min(1, "Completá el gasto"),
   monto: z.coerce.number().positive("Completá el gasto"),
   fecha: z.string().trim().optional(),
+  categoria: z.enum(CATEGORIAS_GASTO).optional(),
 });
 
 const eliminarGastoSchema = z.object({
@@ -36,13 +39,14 @@ export async function agregarGasto(
   const input = parsed.data;
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
 
   const { error } = await supabase.from("gastos").insert({
     negocio_id: negocio.id,
     descripcion: input.descripcion,
     monto: input.monto,
     fecha: input.fecha || hoy,
+    categoria: input.categoria ?? "Otros",
   });
   if (error) {
     console.error("[agregarGasto] insert:", error.message);

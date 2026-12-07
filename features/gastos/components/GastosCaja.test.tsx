@@ -243,3 +243,34 @@ describe("GastosCaja · lista única y períodos (Pasos B y C)", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("GastosCaja · alta de gasto sin teclear (Paso D)", () => {
+  it("completa la descripción con la categoría y valida el monto", async () => {
+    const user = userEvent.setup();
+    const { container } = renderCaja();
+
+    const submit = screen.getByRole("button", { name: "+ Agregar gasto" });
+    expect(submit).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Insumos" }));
+    const descripcionInput = container.querySelector(
+      'input[name="descripcion"]',
+    ) as HTMLInputElement;
+    expect(descripcionInput.value).toBe("Insumos");
+
+    await user.type(screen.getByLabelText("Detalle del gasto"), "café");
+    expect(descripcionInput.value).toBe("Insumos — café");
+    expect(screen.getByText("Insumos — café")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "$5.000" }));
+    expect(screen.getByLabelText("Monto del gasto")).toHaveValue("5000");
+    expect(submit).toBeEnabled();
+
+    await user.clear(screen.getByLabelText("Monto del gasto"));
+    await user.type(screen.getByLabelText("Monto del gasto"), "0");
+    expect(submit).toBeDisabled();
+    expect(
+      screen.getByText("El monto debe ser mayor a 0."),
+    ).toBeInTheDocument();
+  });
+});
