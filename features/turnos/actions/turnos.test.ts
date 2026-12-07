@@ -29,6 +29,7 @@ vi.mock("next/cache", () => ({
 }));
 
 import {
+  errorPostgrest,
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
@@ -253,6 +254,42 @@ describe("crearTurno (serie semanal por días)", () => {
     ]);
     expect(filas[0].serie_id).toEqual(expect.any(String));
     expect(new Set(filas.map((f) => f.serie_id)).size).toBe(1);
+  });
+
+  it("si la DB no tiene serie_id, reintenta sin esa columna", async () => {
+    db.encolar(
+      "turnos",
+      {
+        data: null,
+        error: errorPostgrest(
+          "Could not find the 'serie_id' column of 'turnos' in the schema cache",
+          "PGRST204",
+        ),
+      },
+      { data: null, error: null },
+    );
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        fecha: "2026-09-28",
+        dias: "1,3",
+        repetir: "2",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    const consultas = db.consultas("turnos");
+    expect(consultas).toHaveLength(2);
+    const primera = consultas[0].insert.mock.calls[0][0] as Array<
+      Record<string, unknown>
+    >;
+    const segunda = consultas[1].insert.mock.calls[0][0] as Array<
+      Record<string, unknown>
+    >;
+    expect(primera[0]).toHaveProperty("serie_id");
+    expect(segunda[0]).not.toHaveProperty("serie_id");
   });
 
   it("con hasta_fin_mes genera solo las fechas del mes", async () => {

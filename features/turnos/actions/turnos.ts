@@ -230,9 +230,28 @@ export async function crearTurno(
     lugar: input.lugar || null,
   }));
 
-  const { error } = await supabase.from("turnos").insert(filas);
-  if (error) {
-    console.error("[crearTurno] insert:", error.message);
+  let errorInsert = (await supabase.from("turnos").insert(filas)).error;
+  if (errorInsert) {
+    // Entornos sin la migración manual de tipo/serie_id: si PostgREST rechaza
+    // por columna inexistente, se reintenta UNA vez sin esas columnas. En
+    // producción (con el SQL corrido) no se ejecuta este fallback.
+    const faltantes = (["tipo", "serie_id"] as const).filter(
+      (columna) =>
+        (errorInsert?.message ?? "").includes(`'${columna}'`) ||
+        (errorInsert?.message ?? "").includes(`"${columna}"`),
+    );
+    if (faltantes.length > 0) {
+      const filasSinColumnas = filas.map((fila) => {
+        const copia: Record<string, unknown> = { ...fila };
+        for (const columna of faltantes) delete copia[columna];
+        return copia;
+      }) as unknown as typeof filas;
+      errorInsert = (await supabase.from("turnos").insert(filasSinColumnas))
+        .error;
+    }
+  }
+  if (errorInsert) {
+    console.error("[crearTurno] insert:", errorInsert.message);
     return { ok: false, error: "No se pudo guardar el turno." };
   }
 
