@@ -79,6 +79,18 @@ export function sumarDias(fecha: string, n: number): string {
   return sumarDiasUTC(fecha, n) ?? fecha;
 }
 
+/**
+ * Diferencia en días entre dos fechas YYYY-MM-DD (`hasta - desde`).
+ * Aritmética UTC pura, sin depender del huso del servidor. Si alguna fecha es
+ * inválida devuelve 0 (mismo criterio defensivo que el resto del módulo).
+ */
+export function diasEntreFechas(desde: string, hasta: string): number {
+  const a = aDiasUTC(desde);
+  const b = aDiasUTC(hasta);
+  if (a === null || b === null) return 0;
+  return b - a;
+}
+
 /** Máximo de repeticiones semanales permitidas en un alta (≈1 año). */
 export const MAX_REPETICIONES = 60;
 

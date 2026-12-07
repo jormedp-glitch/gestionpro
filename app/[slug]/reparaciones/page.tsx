@@ -8,6 +8,7 @@
 // no perder la navegación ni la vuelta.
 
 import { getSessionUser, isOwner } from "@/lib/auth/dal";
+import { ESTADOS } from "@/lib/domain/estados-reparacion";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 import {
   getEquiposDeNegocio,
@@ -18,10 +19,13 @@ import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
 
 export default async function ReparacionesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { slug } = await params;
+  const { estado } = await searchParams;
   const negocio = await requireNegocio(slug);
   const [equipos, servicios] = await Promise.all([
     getEquiposDeNegocio(negocio.id),
@@ -33,6 +37,13 @@ export default async function ReparacionesPage({
   const user = await getSessionUser();
   const esOwner = user ? await isOwner(user.id, negocio.id) : false;
 
+  // Link desde el dashboard: /reparaciones?estado=listo_para_retirar.
+  // Solo se acepta un estado del dominio; cualquier otra cosa cae en "todos".
+  const estadoInicial =
+    typeof estado === "string" && ESTADOS.some((e) => e.valor === estado)
+      ? estado
+      : undefined;
+
   return (
     <>
       <NegocioHeader
@@ -41,7 +52,12 @@ export default async function ReparacionesPage({
         esOwner={esOwner}
         activa="reparaciones"
       />
-      <ReparacionesLista slug={slug} equipos={equipos} servicios={servicios} />
+      <ReparacionesLista
+        slug={slug}
+        equipos={equipos}
+        servicios={servicios}
+        estadoInicial={estadoInicial}
+      />
     </>
   );
 }

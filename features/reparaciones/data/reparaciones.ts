@@ -129,6 +129,25 @@ export async function getEquiposDeNegocio(
   return (data ?? []) as EquipoConCliente[];
 }
 
+/**
+ * Pasajes a `listo_para_retirar` del negocio, más reciente primero. El
+ * dashboard usa la primera fecha de cada equipo para calcular cuántos días
+ * lleva esperando el retiro. Query scopeada por `negocio_id` (RLS + filtro
+ * explícito, R11).
+ */
+export async function getHistorialListosDeNegocio(
+  negocioId: string,
+): Promise<HistorialReparacion[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("reparaciones_historial")
+    .select("*")
+    .eq("negocio_id", negocioId)
+    .eq("estado_nuevo", "listo_para_retirar")
+    .order("fecha", { ascending: false });
+  return (data ?? []) as HistorialReparacion[];
+}
+
 /** Equipo por id scopeado al negocio (evita lecturas cross-negocio). */
 export async function getEquipoPorId(
   negocioId: string,

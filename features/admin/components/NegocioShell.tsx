@@ -17,6 +17,9 @@ import {
 } from "@/features/admin/components/NegocioHeader";
 import { iconoRubro } from "@/lib/ui/theme";
 import { DashboardResumen } from "@/features/admin/components/DashboardResumen";
+import { DashboardReparaciones } from "@/features/admin/components/dashboards/DashboardReparaciones";
+import { DashboardPeluqueria } from "@/features/admin/components/dashboards/DashboardPeluqueria";
+import { DashboardProfesor } from "@/features/admin/components/dashboards/DashboardProfesor";
 import { TurnosAgenda } from "@/features/turnos/components/TurnosAgenda";
 import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
 import { ClientesLista } from "@/features/clientes/components/ClientesLista";
@@ -33,6 +36,10 @@ import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Gasto } from "@/features/gastos/data/gastos";
 import type { Servicio } from "@/features/servicios/data/servicios";
+import type {
+  EquipoConCliente,
+  HistorialReparacion,
+} from "@/features/reparaciones/data/reparaciones";
 import type {
   GymAlumno,
   GymEjercicio,
@@ -59,6 +66,8 @@ export function NegocioShell({
   rutinas,
   ejercicios,
   servicios,
+  equipos,
+  historialListos,
   vistaInicial,
 }: {
   slug: string;
@@ -81,6 +90,10 @@ export function NegocioShell({
   ejercicios?: GymEjercicio[];
   /** Catálogo de servicios de peluquería/taller (alta/edición de turnos). */
   servicios?: Servicio[];
+  /** Equipos del taller con el cliente embebido (dashboard de reparaciones). */
+  equipos?: EquipoConCliente[];
+  /** Pasajes a "listo_para_retirar" para calcular días de espera. */
+  historialListos?: HistorialReparacion[];
   /** Vista con la que abre el shell (`?vista=`); por defecto dashboard. */
   vistaInicial?: Vista;
 }) {
@@ -103,6 +116,20 @@ export function NegocioShell({
     setModal("turno");
   };
 
+  // Datos comunes del dashboard. Hoy los tres rubros reusan el resumen
+  // genérico (Paso 1); cada dashboard propio irá tomando solo lo que necesita.
+  const dashboardProps = {
+    clientes,
+    turnosHoy,
+    turnosSemana,
+    activos,
+    ingresoMes,
+    gastosMes,
+    hoy,
+    negocioNombre: negocio.nombre,
+    onNuevoTurno: () => abrirTurno(hoy),
+  };
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <NegocioHeader
@@ -114,19 +141,26 @@ export function NegocioShell({
       />
 
       <div className="mx-auto max-w-[960px] px-4 py-6">
-        {vista === "dashboard" && (
-          <DashboardResumen
-            clientes={clientes}
-            turnosHoy={turnosHoy}
-            turnosSemana={turnosSemana}
-            activos={activos}
-            ingresoMes={ingresoMes}
-            gastosMes={gastosMes}
-            hoy={hoy}
-            negocioNombre={negocio.nombre}
-            onNuevoTurno={() => abrirTurno(hoy)}
-          />
-        )}
+        {vista === "dashboard" &&
+          (negocio.rubro === "servicio_tecnico" ? (
+            <DashboardReparaciones
+              slug={slug}
+              equipos={equipos ?? []}
+              historialListos={historialListos ?? []}
+              ingresoMes={ingresoMes}
+              hoy={hoy}
+            />
+          ) : negocio.rubro === "peluqueria" ? (
+            <DashboardPeluqueria
+              turnos={turnos}
+              ingresoMes={ingresoMes}
+              hoy={hoy}
+            />
+          ) : negocio.rubro === "profesor" ? (
+            <DashboardProfesor {...dashboardProps} />
+          ) : (
+            <DashboardResumen {...dashboardProps} />
+          ))}
 
         {vista === "agenda" && (
           <TurnosAgenda

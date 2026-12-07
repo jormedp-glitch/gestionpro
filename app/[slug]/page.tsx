@@ -14,6 +14,10 @@ import { getTurnosDeNegocio } from "@/features/turnos/data/turnos";
 import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
 import { getGastosDeNegocio } from "@/features/gastos/data/gastos";
 import {
+  getEquiposDeNegocio,
+  getHistorialListosDeNegocio,
+} from "@/features/reparaciones/data/reparaciones";
+import {
   getAlumnosDeNegocio,
   getEjerciciosDeNegocio,
   getProgresoDeNegocio,
@@ -21,7 +25,7 @@ import {
 } from "@/features/gym/data/gym";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
 import { proximosTurnos } from "@/lib/domain/agenda";
-import { esRubroGymCore } from "@/lib/domain/rubros";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { NegocioShell } from "@/features/admin/components/NegocioShell";
 import type { Vista } from "@/features/admin/components/NegocioHeader";
 
@@ -61,13 +65,20 @@ export default async function NegocioPage({
   const user = await getSessionUser();
   const esOwner = user ? await isOwner(user.id, negocio.id) : false;
 
-  // R1 + SDD rubro-profesor (D3): el core de gym (alumnos/rutinas/progreso/
-  // ejercicios) se carga para gimnasio y profesor vía esRubroGymCore (única
-  // fuente de la unión de rubros gym-core); el flag se resuelve antes del
-  // Promise.all para no serializar el segundo fetch.
-  const esGymCore = esRubroGymCore(negocio.rubro);
+  // Carga por rubro. El shell de profesor NO necesita el core de gym:
+  // su gestión vive en /gestion y carga sus propios datos. El shell solo lo
+  // necesita para gimnasio (fallback del dashboard). El flag se resuelve antes
+  // del Promise.all para no serializar el segundo fetch.
+  const esGimnasio = negocio.rubro === "gimnasio";
   const esPeluqueria = negocio.rubro === "peluqueria";
+  const esServicioTecnico = negocio.rubro === "servicio_tecnico";
 
+  // Datos comunes que usan las vistas del shell: dashboards (activos, turnos,
+  // ingresos), agenda (turnos) y caja (gastos/cobros). La lista de clientes
+  // solo la usan los dashboards que todavía reusan el resumen genérico
+  // (gimnasio/profesor); peluquería y taller ya no la necesitan en el shell.
+  const cargaClientes =
+    negocio.rubro === "gimnasio" || negocio.rubro === "profesor";
   const [
     clientes,
     turnos,
@@ -78,21 +89,28 @@ export default async function NegocioPage({
     rutinas,
     ejercicios,
     servicios,
+    equipos,
+    historialListos,
   ] = await Promise.all([
-    getClientesDeNegocio(negocio.id),
+    cargaClientes ? getClientesDeNegocio(negocio.id) : Promise.resolve([]),
     getTurnosDeNegocio(negocio.id),
     getGastosDeNegocio(negocio.id),
     // R10/R12: el historial de cobros es un dato central de todos los rubros.
     getCobrosDeNegocio(negocio.id),
-    esGymCore ? getAlumnosDeNegocio(negocio.id) : Promise.resolve([]),
-    esGymCore ? getProgresoDeNegocio(negocio.id) : Promise.resolve([]),
-    esGymCore ? getRutinasDeNegocio(negocio.id) : Promise.resolve([]),
-    esGymCore ? getEjerciciosDeNegocio(negocio.id) : Promise.resolve([]),
+    esGimnasio ? getAlumnosDeNegocio(negocio.id) : Promise.resolve([]),
+    esGimnasio ? getProgresoDeNegocio(negocio.id) : Promise.resolve([]),
+    esGimnasio ? getRutinasDeNegocio(negocio.id) : Promise.resolve([]),
+    esGimnasio ? getEjerciciosDeNegocio(negocio.id) : Promise.resolve([]),
     // Peluquería: catálogo para el alta/edición de turnos desde la agenda.
     esPeluqueria ? getServiciosDeNegocio(negocio.id) : Promise.resolve([]),
+    // Servicio técnico: equipos con cliente embebido + pasajes a "listo".
+    esServicioTecnico ? getEquiposDeNegocio(negocio.id) : Promise.resolve([]),
+    esServicioTecnico
+      ? getHistorialListosDeNegocio(negocio.id)
+      : Promise.resolve([]),
   ]);
 
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
   const mesActual = hoy.slice(0, 7);
   const activos = clientes.filter((c) => c.estado === "activo").length;
   // Ingresos reales del mes (issue #177): se suman los cobros registrados
@@ -125,6 +143,8 @@ export default async function NegocioPage({
       rutinas={rutinas}
       ejercicios={ejercicios}
       servicios={servicios}
+      equipos={equipos}
+      historialListos={historialListos}
       vistaInicial={vistaInicial}
     />
   );

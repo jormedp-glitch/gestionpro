@@ -38,13 +38,20 @@ export function ReparacionesLista({
   slug,
   equipos,
   servicios,
+  estadoInicial,
 }: {
   slug: string;
   equipos: EquipoConCliente[];
   /** Catálogo del taller: alta/edición del precio de los servicios. */
   servicios: Servicio[];
+  /** Filtro inicial desde `?estado=` (links del dashboard). */
+  estadoInicial?: string;
 }) {
-  const [filtroEstado, setFiltroEstado] = useState("todos");
+  const [filtroEstado, setFiltroEstado] = useState(
+    estadoInicial && ESTADOS.some((e) => e.valor === estadoInicial)
+      ? estadoInicial
+      : "todos",
+  );
   const [busqueda, setBusqueda] = useState("");
   const [mostrarCatalogo, setMostrarCatalogo] = useState(false);
   const showToast = (msg: string) => toast(msg, { duration: 3000 });

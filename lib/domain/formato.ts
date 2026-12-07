@@ -16,6 +16,44 @@ export function formatFecha(iso: string): string {
   return `${dd}/${m}/${y}`;
 }
 
+/**
+ * Fecha de hoy en America/Argentina/Buenos_Aires como YYYY-MM-DD.
+ * `toISOString()` usa UTC: después de las 21:00 locales devuelve el día
+ * siguiente y corre "Hoy"/"Mañana" y las ventanas de 7 días. Este helper evita
+ * ese corrimiento sin tocar la aritmética de fechas del dominio (que trabaja
+ * sobre strings YYYY-MM-DD).
+ */
+function fechaArgentinaDesdeDate(fecha: Date): string {
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(fecha);
+  const anio = partes.find((p) => p.type === "year")?.value ?? "";
+  const mes = partes.find((p) => p.type === "month")?.value ?? "";
+  const dia = partes.find((p) => p.type === "day")?.value ?? "";
+  return `${anio}-${mes}-${dia}`;
+}
+
+/** Fecha de hoy en America/Argentina/Buenos_Aires como YYYY-MM-DD. */
+export function hoyArgentina(): string {
+  return fechaArgentinaDesdeDate(new Date());
+}
+
+/**
+ * Convierte un timestamp ISO a fecha YYYY-MM-DD en America/Argentina/Buenos_Aires.
+ * Las fechas date-only (YYYY-MM-DD) se devuelven tal cual: no tienen hora y
+ * convertirlas las correría un día. Un valor inválido devuelve "".
+ */
+export function fechaArgentina(iso: string): string {
+  if (!iso) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return "";
+  return fechaArgentinaDesdeDate(fecha);
+}
+
 /** Fecha+ hora es-AR: dd/mm/aaaa hh:mm (mismo formato que la vista seguimiento). */
 export function formatFechaHora(iso: string): string {
   return new Date(iso).toLocaleString("es-AR", {

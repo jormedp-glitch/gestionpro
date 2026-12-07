@@ -9,6 +9,7 @@
 // props y los tipos via `import type` (se borra en compilación).
 
 import { estadoPorVencimiento } from "@/lib/domain/cuotas";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -46,7 +47,7 @@ export async function getClientesDeNegocio(
     .from("clientes")
     .select("*")
     .eq("negocio_id", negocioId);
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
   return ((data ?? []) as Cliente[]).map((c) => ({
     ...c,
     estado: estadoPorVencimiento(c.vence, hoy),
