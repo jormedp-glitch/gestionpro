@@ -97,13 +97,13 @@ describe("DetalleReparacion (#180: agendar turno desde la reparación)", () => {
     );
 
     expect(screen.getByText("📅 Nuevo Turno")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Cliente o tarea")).toHaveValue(
+    expect(screen.getByPlaceholderText("Nombre del cliente")).toHaveValue(
       "Ana Pérez",
     );
     expect(screen.getByPlaceholderText(/Teléfono/)).toHaveValue(
       "5491112345678",
     );
-    expect(screen.getByPlaceholderText("Servicio")).toHaveValue(
+    expect(screen.getByLabelText("Servicio del turno")).toHaveValue(
       "Retiro/Entrega Notebook Lenovo IdeaPad 3",
     );
     expect(screen.getByPlaceholderText("Notas (opcional)")).toHaveValue(

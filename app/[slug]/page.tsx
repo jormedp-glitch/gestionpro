@@ -74,11 +74,10 @@ export default async function NegocioPage({
   const esServicioTecnico = negocio.rubro === "servicio_tecnico";
 
   // Datos comunes que usan las vistas del shell: dashboards (activos, turnos,
-  // ingresos), agenda (turnos) y caja (gastos/cobros). La lista de clientes
-  // solo la usan los dashboards que todavía reusan el resumen genérico
-  // (gimnasio/profesor); peluquería y taller ya no la necesitan en el shell.
-  const cargaClientes =
-    negocio.rubro === "gimnasio" || negocio.rubro === "profesor";
+  // ingresos), agenda (turnos + clientes para el alta) y caja (gastos/cobros).
+  // El catálogo de servicios se carga para peluquería y taller; profesor usa
+  // la disciplina como servicio editable.
+  const cargaServicios = esPeluqueria || esServicioTecnico;
   const [
     clientes,
     turnos,
@@ -92,7 +91,7 @@ export default async function NegocioPage({
     equipos,
     historialListos,
   ] = await Promise.all([
-    cargaClientes ? getClientesDeNegocio(negocio.id) : Promise.resolve([]),
+    getClientesDeNegocio(negocio.id),
     getTurnosDeNegocio(negocio.id),
     getGastosDeNegocio(negocio.id),
     // R10/R12: el historial de cobros es un dato central de todos los rubros.
@@ -101,8 +100,8 @@ export default async function NegocioPage({
     esGimnasio ? getProgresoDeNegocio(negocio.id) : Promise.resolve([]),
     esGimnasio ? getRutinasDeNegocio(negocio.id) : Promise.resolve([]),
     esGimnasio ? getEjerciciosDeNegocio(negocio.id) : Promise.resolve([]),
-    // Peluquería: catálogo para el alta/edición de turnos desde la agenda.
-    esPeluqueria ? getServiciosDeNegocio(negocio.id) : Promise.resolve([]),
+    // Peluquería/taller: catálogo para el alta/edición de turnos desde la agenda.
+    cargaServicios ? getServiciosDeNegocio(negocio.id) : Promise.resolve([]),
     // Servicio técnico: equipos con cliente embebido + pasajes a "listo".
     esServicioTecnico ? getEquiposDeNegocio(negocio.id) : Promise.resolve([]),
     esServicioTecnico

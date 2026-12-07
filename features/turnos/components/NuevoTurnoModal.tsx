@@ -1,22 +1,20 @@
 // features/turnos/components/NuevoTurnoModal.tsx
 //
-// Modal de alta de turno (client component). El formulario envía los datos a
-// la Server Action `crearTurno` (R9); al confirmarse cierra el modal, avisa
-// con toast y abre WhatsApp con el mensaje de confirmación (R3/R4). Mismos
-// campos y comportamiento que el modal original del monolito. Migrado a la
-// primitiva Dialog + Select (fase5-ui P6): focus trap + ESC + aria-modal de
-// fábrica (REQ-UP-2); cierre por overlay/ESC via onOpenChange; hora con la
-// primitiva Select (teclado, REQ-UP-2); cero estilos inline (REQ-TT-3); el
-// color por prop se eliminó (tokens).
+// Modal de alta/edición de turno (client component). El formulario envía los
+// datos a las Server Actions `crearTurno`/`actualizarTurno` (R9).
 //
-// #179: el aviso por WhatsApp es optativo y arranca según el rubro
-// (lib/domain/rubros): en servicio técnico viene apagado porque el turno
-// suele ser un compromiso interno. Sin teléfono el checkbox queda
-// deshabilitado y no se envía.
+// Paso A (Agenda):
+// - Cliente: buscador con lista filtrada; `cliente_id` se guarda y completa
+//   nombre/teléfono. "+ Cliente nuevo" permite crear el cliente desde el
+//   mismo formulario (la action inserta en `clientes` y vincula el turno).
+// - Servicio: lista de botones del catálogo (peluquería/taller). Para profesor
+//   no hay catálogo: se usa `negocios.disciplina` (o "Clase") como valor
+//   editable por defecto.
+// - Hora: botones de franjas libres; las ocupadas se deshabilitan. Se mantiene
+//   el aviso no bloqueante de superposición para series.
 //
-// #190: el mismo modal sirve para editar. Con la prop `turno` arranca con los
-// datos del turno, guarda con actualizarTurno (turno_id oculto) y avisa si
-// fecha+hora se superponen con otro turno del negocio (no bloqueante).
+// #179: el aviso por WhatsApp es optativo y arranca según el rubro. #190: el
+// mismo modal sirve para editar; con `turno` guarda con actualizarTurno.
 
 "use client";
 
@@ -26,19 +24,13 @@ import { actualizarTurno, crearTurno } from "@/features/turnos/actions/turnos";
 import type { TurnoActionResult } from "@/features/turnos/actions/turnos";
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Servicio } from "@/features/servicios/data/servicios";
+import { fechasRecurrentes, MAX_REPETICIONES } from "@/lib/domain/agenda";
 import { formatARS } from "@/lib/domain/formato";
 import { avisoTurnoPorDefecto } from "@/lib/domain/rubros";
-import { fechasRecurrentes, MAX_REPETICIONES } from "@/lib/domain/agenda";
 import { Button } from "@/lib/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/lib/ui/select";
+import { cn } from "@/lib/ui/utils";
 
 interface FormularioTurno {
   clienteId: string;
@@ -85,6 +77,26 @@ const HORAS = [
   "20:00",
 ];
 
+/** Convierte HH:MM a minutos desde las 00:00; null si no es una hora válida. */
+function aMinutos(hora: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hora);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+/** True si dos intervalos [inicio, fin) se solapan. */
+function seSuperpone(
+  inicioA: number,
+  finA: number,
+  inicioB: number,
+  finB: number,
+): boolean {
+  return inicioA < finB && inicioB < finA;
+}
+
 export function NuevoTurnoModal({
   slug,
   rubro,
@@ -94,19 +106,23 @@ export function NuevoTurnoModal({
   turnosExistentes,
   servicios,
   clientes,
+  disciplina,
   onClose,
   onToast,
 }: {
   slug: string;
   rubro: string;
   fechaInicial: string;
-  /** Catálogo de servicios (peluquería/taller): selector con precio/duración. */
+  /** Catálogo de servicios (peluquería/taller): botones con precio/duración. */
   servicios?: Servicio[];
-  /** Clientes para el selector del alta (flujo de 3 toques en gestión). */
+  /** Clientes para el buscador del alta. */
   clientes?: Array<{ id: string; nombre: string; telefono: string | null }>;
+  /** Disciplina del negocio: valor editable por defecto del servicio del profe. */
+  disciplina?: string | null;
   // Prefill opcional (#180): agendar desde una reparación trae cliente,
   // teléfono, servicio y notas ya armados desde el equipo.
   valoresIniciales?: Partial<{
+    clienteId: string;
     clienteNombre: string;
     telefono: string;
     servicio: string;
@@ -115,8 +131,14 @@ export function NuevoTurnoModal({
   // Edición (#190): con el turno el modal arranca con sus datos y guarda con
   // actualizarTurno en vez de crear uno nuevo.
   turno?: Turno;
-  // Turnos del negocio (fecha + hora) para el aviso de superposición.
-  turnosExistentes?: Array<{ id: string; fecha: string; hora: string }>;
+  // Turnos del negocio para franjas ocupadas y aviso de superposición.
+  turnosExistentes?: Array<{
+    id: string;
+    fecha: string;
+    hora: string;
+    duracion?: number | null;
+    estado?: string | null;
+  }>;
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
@@ -134,12 +156,17 @@ export function NuevoTurnoModal({
   const formAction = editando ? actionEditar : actionCrear;
   const pending = editando ? pendingEditar : pendingCrear;
 
+  const servicioPorDefecto =
+    turno?.servicio ??
+    valoresIniciales?.servicio ??
+    (rubro === "profesor" ? disciplina?.trim() || "Clase" : "");
+
   const [form, setForm] = useState<FormularioTurno>({
-    clienteId: turno?.cliente_id ?? "",
+    clienteId: turno?.cliente_id ?? valoresIniciales?.clienteId ?? "",
     clienteNombre:
       turno?.cliente_nombre ?? valoresIniciales?.clienteNombre ?? "",
     telefono: turno?.telefono ?? valoresIniciales?.telefono ?? "",
-    servicio: turno?.servicio ?? valoresIniciales?.servicio ?? "",
+    servicio: servicioPorDefecto,
     servicioId: turno?.servicio_id ?? "",
     duracion: turno?.duracion != null ? String(turno.duracion) : "",
     precio: turno?.precio != null ? String(turno.precio) : "",
@@ -152,13 +179,59 @@ export function NuevoTurnoModal({
     // Default por rubro: en servicio técnico el turno no se notifica.
     avisar: avisoTurnoPorDefecto(rubro),
   });
+  const [busquedaCliente, setBusquedaCliente] = useState("");
+
+  const modoInicial: "lista" | "nuevo" =
+    clientes && clientes.length > 0
+      ? turno
+        ? turno.cliente_id
+          ? "lista"
+          : "nuevo"
+        : valoresIniciales?.clienteId
+          ? "nuevo"
+          : "lista"
+      : "nuevo";
+  const [modoCliente, setModoCliente] = useState<"lista" | "nuevo">(
+    modoInicial,
+  );
   const manejado = useRef(false);
 
-  // Un cliente de la lista seleccionado oculta los campos de texto; "+ Cliente
-  // nuevo" (o un turno con cliente libre) vuelve a mostrarlos.
-  const clienteEnLista = clientes?.find((c) => c.id === form.clienteId);
-  const mostrarCamposCliente = !clientes || !clienteEnLista;
+  const serviciosDisponibles = Boolean(servicios && servicios.length > 0);
   const servicioSeleccionado = servicios?.find((s) => s.id === form.servicioId);
+  const clienteSeleccionado = form.clienteId !== "";
+  const mostrarClienteSeleccionado =
+    clienteSeleccionado && Boolean(clientes && clientes.length > 0);
+  const clientesFiltrados = (clientes ?? []).filter((c) => {
+    const q = busquedaCliente.trim().toLowerCase();
+    if (q === "") return true;
+    return (
+      c.nombre.toLowerCase().includes(q) ||
+      (c.telefono ?? "").includes(busquedaCliente.trim())
+    );
+  });
+
+  const duracionSlot = Math.max(15, Number(form.duracion || 60));
+  const slotsOcupados = new Set(
+    HORAS.filter((slot) => {
+      const inicioSlot = aMinutos(slot);
+      if (inicioSlot === null) return false;
+      const finSlot = inicioSlot + duracionSlot;
+      return (turnosExistentes ?? []).some((t) => {
+        if (
+          t.id === turno?.id ||
+          t.fecha !== form.fecha ||
+          t.estado === "cancelado"
+        ) {
+          return false;
+        }
+        const inicio = aMinutos(t.hora);
+        if (inicio === null) return false;
+        const fin = inicio + Number(t.duracion ?? 60);
+        return seSuperpone(inicioSlot, finSlot, inicio, fin);
+      });
+    }),
+  );
+  const horaOcupada = form.hora !== "" && slotsOcupados.has(form.hora);
 
   // Fechas que va a generar la serie (rubro profesor). Se acotan al máximo
   // permitido para que un número tipeado a mano no congele el navegador.
@@ -170,11 +243,11 @@ export function NuevoTurnoModal({
 
   // Aviso no bloqueante (#190): ya hay otro turno a la misma fecha y hora.
   // En edición el turno se excluye a sí mismo para no alertar siempre.
-  // Con recurrencia se comparan TODAS las fechas de la serie: el choque
-  // puede caer en cualquiera de las ocurrencias, no solo en la primera.
+  // Con recurrencia se comparan TODAS las fechas de la serie.
   const superpuesto = (turnosExistentes ?? []).some(
     (t) =>
       t.id !== turno?.id &&
+      t.estado !== "cancelado" &&
       t.hora === form.hora &&
       (fechasSerie.length > 0
         ? fechasSerie.includes(t.fecha)
@@ -183,12 +256,48 @@ export function NuevoTurnoModal({
 
   // Sin teléfono no hay a quién avisar: el checkbox queda deshabilitado.
   const telefonoCargado = form.telefono.trim() !== "";
+  const clienteValido = modoCliente === "nuevo" || clienteSeleccionado;
+  const servicioValido = form.servicio.trim() !== "";
 
   function setCampo<K extends keyof FormularioTurno>(
     campo: K,
     valor: FormularioTurno[K],
   ) {
     setForm((f) => ({ ...f, [campo]: valor }));
+  }
+
+  function limpiarCliente() {
+    setForm((f) => ({
+      ...f,
+      clienteId: "",
+      clienteNombre: "",
+      telefono: "",
+    }));
+    setBusquedaCliente("");
+  }
+
+  function seleccionarCliente(cliente: {
+    id: string;
+    nombre: string;
+    telefono: string | null;
+  }) {
+    setForm((f) => ({
+      ...f,
+      clienteId: cliente.id,
+      clienteNombre: cliente.nombre,
+      telefono: cliente.telefono ?? "",
+    }));
+    setBusquedaCliente("");
+  }
+
+  function seleccionarServicio(servicio: Servicio) {
+    setForm((f) => ({
+      ...f,
+      servicioId: servicio.id,
+      servicio: servicio.nombre,
+      duracion: String(servicio.duracion_min),
+      precio: String(servicio.precio),
+    }));
   }
 
   useEffect(() => {
@@ -211,19 +320,18 @@ export function NuevoTurnoModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[480px] p-7">
+      <DialogContent className="max-h-[85vh] max-w-[480px] overflow-y-auto p-7">
         <DialogTitle className="font-serif text-[1.3rem]">
           {editando ? "✏️ Editar turno" : "📅 Nuevo Turno"}
         </DialogTitle>
         <form action={formAction} className="flex flex-col gap-3">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="hora" value={form.hora} />
-          {/* "+ Cliente nuevo" es un valor de UI, no un UUID: al enviar un
-              cliente nuevo el id va vacío para que zod lo descarte. */}
+          <input type="hidden" name="cliente_id" value={form.clienteId} />
           <input
             type="hidden"
-            name="cliente_id"
-            value={form.clienteId === "__nuevo" ? "" : form.clienteId}
+            name="crear_cliente"
+            value={modoCliente === "nuevo" && !form.clienteId ? "1" : ""}
           />
           <input type="hidden" name="servicio_id" value={form.servicioId} />
           <input type="hidden" name="precio" value={form.precio} />
@@ -238,77 +346,126 @@ export function NuevoTurnoModal({
             />
           )}
 
-          {clientes && (
-            <Select
-              value={form.clienteId || undefined}
-              onValueChange={(v) => {
-                if (v === "__nuevo") {
-                  setForm((f) => ({
-                    ...f,
-                    clienteId: "__nuevo",
-                    clienteNombre: "",
-                    telefono: "",
-                  }));
-                  return;
-                }
-                const cliente = clientes.find((c) => c.id === v);
-                setForm((f) => ({
-                  ...f,
-                  clienteId: v,
-                  clienteNombre: cliente?.nombre ?? "",
-                  telefono: cliente?.telefono ?? "",
-                }));
-              }}
-            >
-              <SelectTrigger aria-label="Cliente del turno">
-                <SelectValue placeholder="Elegí un cliente" />
-              </SelectTrigger>
-              <SelectContent>
-                {clientes.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.nombre}
-                  </SelectItem>
-                ))}
-                <SelectItem value="__nuevo">+ Cliente nuevo</SelectItem>
-              </SelectContent>
-            </Select>
-          )}
+          {/* Cliente: búsqueda + lista; cliente nuevo sin salir del modal. */}
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-xs uppercase tracking-wider text-muted-foreground">
+                Cliente
+              </span>
+              {clientes && clientes.length > 0 && modoCliente === "nuevo" && (
+                <button
+                  type="button"
+                  onClick={() => setModoCliente("lista")}
+                  className="text-xs text-accent-ink hover:underline"
+                >
+                  Elegir de la lista
+                </button>
+              )}
+            </div>
 
-          {mostrarCamposCliente ? (
-            <>
-              <Input
-                placeholder={
-                  clientes ? "Nombre del cliente nuevo" : "Cliente o tarea"
-                }
-                name="cliente_nombre"
-                value={form.clienteNombre}
-                onChange={(e) => setCampo("clienteNombre", e.target.value)}
-              />
-              <Input
-                placeholder="Teléfono (opcional — con teléfono podés avisarle)"
-                name="telefono"
-                value={form.telefono}
-                onChange={(e) => setCampo("telefono", e.target.value)}
-              />
-            </>
-          ) : (
-            /* Cliente elegido de la lista: el nombre/teléfono viajan ocultos
-               (los inputs visibles se ocultan para el flujo de 3 toques). */
-            <>
-              <input
-                type="hidden"
-                name="cliente_nombre"
-                value={form.clienteNombre}
-              />
-              <input type="hidden" name="telefono" value={form.telefono} />
-            </>
-          )}
-          {clienteEnLista && (
-            <p className="m-0 text-sm text-accent-ink">
-              ✓ {clienteEnLista.nombre}
-              {clienteEnLista.telefono ? ` · ${clienteEnLista.telefono}` : ""}
-            </p>
-          )}
+            {mostrarClienteSeleccionado ? (
+              <>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">
+                      {form.clienteNombre || "Cliente seleccionado"}
+                    </div>
+                    {form.telefono && (
+                      <div className="text-xs text-muted-foreground">
+                        {form.telefono}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      limpiarCliente();
+                      setModoCliente("lista");
+                    }}
+                    className="shrink-0 text-xs text-muted-foreground hover:underline"
+                  >
+                    Cambiar
+                  </button>
+                </div>
+                <input
+                  type="hidden"
+                  name="cliente_nombre"
+                  value={form.clienteNombre}
+                />
+                <input type="hidden" name="telefono" value={form.telefono} />
+              </>
+            ) : modoCliente === "lista" && clientes && clientes.length > 0 ? (
+              <>
+                <Input
+                  type="search"
+                  placeholder="Buscar cliente..."
+                  aria-label="Buscar cliente"
+                  value={busquedaCliente}
+                  onChange={(e) => setBusquedaCliente(e.target.value)}
+                />
+                <div className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-border">
+                  {clientesFiltrados.length === 0 ? (
+                    <p className="px-3 py-3 text-sm text-muted-foreground">
+                      No hay clientes que coincidan.
+                    </p>
+                  ) : (
+                    clientesFiltrados.map((cliente) => (
+                      <button
+                        key={cliente.id}
+                        type="button"
+                        onClick={() => seleccionarCliente(cliente)}
+                        className="flex w-full items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5 text-left text-sm last:border-0 hover:bg-muted/50"
+                      >
+                        <span className="truncate">{cliente.nombre}</span>
+                        {cliente.telefono && (
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {cliente.telefono}
+                          </span>
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    limpiarCliente();
+                    setModoCliente("nuevo");
+                  }}
+                  className="mt-2 text-xs font-medium text-accent-ink hover:underline"
+                >
+                  + Cliente nuevo
+                </button>
+              </>
+            ) : (
+              <>
+                <Input
+                  placeholder="Nombre del cliente"
+                  aria-label="Nombre del cliente"
+                  name="cliente_nombre"
+                  value={form.clienteNombre}
+                  onChange={(e) => setCampo("clienteNombre", e.target.value)}
+                />
+                <Input
+                  placeholder="Teléfono (opcional — con teléfono podés avisarle)"
+                  aria-label="Teléfono del cliente"
+                  name="telefono"
+                  value={form.telefono}
+                  onChange={(e) => setCampo("telefono", e.target.value)}
+                  className="mt-2"
+                />
+                {clientes && clientes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setModoCliente("lista")}
+                    className="mt-2 text-xs text-accent-ink hover:underline"
+                  >
+                    Elegir de la lista
+                  </button>
+                )}
+              </>
+            )}
+          </div>
 
           <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
             <input
@@ -322,79 +479,118 @@ export function NuevoTurnoModal({
             Avisar al cliente por WhatsApp
           </label>
 
-          {servicios ? (
-            <div className="flex flex-col gap-1">
-              <input type="hidden" name="servicio" value={form.servicio} />
-              <Select
-                value={form.servicioId || undefined}
-                onValueChange={(id) => {
-                  const servicio = servicios.find((s) => s.id === id);
-                  if (!servicio) return;
-                  setForm((f) => ({
-                    ...f,
-                    servicioId: id,
-                    servicio: servicio.nombre,
-                    duracion: String(servicio.duracion_min),
-                    precio: String(servicio.precio),
-                  }));
-                }}
-              >
-                <SelectTrigger aria-label="Servicio del turno">
-                  <SelectValue placeholder="Elegí un servicio" />
-                </SelectTrigger>
-                <SelectContent>
-                  {servicios.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.nombre}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {servicioSeleccionado && (
-                <p className="m-0 text-xs text-muted-foreground">
-                  {formatARS(servicioSeleccionado.precio)} ·{" "}
-                  {servicioSeleccionado.duracion_min} min
-                </p>
-              )}
+          {/* Servicio: botones del catálogo; en profesor, texto editable. */}
+          <div>
+            <div className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
+              Servicio
             </div>
-          ) : (
-            <Input
-              placeholder="Servicio"
-              name="servicio"
-              value={form.servicio}
-              onChange={(e) => setCampo("servicio", e.target.value)}
-            />
-          )}
+            {serviciosDisponibles ? (
+              <>
+                <input type="hidden" name="servicio" value={form.servicio} />
+                <div className="max-h-48 overflow-y-auto rounded-lg border border-border">
+                  {servicios!.map((servicio) => {
+                    const activo = form.servicioId === servicio.id;
+                    return (
+                      <button
+                        key={servicio.id}
+                        type="button"
+                        aria-pressed={activo}
+                        onClick={() => seleccionarServicio(servicio)}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-3 border-b border-border/60 px-3 py-2.5 text-left text-sm last:border-0",
+                          activo
+                            ? "bg-accent/15 text-accent-ink"
+                            : "hover:bg-muted/50",
+                        )}
+                      >
+                        <span className="font-medium">{servicio.nombre}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {formatARS(servicio.precio)} · {servicio.duracion_min}{" "}
+                          min
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {servicioSeleccionado && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {formatARS(servicioSeleccionado.precio)} ·{" "}
+                    {servicioSeleccionado.duracion_min} min
+                  </p>
+                )}
+              </>
+            ) : (
+              <Input
+                placeholder="Servicio / clase (ej: Patín)"
+                aria-label="Servicio del turno"
+                name="servicio"
+                value={form.servicio}
+                onChange={(e) => setCampo("servicio", e.target.value)}
+              />
+            )}
+          </div>
+
           <Input
             placeholder="Lugar (opcional — ej: Sala 2, Centro Natación)"
             name="lugar"
             value={form.lugar}
             onChange={(e) => setCampo("lugar", e.target.value)}
           />
-          <div className="grid grid-cols-2 gap-3">
+
+          <div>
+            <label
+              htmlFor="turno-fecha"
+              className="mb-1 block text-xs uppercase tracking-wider text-muted-foreground"
+            >
+              Fecha
+            </label>
             <Input
+              id="turno-fecha"
               type="date"
               aria-label="Fecha del turno"
               name="fecha"
               value={form.fecha}
               onChange={(e) => setCampo("fecha", e.target.value)}
             />
-            <Select
-              value={form.hora}
-              onValueChange={(v) => setCampo("hora", v)}
-            >
-              <SelectTrigger aria-label="Hora del turno">
-                <SelectValue placeholder="Hora" />
-              </SelectTrigger>
-              <SelectContent>
-                {HORAS.map((h) => (
-                  <SelectItem key={h} value={h}>
-                    {h}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
+
+          {/* Hora: botones de franjas; las ocupadas quedan deshabilitadas. */}
+          <div>
+            <div className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
+              Hora
+            </div>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              {HORAS.map((hora) => {
+                const ocupada = slotsOcupados.has(hora);
+                const activa = form.hora === hora;
+                return (
+                  <button
+                    key={hora}
+                    type="button"
+                    disabled={ocupada}
+                    aria-pressed={activa}
+                    onClick={() => setCampo("hora", hora)}
+                    className={cn(
+                      "cursor-pointer rounded-lg border px-2 py-2 text-xs font-medium transition-colors",
+                      activa
+                        ? "border-accent bg-accent/15 text-accent-ink"
+                        : "border-border text-muted-foreground hover:bg-muted/50",
+                      ocupada &&
+                        "cursor-not-allowed border-border/40 text-muted-foreground/50 line-through",
+                    )}
+                  >
+                    {hora}
+                  </button>
+                );
+              })}
+            </div>
+            {horaOcupada && (
+              <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                Ese horario ya está ocupado.
+              </p>
+            )}
+          </div>
+
           {/* Recurrencia semanal (rubro profesor): solo en el alta. Editar un
               turno nunca crea turnos nuevos. */}
           {!editando && (
@@ -444,7 +640,7 @@ export function NuevoTurnoModal({
             <Button
               type="submit"
               variant="accent"
-              disabled={pending}
+              disabled={pending || !clienteValido || !servicioValido}
               className="rounded-[10px] font-bold"
             >
               {pending

@@ -103,7 +103,9 @@ export function NegocioShell({
 
   const icon = iconoRubro(negocio.rubro);
   const serviciosTurno =
-    negocio.rubro === "peluqueria" && servicios && servicios.length > 0
+    (negocio.rubro === "peluqueria" || negocio.rubro === "servicio_tecnico") &&
+    servicios &&
+    servicios.length > 0
       ? servicios
       : undefined;
 
@@ -170,6 +172,8 @@ export function NegocioShell({
             turnos={turnos}
             hoy={hoy}
             servicios={serviciosTurno}
+            clientes={clientes}
+            disciplina={negocio.disciplina}
             // Issue #189: el alta usa la fecha del día seleccionado.
             onNuevoTurno={abrirTurno}
             showToast={showToast}
@@ -255,6 +259,8 @@ export function NegocioShell({
           // cargados del negocio.
           turnosExistentes={turnos}
           servicios={serviciosTurno}
+          clientes={clientes}
+          disciplina={negocio.disciplina}
           onClose={() => setModal(null)}
           onToast={showToast}
         />

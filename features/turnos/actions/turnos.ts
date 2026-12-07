@@ -67,6 +67,10 @@ const crearTurnoSchema = z.object({
   ),
   // Checkbox HTML: llega "on" cuando está marcado y ausente cuando no.
   avisar: z.string().optional(),
+  // Alta de cliente desde el mismo formulario: "1" = crear el cliente con
+  // nombre/teléfono y usar su id en el turno. Sin flag se conserva el
+  // comportamiento histórico (turno con cliente_id null y texto libre).
+  crear_cliente: z.string().optional(),
 });
 
 const completarTurnoSchema = z.object({
@@ -113,6 +117,27 @@ export async function crearTurno(
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
 
+  // Cliente: si viene id, se reutiliza. Si el formulario marcó "cliente
+  // nuevo", se crea la fila en clientes para que el turno quede vinculado.
+  let clienteId = input.cliente_id ?? null;
+  if (input.crear_cliente === "1" && !clienteId) {
+    const { data: cliente, error: errorCliente } = await supabase
+      .from("clientes")
+      .insert({
+        negocio_id: negocio.id,
+        nombre: input.cliente_nombre,
+        telefono: input.telefono || "",
+        estado: "activo",
+      })
+      .select("id")
+      .single();
+    if (errorCliente || !cliente) {
+      console.error("[crearTurno] cliente:", errorCliente?.message);
+      return { ok: false, error: "No se pudo guardar el cliente." };
+    }
+    clienteId = cliente.id;
+  }
+
   const veces = input.repetir ?? 1;
   const fechas = fechasRecurrentes(input.fecha, veces);
   // Fecha inválida: se mantiene el comportamiento de siempre (un solo insert
@@ -121,7 +146,7 @@ export async function crearTurno(
 
   const filas = fechasSerie.map((fecha) => ({
     negocio_id: negocio.id,
-    cliente_id: input.cliente_id ?? null,
+    cliente_id: clienteId,
     cliente_nombre: input.cliente_nombre,
     telefono: input.telefono || "",
     servicio: input.servicio,

@@ -120,6 +120,8 @@ export function TurnosAgenda({
   turnos,
   hoy,
   servicios,
+  clientes,
+  disciplina,
   onNuevoTurno,
   showToast,
 }: {
@@ -129,8 +131,12 @@ export function TurnosAgenda({
   negocioNombre: string;
   turnos: Turno[];
   hoy: string;
-  /** Catálogo de servicios (peluquería): selector en el alta/edición. */
+  /** Catálogo de servicios (peluquería/taller): botones en alta/edición. */
   servicios?: Servicio[];
+  /** Clientes para el buscador del alta/edición. */
+  clientes?: Array<{ id: string; nombre: string; telefono: string | null }>;
+  /** Disciplina del negocio: servicio por defecto editable del profe. */
+  disciplina?: string | null;
   /** Abre el alta de turno con la fecha del día visible. */
   onNuevoTurno: (fecha: string) => void;
   showToast: (msg: string) => void;
@@ -399,6 +405,8 @@ export function TurnosAgenda({
           turno={turnoEnEdicion}
           turnosExistentes={turnos}
           servicios={servicios}
+          clientes={clientes}
+          disciplina={disciplina}
           onClose={() => setTurnoEnEdicion(null)}
           onToast={showToast}
         />

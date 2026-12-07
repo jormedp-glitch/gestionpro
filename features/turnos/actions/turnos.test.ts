@@ -136,6 +136,56 @@ describe("crearTurno (#179 · aviso optativo)", () => {
   });
 });
 
+describe("crearTurno (cliente_id + cliente nuevo)", () => {
+  it("con cliente_id usa el id existente y no inserta un cliente", async () => {
+    db.encolar("turnos", { data: null, error: null });
+    const clienteId = "11111111-1111-4111-8111-111111111111";
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, cliente_id: clienteId }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("clientes")).toHaveLength(0);
+    expect(db.consultas("turnos")[0].insert).toHaveBeenCalledWith([
+      expect.objectContaining({ cliente_id: clienteId }),
+    ]);
+  });
+
+  it("con crear_cliente=1 crea el cliente y lo vincula al turno", async () => {
+    const clienteId = "22222222-2222-4222-8222-222222222222";
+    db.encolar("clientes", { data: { id: clienteId }, error: null });
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        cliente_nombre: "Ana Nueva",
+        telefono: "11 5555-1234",
+        crear_cliente: "1",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("clientes")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        negocio_id: "negocio-1",
+        nombre: "Ana Nueva",
+        telefono: "11 5555-1234",
+        estado: "activo",
+      }),
+    );
+    expect(db.consultas("turnos")[0].insert).toHaveBeenCalledWith([
+      expect.objectContaining({
+        cliente_id: clienteId,
+        cliente_nombre: "Ana Nueva",
+      }),
+    ]);
+  });
+});
+
 describe("crearTurno (recurrencia semanal + lugar)", () => {
   it("con repetir=4 inserta UNA vez un array de 4 filas con las fechas de la serie", async () => {
     db.encolar("turnos", { data: null, error: null });

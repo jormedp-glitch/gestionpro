@@ -28,7 +28,7 @@ import type {
 } from "@/features/reparaciones/actions/reparaciones";
 import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
 import { ESTADOS, puedeTransicionar } from "@/lib/domain/estados-reparacion";
-import { formatARS, formatFechaHora } from "@/lib/domain/formato";
+import { formatARS, formatFechaHora, hoyArgentina } from "@/lib/domain/formato";
 import { MEDIOS_PAGO, etiquetaMedioPago } from "@/lib/domain/medios-pago";
 import { mensajeSeguimiento } from "@/lib/domain/mensajes";
 import { linkDeApp } from "@/lib/domain/origen";
@@ -597,8 +597,11 @@ export function DetalleReparacion({
         <NuevoTurnoModal
           slug={slug}
           rubro={rubro}
-          fechaInicial={new Date().toISOString().split("T")[0]}
-          valoresIniciales={valoresTurnoDesdeEquipo(equipo)}
+          fechaInicial={hoyArgentina()}
+          valoresIniciales={{
+            ...valoresTurnoDesdeEquipo(equipo),
+            clienteId: equipo.cliente_id ?? "",
+          }}
           onClose={() => setMostrarAgendar(false)}
           onToast={showToast}
         />

@@ -109,6 +109,70 @@ describe("NuevoTurnoModal (lugar + recurrencia semanal)", () => {
     expect(datos?.get("repetir")).toBe("4");
   });
 
+  it("permite buscar/seleccionar cliente, servicio y franja libre", async () => {
+    const user = userEvent.setup();
+    renderModal({
+      clientes: [
+        { id: "c1", nombre: "Ana", telefono: "11 5555-1111" },
+        { id: "c2", nombre: "Bruno", telefono: null },
+      ],
+      servicios: [
+        {
+          id: "s1",
+          negocio_id: "negocio-1",
+          nombre: "Corte",
+          precio: 12000,
+          duracion_min: 30,
+          activo: true,
+          orden: 1,
+          created_at: "",
+        },
+      ],
+      turnosExistentes: [],
+    });
+
+    await user.type(screen.getByLabelText("Buscar cliente"), "Ana");
+    await user.click(screen.getByRole("button", { name: /Ana/ }));
+
+    expect(document.querySelector('input[name="cliente_id"]')).toHaveValue(
+      "c1",
+    );
+    expect(document.querySelector('input[name="cliente_nombre"]')).toHaveValue(
+      "Ana",
+    );
+    expect(document.querySelector('input[name="telefono"]')).toHaveValue(
+      "11 5555-1111",
+    );
+
+    await user.click(screen.getByRole("button", { name: /Corte/ }));
+
+    expect(document.querySelector('input[name="servicio_id"]')).toHaveValue(
+      "s1",
+    );
+    expect(document.querySelector('input[name="precio"]')).toHaveValue("12000");
+
+    await user.click(screen.getByRole("button", { name: "09:00" }));
+    expect(document.querySelector('input[name="hora"]')).toHaveValue("09:00");
+  });
+
+  it("permite crear un cliente nuevo sin salir del formulario", async () => {
+    const user = userEvent.setup();
+    renderModal({
+      clientes: [{ id: "c1", nombre: "Ana", telefono: "11 5555-1111" }],
+    });
+
+    await user.click(screen.getByRole("button", { name: "+ Cliente nuevo" }));
+    await user.type(screen.getByLabelText("Nombre del cliente"), "Nuevo");
+
+    expect(document.querySelector('input[name="cliente_id"]')).toHaveValue("");
+    expect(document.querySelector('input[name="crear_cliente"]')).toHaveValue(
+      "1",
+    );
+    expect(document.querySelector('input[name="cliente_nombre"]')).toHaveValue(
+      "Nuevo",
+    );
+  });
+
   it("en modo edición el input de repetición no se muestra", () => {
     renderModal({ turno: TURNO });
 
