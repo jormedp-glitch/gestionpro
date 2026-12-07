@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { CATEGORIAS_GASTO } from "@/lib/domain/caja";
 import { hoyArgentina } from "@/lib/domain/formato";
+import { MEDIOS_PAGO } from "@/lib/domain/medios-pago";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -20,6 +21,7 @@ const agregarGastoSchema = z.object({
   monto: z.coerce.number().positive("Completá el gasto"),
   fecha: z.string().trim().optional(),
   categoria: z.enum(CATEGORIAS_GASTO).optional(),
+  medio_pago: z.enum(MEDIOS_PAGO).optional(),
 });
 
 const eliminarGastoSchema = z.object({
@@ -47,6 +49,7 @@ export async function agregarGasto(
     monto: input.monto,
     fecha: input.fecha || hoy,
     categoria: input.categoria ?? "Otros",
+    medio_pago: input.medio_pago ?? "efectivo",
   });
   if (error) {
     console.error("[agregarGasto] insert:", error.message);

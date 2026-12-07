@@ -14,6 +14,7 @@ import {
   proximoVencimientoPorFrecuencia,
   type FrecuenciaUnidad,
 } from "@/lib/domain/cuotas";
+import { MEDIOS_PAGO } from "@/lib/domain/medios-pago";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -24,10 +25,7 @@ const registrarCobroSchema = z.object({
   cliente_id: z.string().min(1),
   monto: z.coerce.number().positive("Completá todos los campos"),
   concepto: z.string().trim().optional(),
-  medio_pago: z.enum(
-    ["efectivo", "transferencia", "mercadopago", "otro"],
-    "Medio de pago inválido",
-  ),
+  medio_pago: z.enum(MEDIOS_PAGO, "Medio de pago inválido"),
   fecha: z.string().trim().min(1, "Completá todos los campos"),
 });
 

@@ -196,23 +196,6 @@ export interface MovimientoCaja {
   icono: string;
 }
 
-const ETIQUETAS_MEDIO_PAGO: Record<string, string> = {
-  efectivo: "Efectivo",
-  transferencia: "Transferencia",
-  mercadopago: "Mercado Pago",
-  tarjeta: "Tarjeta",
-  otro: "Otro",
-};
-
-/** Etiqueta visible del medio de pago; desconocido → capitalizado. */
-export function etiquetaMedioPago(medio: string | null | undefined): string {
-  if (!medio) return "";
-  return (
-    ETIQUETAS_MEDIO_PAGO[medio] ??
-    medio.charAt(0).toUpperCase() + medio.slice(1)
-  );
-}
-
 /**
  * Normaliza la categoría del gasto. Si la columna viene vacía (filas viejas),
  * intenta inferirla del prefijo de la descripción; si no, cae en "Otros".
@@ -310,7 +293,9 @@ export function construirMovimientos(
       fecha: g.fecha,
       descripcion: g.descripcion,
       monto: Number(g.monto || 0),
-      medioPago: g.medio_pago || null,
+      // La columna nueva tiene default 'efectivo'; las filas viejas/tests sin
+      // valor también caen a efectivo para que la franja por medio cierre.
+      medioPago: g.medio_pago || "efectivo",
       creado: g.created_at || null,
       categoria,
       icono: iconoCategoriaGasto(categoria),

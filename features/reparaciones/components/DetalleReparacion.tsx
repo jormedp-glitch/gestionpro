@@ -29,6 +29,7 @@ import type {
 import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
 import { ESTADOS, puedeTransicionar } from "@/lib/domain/estados-reparacion";
 import { formatARS, formatFechaHora } from "@/lib/domain/formato";
+import { MEDIOS_PAGO, etiquetaMedioPago } from "@/lib/domain/medios-pago";
 import { mensajeSeguimiento } from "@/lib/domain/mensajes";
 import { linkDeApp } from "@/lib/domain/origen";
 import { valoresTurnoDesdeEquipo } from "@/lib/domain/turnos";
@@ -407,10 +408,11 @@ export function DetalleReparacion({
               aria-label="Medio de pago"
               className="w-40 rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              <option value="efectivo">Efectivo</option>
-              <option value="transferencia">Transferencia</option>
-              <option value="mercadopago">MercadoPago</option>
-              <option value="otro">Otro</option>
+              {MEDIOS_PAGO.map((m) => (
+                <option key={m} value={m}>
+                  {etiquetaMedioPago(m)}
+                </option>
+              ))}
             </select>
             <button
               type="submit"

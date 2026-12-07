@@ -9,6 +9,7 @@
 // incluye `cobros` (regenerarlo es tarea posterior). Mismo criterio que
 // features/clientes/data/clientes.ts con `Cliente`.
 
+import type { MedioPago } from "@/lib/domain/medios-pago";
 import { createClient } from "@/lib/supabase/server";
 
 /** Cobro registrado (R10): historial por cliente y total del mes (R12). */
@@ -22,7 +23,7 @@ export interface Cobro {
   equipo_id: string | null;
   monto: number;
   concepto: string | null;
-  medio_pago: string;
+  medio_pago: MedioPago;
   fecha: string;
   created_at: string;
 }

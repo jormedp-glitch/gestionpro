@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
+import { MEDIOS_PAGO, etiquetaMedioPago } from "@/lib/domain/medios-pago";
 import {
   registrarCobro,
   registrarPagoAlumno,
@@ -32,19 +33,6 @@ interface FormularioCobro {
   concepto: string;
   medioPago: string;
   fecha: string;
-}
-
-/** Medios de pago aceptados por la action (R10), en el orden del formulario. */
-const MEDIOS_PAGO = [
-  "efectivo",
-  "transferencia",
-  "mercadopago",
-  "otro",
-] as const;
-
-/** Etiqueta capitalizada del medio de pago para el select (R10). */
-function etiquetaMedioPago(medio: string): string {
-  return medio.charAt(0).toUpperCase() + medio.slice(1);
 }
 
 type CobroProps = {

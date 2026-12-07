@@ -8,6 +8,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
+import { hoyArgentina } from "@/lib/domain/formato";
+import { MEDIOS_PAGO, etiquetaMedioPago } from "@/lib/domain/medios-pago";
 import {
   registrarCobroContexto,
   type CobroActionResult,
@@ -20,17 +22,6 @@ import {
   DialogTitle,
 } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
-
-const MEDIOS_PAGO = [
-  "efectivo",
-  "transferencia",
-  "mercadopago",
-  "otro",
-] as const;
-
-function etiquetaMedioPago(medio: string): string {
-  return medio.charAt(0).toUpperCase() + medio.slice(1);
-}
 
 export function RegistrarCobroContextoModal({
   slug,
@@ -60,7 +51,7 @@ export function RegistrarCobroContextoModal({
   );
   const [concepto, setConcepto] = useState(conceptoInicial ?? "");
   const [medioPago, setMedioPago] = useState<string>("efectivo");
-  const [fecha, setFecha] = useState(new Date().toISOString().split("T")[0]);
+  const [fecha, setFecha] = useState(hoyArgentina());
 
   useEffect(() => {
     if (!state.ok) {

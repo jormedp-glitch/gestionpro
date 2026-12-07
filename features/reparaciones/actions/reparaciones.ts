@@ -32,6 +32,7 @@ import {
   mensajePresupuesto,
   mensajeSinReparacion,
 } from "@/lib/domain/mensajes";
+import { MEDIOS_PAGO } from "@/lib/domain/medios-pago";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 
 export type ActionResult = { ok: boolean; error?: string };
@@ -111,9 +112,7 @@ const marcarEntregadoSchema = z.object({
   equipo_id: z.string().min(1),
   precio_final: z.coerce.number().positive("Ingresá el precio final cobrado"),
   // Opcional para no romper callers viejos del form; sin valor se asume efectivo.
-  medio_pago: z
-    .enum(["efectivo", "transferencia", "mercadopago", "otro"])
-    .optional(),
+  medio_pago: z.enum(MEDIOS_PAGO).optional(),
 });
 
 /** Revalida las rutas del feature tras una mutación (R9). */

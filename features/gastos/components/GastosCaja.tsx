@@ -22,12 +22,18 @@ import {
   construirMovimientos,
   desplazarAncla,
   enRango,
-  etiquetaMedioPago,
   iconoCategoriaGasto,
   rangoPeriodo,
   type CategoriaGasto,
   type PeriodoCaja,
 } from "@/lib/domain/caja";
+import {
+  ICONO_MEDIO_PAGO,
+  MEDIOS_PAGO,
+  MEDIOS_PAGO_CARGA,
+  etiquetaMedioPago,
+  type MedioPago,
+} from "@/lib/domain/medios-pago";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -117,6 +123,7 @@ export function GastosCaja({
   const [detalle, setDetalle] = useState("");
   const [monto, setMonto] = useState("");
   const [fecha, setFecha] = useState(hoy);
+  const [medioPago, setMedioPago] = useState<MedioPago>("efectivo");
 
   useEffect(() => {
     if (!state.ok) {
@@ -131,6 +138,7 @@ export function GastosCaja({
     setDetalle("");
     setCategoria("Otros");
     setFecha(hoy);
+    setMedioPago("efectivo");
   }, [state, showToast, hoy]);
 
   const descripcion = detalle.trim()
@@ -157,6 +165,21 @@ export function GastosCaja({
     .filter((m) => m.tipo === "gasto")
     .reduce((total, m) => total + m.monto, 0);
   const neto = ingresoPeriodo - gastoPeriodo;
+
+  // Franja "Por medio de pago": neto del período para cada medio. Sale de la
+  // misma lista mergeada que la tabla, así que los totales cierran exacto.
+  const porMedio = MEDIOS_PAGO.map((medio) => {
+    const movimientos = movimientosPeriodo.filter(
+      (m) => (m.medioPago ?? "efectivo") === medio,
+    );
+    const ingresos = movimientos
+      .filter((m) => m.tipo === "ingreso")
+      .reduce((total, m) => total + m.monto, 0);
+    const gastos = movimientos
+      .filter((m) => m.tipo === "gasto")
+      .reduce((total, m) => total + m.monto, 0);
+    return { medio, ingresos, gastos, neto: ingresos - gastos };
+  });
 
   const kpis: Array<[string, string, string]> = [
     [
@@ -254,10 +277,50 @@ export function GastosCaja({
       </div>
 
       <Card className="mb-5 p-4 sm:p-6">
+        <div className="mb-1 text-xs uppercase tracking-wider text-muted-foreground">
+          Por medio de pago
+        </div>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Neto del período (ingresos − gastos)
+        </p>
+        <div
+          role="region"
+          aria-label="Por medio de pago"
+          className="grid grid-cols-2 gap-2 sm:grid-cols-5"
+        >
+          {porMedio.map(({ medio, ingresos, gastos, neto: netoMedio }) => (
+            <div
+              key={medio}
+              className="rounded-xl border border-border bg-background p-3"
+            >
+              <div className="flex items-center gap-1 text-[0.65rem] uppercase tracking-wide text-muted-foreground">
+                <span aria-hidden="true">{ICONO_MEDIO_PAGO[medio]}</span>
+                <span>{etiquetaMedioPago(medio)}</span>
+              </div>
+              <div
+                className={cn(
+                  "mt-1 font-serif text-sm font-bold sm:text-base",
+                  netoMedio >= 0
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-red-600 dark:text-red-400",
+                )}
+              >
+                {formatARS(netoMedio)}
+              </div>
+              <div className="mt-0.5 text-[0.6rem] text-muted-foreground">
+                +{formatARS(ingresos)} / −{formatARS(gastos)}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card className="mb-5 p-4 sm:p-6">
         <form action={formAction} className="flex flex-col gap-4">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="descripcion" value={descripcion} />
           <input type="hidden" name="categoria" value={categoria} />
+          <input type="hidden" name="medio_pago" value={medioPago} />
 
           <div>
             <div className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
@@ -340,6 +403,34 @@ export function GastosCaja({
                 onChange={(e) => setFecha(e.target.value)}
                 aria-label="Fecha del gasto"
               />
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
+              Medio de pago
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {MEDIOS_PAGO_CARGA.map((m) => {
+                const activo = medioPago === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={activo}
+                    onClick={() => setMedioPago(m)}
+                    className={cn(
+                      "flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-2.5 text-xs font-medium transition",
+                      activo
+                        ? "border-accent bg-accent/15 text-accent-ink"
+                        : "border-border bg-background text-muted-foreground hover:bg-muted/50",
+                    )}
+                  >
+                    <span aria-hidden="true">{ICONO_MEDIO_PAGO[m]}</span>
+                    {etiquetaMedioPago(m)}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

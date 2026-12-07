@@ -8,6 +8,7 @@
 // Este módulo es server-only: los client components reciben los datos como
 // props y los tipos via `import type` (se borra en compilación).
 
+import type { MedioPago } from "@/lib/domain/medios-pago";
 import { createClient } from "@/lib/supabase/server";
 import type { Tables } from "@/types/database.types";
 
@@ -22,7 +23,7 @@ export type Gasto = Tables<"gastos"> & {
    * types/database.types.ts, que es el snapshot PRE-rollout). Opcionales para
    * tolerar filas viejas y fixtures de tests.
    */
-  medio_pago?: string | null;
+  medio_pago?: MedioPago | null;
   categoria?: string | null;
 };
 

@@ -5,7 +5,7 @@
 // Paso C: lista única ingresos + gastos, orden descendente, colores, íconos,
 // medio de pago y suma de la lista = KPIs en los tres períodos.
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -70,6 +70,30 @@ const COBRO_NOV: Cobro = {
   medio_pago: "transferencia",
   fecha: "2026-11-15",
   created_at: "2026-11-15T13:00:00Z",
+};
+
+const COBRO_TARJETA: Cobro = {
+  id: "c-tarjeta",
+  negocio_id: "n1",
+  cliente_id: null,
+  turno_id: null,
+  equipo_id: null,
+  monto: 3000,
+  concepto: "Cobro tarjeta",
+  medio_pago: "tarjeta",
+  fecha: "2026-12-07",
+  created_at: "2026-12-07T11:00:00Z",
+};
+
+const GASTO_TRANSFERENCIA: Gasto = {
+  id: "g-transf",
+  negocio_id: "n1",
+  descripcion: "Gasto transferencia",
+  monto: 1000,
+  fecha: "2026-12-07",
+  created_at: "2026-12-07T10:00:00Z",
+  medio_pago: "transferencia",
+  categoria: "Servicios",
 };
 
 function renderCaja({
@@ -272,5 +296,40 @@ describe("GastosCaja · alta de gasto sin teclear (Paso D)", () => {
     expect(
       screen.getByText("El monto debe ser mayor a 0."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("GastosCaja · medio de pago y franja (Paso E)", () => {
+  it("ofrece los 4 medios al cargar y muestra el neto por medio del período", async () => {
+    const user = userEvent.setup();
+    const { container } = renderCaja({
+      gastos: [GASTO_DIC, GASTO_TRANSFERENCIA],
+      cobros: [COBRO_DIC, COBRO_TARJETA],
+    });
+
+    for (const label of [
+      "Efectivo",
+      "Transferencia",
+      "Mercado Pago",
+      "Tarjeta",
+    ]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+
+    const franja = screen.getByRole("region", {
+      name: "Por medio de pago",
+    });
+    expect(within(franja).getByText("Efectivo")).toBeInTheDocument();
+    expect(within(franja).getByText("$8.000")).toBeInTheDocument();
+    expect(within(franja).getByText("Transferencia")).toBeInTheDocument();
+    expect(within(franja).getByText("$-1.000")).toBeInTheDocument();
+    expect(within(franja).getByText("Tarjeta")).toBeInTheDocument();
+    expect(within(franja).getByText("$3.000")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Tarjeta" }));
+    const medioInput = container.querySelector(
+      'input[name="medio_pago"]',
+    ) as HTMLInputElement;
+    expect(medioInput.value).toBe("tarjeta");
   });
 });

@@ -5,17 +5,13 @@
 "use client";
 
 import { formatARS, formatFecha } from "@/lib/domain/formato";
+import { etiquetaMedioPago } from "@/lib/domain/medios-pago";
 import { useState } from "react";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
 import { Button } from "@/lib/ui/button";
 import { RegistrarCobroModal } from "./RegistrarCobroModal";
 import { Card } from "@/lib/ui/card";
 import type { Cobro } from "@/features/cobros/data/cobros";
-
-/** Etiqueta capitalizada del medio de pago (R10). */
-function etiquetaMedioPago(medio: string): string {
-  return medio.charAt(0).toUpperCase() + medio.slice(1);
-}
 
 export function CobrosNegocio({
   cobros,
