@@ -11,7 +11,9 @@
 
 import { useState } from "react";
 import { ESTADOS, ESTADOS_CONTADORES } from "@/lib/domain/estados-reparacion";
-import { formatARS } from "@/lib/domain/formato";
+import { diasEntreFechas } from "@/lib/domain/agenda";
+import { fechaArgentina, formatARS, formatFecha } from "@/lib/domain/formato";
+import { calcularSaldoReparacion } from "@/lib/domain/reparaciones-cobro";
 import { ServiciosCatalogo } from "@/features/servicios/components/ServiciosCatalogo";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import { Badge } from "@/lib/ui/badge";
@@ -20,11 +22,10 @@ import { EmptyState } from "@/lib/ui/empty-state";
 import { Input } from "@/lib/ui/input";
 import { toast, Toaster } from "@/lib/ui/toast";
 import { cn } from "@/lib/ui/utils";
-import type { EquipoConCliente } from "@/features/reparaciones/data/reparaciones";
-
-function diasEnTaller(f: string) {
-  return Math.floor((Date.now() - new Date(f).getTime()) / 86400000);
-}
+import type {
+  CobroEquipo,
+  EquipoConCliente,
+} from "@/features/reparaciones/data/reparaciones";
 
 function colorDias(d: number) {
   return d <= 3
@@ -38,12 +39,18 @@ export function ReparacionesLista({
   slug,
   equipos,
   servicios,
+  cobrosEquipo,
+  hoy,
   estadoInicial,
 }: {
   slug: string;
   equipos: EquipoConCliente[];
   /** Catálogo del taller: alta/edición del precio de los servicios. */
   servicios: Servicio[];
+  /** Cobros con equipo_id del negocio (saldo/deuda por equipo). */
+  cobrosEquipo: CobroEquipo[];
+  /** Fecha de hoy en Argentina (YYYY-MM-DD). */
+  hoy: string;
   /** Filtro inicial desde `?estado=` (links del dashboard). */
   estadoInicial?: string;
 }) {
@@ -57,21 +64,66 @@ export function ReparacionesLista({
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const servicioPorId = new Map(servicios.map((s) => [s.id, s]));
 
-  const equiposFiltrados = equipos.filter((e) => {
-    const coincideEstado =
-      filtroEstado === "todos" || e.estado === filtroEstado;
-    const coincideBusqueda =
-      busqueda === "" ||
-      e.numero_orden?.toLowerCase().includes(busqueda.toLowerCase()) ||
-      (e.clientes?.nombre || "")
-        .toLowerCase()
-        .includes(busqueda.toLowerCase()) ||
-      (e.marca || "").toLowerCase().includes(busqueda.toLowerCase());
-    return coincideEstado && coincideBusqueda;
-  });
+  // Saldo por equipo con la única fuente del dominio (presupuesto − cobros).
+  const pagadoPorEquipo = new Map<string, number>();
+  for (const cobro of cobrosEquipo) {
+    pagadoPorEquipo.set(
+      cobro.equipo_id,
+      (pagadoPorEquipo.get(cobro.equipo_id) ?? 0) + Number(cobro.monto || 0),
+    );
+  }
+  function saldoDe(equipo: EquipoConCliente) {
+    const pagado = pagadoPorEquipo.get(equipo.id) ?? 0;
+    return calcularSaldoReparacion({
+      presupuesto: equipo.presupuesto,
+      cobros: [{ monto: pagado }],
+    });
+  }
+
+  const conDeuda = equipos.filter((e) => {
+    const { saldo } = saldoDe(e);
+    return e.estado === "entregado" && saldo > 0;
+  }).length;
+
+  const texto = busqueda.trim().toLowerCase();
+  const equiposFiltrados = equipos
+    .filter((e) => {
+      const { saldo } = saldoDe(e);
+      const coincideEstado =
+        filtroEstado === "todos" ||
+        (filtroEstado === "con_deuda"
+          ? e.estado === "entregado" && saldo > 0
+          : e.estado === filtroEstado);
+      const coincideBusqueda =
+        texto === "" ||
+        e.numero_orden?.toLowerCase().includes(texto) ||
+        (e.clientes?.nombre || "").toLowerCase().includes(texto) ||
+        (e.clientes?.telefono || "").includes(busqueda.trim()) ||
+        (e.marca || "").toLowerCase().includes(texto) ||
+        (e.modelo || "").toLowerCase().includes(texto) ||
+        (e.numero_serie || "").toLowerCase().includes(texto);
+      return coincideEstado && coincideBusqueda;
+    })
+    .sort((a, b) => {
+      const aEntregado = a.estado === "entregado";
+      const bEntregado = b.estado === "entregado";
+      if (aEntregado !== bEntregado) return aEntregado ? 1 : -1;
+      if (aEntregado) {
+        // Entregados al final, el más reciente primero.
+        return (b.fecha_entrega ?? b.fecha_ingreso).localeCompare(
+          a.fecha_entrega ?? a.fecha_ingreso,
+        );
+      }
+      // Activos primero: más viejos arriba.
+      return a.fecha_ingreso.localeCompare(b.fecha_ingreso);
+    });
 
   function contarEstado(estado: string) {
     return equipos.filter((e) => e.estado === estado).length;
+  }
+
+  function diasEnTaller(fecha: string) {
+    return Math.max(0, diasEntreFechas(fechaArgentina(fecha), hoy));
   }
 
   return (
@@ -110,7 +162,7 @@ export function ReparacionesLista({
         </div>
       )}
 
-      <div className="mb-6 grid grid-cols-4 gap-2">
+      <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-5">
         {ESTADOS_CONTADORES.map((val) => {
           const est = ESTADOS.find((e) => e.valor === val)!;
           const activo = filtroEstado === val;
@@ -131,13 +183,32 @@ export function ReparacionesLista({
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-pressed={filtroEstado === "con_deuda"}
+          onClick={() =>
+            setFiltroEstado(
+              filtroEstado === "con_deuda" ? "todos" : "con_deuda",
+            )
+          }
+          className={cn(
+            "rounded-xl border-2 p-3 text-center transition",
+            filtroEstado === "con_deuda"
+              ? "border-accent shadow-md"
+              : "border-transparent",
+            "bg-orange-100 text-orange-700 dark:bg-orange-400/15 dark:text-orange-300",
+          )}
+        >
+          <div className="text-2xl font-bold">{conDeuda}</div>
+          <div className="mt-1 text-xs leading-tight">Con deuda</div>
+        </button>
       </div>
 
       <div className="mb-4 flex gap-2">
         <Input
           type="text"
-          placeholder="Buscar por N° orden, cliente, marca..."
-          aria-label="Buscar por N° orden, cliente o marca"
+          placeholder="Buscar por N° orden, cliente, teléfono, marca, modelo o serie..."
+          aria-label="Buscar reparaciones"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
           className="flex-1"
@@ -154,6 +225,7 @@ export function ReparacionesLista({
               {e.etiqueta}
             </option>
           ))}
+          <option value="con_deuda">Con deuda</option>
         </select>
       </div>
 
@@ -181,6 +253,9 @@ export function ReparacionesLista({
         <div className="space-y-2">
           {equiposFiltrados.map((equipo) => {
             const estadoInfo = ESTADOS.find((e) => e.valor === equipo.estado);
+            const { pagado, saldo } = saldoDe(equipo);
+            const entregado = equipo.estado === "entregado";
+            const finalizado = entregado || equipo.estado === "sin_reparacion";
             const dias = diasEnTaller(equipo.fecha_ingreso);
             return (
               <a
@@ -228,9 +303,27 @@ export function ReparacionesLista({
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
-                    <div className={"text-sm " + colorDias(dias)}>
-                      {dias === 0 ? "Hoy" : dias + "d"}
-                    </div>
+                    {finalizado ? (
+                      equipo.fecha_entrega ? (
+                        <div className="text-xs text-muted-foreground">
+                          Entregado {formatFecha(equipo.fecha_entrega)}
+                        </div>
+                      ) : null
+                    ) : (
+                      <div className={"text-sm " + colorDias(dias)}>
+                        {dias === 0 ? "Hoy" : dias + "d"}
+                      </div>
+                    )}
+                    {entregado && saldo > 0 && (
+                      <Badge className="mt-1 border-transparent bg-orange-100 text-orange-700 dark:bg-orange-400/15 dark:text-orange-300">
+                        Debe {formatARS(saldo)}
+                      </Badge>
+                    )}
+                    {!finalizado && pagado > 0 && saldo > 0 && (
+                      <Badge className="mt-1 border-transparent bg-amber-100 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+                        Seña {formatARS(pagado)}
+                      </Badge>
+                    )}
                     {equipo.precio_final != null && (
                       <div className="mt-1 text-sm font-bold">
                         {formatARS(equipo.precio_final)}

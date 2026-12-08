@@ -9,8 +9,10 @@
 
 import { getSessionUser, isOwner } from "@/lib/auth/dal";
 import { ESTADOS } from "@/lib/domain/estados-reparacion";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 import {
+  getCobrosConEquipoDeNegocio,
   getEquiposDeNegocio,
   requireNegocio,
 } from "@/features/reparaciones/data/reparaciones";
@@ -27,9 +29,10 @@ export default async function ReparacionesPage({
   const { slug } = await params;
   const { estado } = await searchParams;
   const negocio = await requireNegocio(slug);
-  const [equipos, servicios] = await Promise.all([
+  const [equipos, servicios, cobrosEquipo] = await Promise.all([
     getEquiposDeNegocio(negocio.id),
     getServiciosDeNegocio(negocio.id),
+    getCobrosConEquipoDeNegocio(negocio.id),
   ]);
 
   // El link "Usuarios" del header solo se muestra al owner (R6): mismo
@@ -56,6 +59,8 @@ export default async function ReparacionesPage({
         slug={slug}
         equipos={equipos}
         servicios={servicios}
+        cobrosEquipo={cobrosEquipo}
+        hoy={hoyArgentina()}
         estadoInicial={estadoInicial}
       />
     </>

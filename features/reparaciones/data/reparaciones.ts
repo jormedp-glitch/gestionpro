@@ -210,6 +210,28 @@ export async function getEquipoDetalle(
   };
 }
 
+/** Cobro imputado a un equipo (para saldo/deuda en la lista). */
+export interface CobroEquipo {
+  equipo_id: string;
+  monto: number;
+}
+
+/**
+ * Cobros con `equipo_id` del negocio en UNA sola query. La lista de
+ * reparaciones calcula el saldo por equipo con `calcularSaldoReparacion`.
+ */
+export async function getCobrosConEquipoDeNegocio(
+  negocioId: string,
+): Promise<CobroEquipo[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("cobros")
+    .select("equipo_id, monto")
+    .eq("negocio_id", negocioId)
+    .not("equipo_id", "is", null);
+  return (data ?? []) as CobroEquipo[];
+}
+
 /** Clientes del negocio para el selector del alta. */
 export async function getClientesDeNegocio(
   negocioId: string,
