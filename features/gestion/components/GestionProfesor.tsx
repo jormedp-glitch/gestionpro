@@ -354,6 +354,8 @@ export function GestionProfesor({
           slug={slug}
           clienteId={cobrarA.cliente_id}
           clienteNombre={cobrarA.cliente?.nombre ?? "Alumno"}
+          vence={cobrarA.cliente?.vence}
+          hoy={hoy}
           // Cero tipeo: monto = cuota del alumno y concepto = su plan.
           montoInicial={Number(cobrarA.cliente?.cuota ?? 0) || undefined}
           conceptoInicial={

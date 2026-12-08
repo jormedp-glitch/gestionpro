@@ -26,6 +26,7 @@ vi.mock("@/features/gym/components/BibliotecaEjercicios", () => ({
 }));
 
 import { GestionProfesor } from "./GestionProfesor";
+import { registrarCobro } from "@/features/cobros/actions/cobros";
 import {
   actualizarAlumno,
   eliminarAlumno,
@@ -149,6 +150,29 @@ describe("GestionProfesor", () => {
     expect(screen.getByRole("textbox", { name: "Concepto" })).toHaveValue(
       "Cuota Mensual",
     );
+  });
+
+  it("avisa antes de cobrar de nuevo a un alumno al día", async () => {
+    const user = userEvent.setup();
+    vi.mocked(registrarCobro).mockImplementation(async () => ({ ok: true }));
+    renderModulo();
+
+    await user.click(screen.getAllByRole("button", { name: /Cobrar/ })[0]);
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+
+    expect(
+      screen.getByText(/Este alumno ya pagó y vence el 10\/10\/2026/),
+    ).toBeInTheDocument();
+    expect(registrarCobro).not.toHaveBeenCalled();
+
+    // Cancelar no envía nada.
+    await user.click(screen.getAllByRole("button", { name: "Cancelar" })[0]);
+    expect(screen.queryByText(/Este alumno ya pagó/)).not.toBeInTheDocument();
+
+    // "Cobrar igual" sí envía.
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    await user.click(screen.getByRole("button", { name: "Cobrar igual" }));
+    await waitFor(() => expect(registrarCobro).toHaveBeenCalled());
   });
 
   it("abre el alta de alumno desde el header", async () => {

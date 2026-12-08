@@ -468,3 +468,43 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
     expect(mockFrom).not.toHaveBeenCalled();
   });
 });
+
+describe("registrarCobro · idempotencia por cobro_id", () => {
+  const COBRO_ID = "11111111-1111-4111-8111-111111111111";
+  const DATOS = {
+    slug: "gym-test",
+    cliente_id: "cliente-1",
+    monto: "15000",
+    medio_pago: "efectivo",
+    fecha: "2026-09-25",
+    cobro_id: COBRO_ID,
+  };
+  const CLIENTE = {
+    vence: "2026-09-01",
+    frecuencia_unidad: "mes",
+    frecuencia_intervalo: 1,
+  };
+
+  it("un segundo insert con el mismo id no mueve el vencimiento", async () => {
+    db.encolar("clientes", { data: CLIENTE, error: null });
+    db.encolar("cobros", { data: { id: COBRO_ID }, error: null });
+    db.encolar("clientes", { data: null, error: null });
+
+    const first = await registrarCobro({ ok: false }, fd(DATOS));
+    expect(first).toEqual({ ok: true });
+
+    db.encolar("clientes", { data: CLIENTE, error: null });
+    db.encolar("cobros", {
+      data: null,
+      error: errorPostgrest("duplicate key value", "23505"),
+    });
+
+    const second = await registrarCobro({ ok: false }, fd(DATOS));
+    expect(second).toEqual({ ok: false, error: "Ese cobro ya se registró" });
+
+    const updates = db
+      .consultas("clientes")
+      .filter((c) => c.update.mock.calls.length > 0);
+    expect(updates).toHaveLength(1);
+  });
+});

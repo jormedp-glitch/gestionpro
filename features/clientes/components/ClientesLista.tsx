@@ -279,6 +279,8 @@ export function ClientesLista({
           slug={slug}
           clienteId={cobrando.id}
           clienteNombre={cobrando.nombre}
+          vence={cobrando.vence}
+          hoy={hoy}
           onClose={() => setCobrando(null)}
           onToast={showToast}
         />

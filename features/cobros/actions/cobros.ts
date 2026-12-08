@@ -21,6 +21,13 @@ import { requireNegocio } from "@/lib/server/negocio";
 
 export type CobroActionResult = { ok: boolean; error?: string };
 
+/** UUID opcional de idempotencia: input vacío → undefined. */
+const cobroIdOpcional = z.preprocess(
+  (valor) =>
+    valor === "" || valor === null || valor === undefined ? undefined : valor,
+  z.uuid().optional(),
+);
+
 const registrarCobroSchema = z.object({
   slug: z.string().min(1),
   cliente_id: z.string().min(1),
@@ -28,6 +35,7 @@ const registrarCobroSchema = z.object({
   concepto: z.string().trim().optional(),
   medio_pago: z.enum(MEDIOS_PAGO, "Medio de pago inválido"),
   fecha: z.string().trim().min(1, "Completá todos los campos"),
+  cobro_id: cobroIdOpcional,
 });
 
 /** UUID opcional: un input vacío se normaliza a undefined. */
@@ -51,6 +59,7 @@ const registrarCobroContextoSchema = z
     cliente_id: idOpcional,
     turno_id: idOpcional,
     equipo_id: idOpcional,
+    cobro_id: cobroIdOpcional,
   })
   .refine(
     (d) => Boolean(d.cliente_id || d.turno_id || d.equipo_id),
@@ -173,6 +182,7 @@ export async function registrarCobro(
   const { data: cobro, error: errorCobro } = await supabase
     .from("cobros")
     .insert({
+      ...(input.cobro_id ? { id: input.cobro_id } : {}),
       negocio_id: negocio.id,
       cliente_id: input.cliente_id,
       monto: input.monto,
@@ -182,6 +192,9 @@ export async function registrarCobro(
     })
     .select("id")
     .single();
+  if (errorCobro?.code === "23505") {
+    return { ok: false, error: "Ese cobro ya se registró" };
+  }
   if (errorCobro) {
     console.error("[registrarCobro] insert:", errorCobro.message);
     return { ok: false, error: "No se pudo registrar el cobro." };
