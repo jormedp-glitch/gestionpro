@@ -229,7 +229,7 @@ function EliminarAlumnoBoton({
       onSubmit={(e) => {
         if (
           !window.confirm(
-            "¿Eliminar el alumno? Se borran su ficha, rutinas asignadas, progreso y cobros.",
+            "¿Eliminar este alumno? Se borran su ficha, rutinas asignadas, mediciones e historial de entrenamientos. Los cobros se conservan en la Caja.",
           )
         )
           e.preventDefault();

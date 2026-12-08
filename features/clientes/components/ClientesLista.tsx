@@ -116,7 +116,17 @@ function EliminarClienteBoton({
   }, [state, showToast]);
 
   return (
-    <form action={formAction}>
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        if (
+          !window.confirm(
+            "¿Eliminar este cliente? Se borran sus datos y, si es alumno, también sus rutinas, mediciones e historial de entrenamientos. Los cobros se conservan en la Caja.",
+          )
+        )
+          e.preventDefault();
+      }}
+    >
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="cliente_id" value={clienteId} />
       <button

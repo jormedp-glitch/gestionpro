@@ -187,7 +187,8 @@ export async function actualizarAlumno(
 
 /**
  * Baja del alumno (R2): se borra el cliente y con él caen las tablas gym_* y
- * cobros (cascade); `turnos.cliente_id` queda en null. Scopeado al negocio.
+ * turnos quedan con cliente_id null. Los cobros se conservan en la Caja
+ * (cobros.cliente_id ON DELETE SET NULL). Scopeado al negocio.
  */
 export async function eliminarAlumno(
   _prev: GymActionResult,
