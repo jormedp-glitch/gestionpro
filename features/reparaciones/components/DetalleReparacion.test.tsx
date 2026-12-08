@@ -35,6 +35,7 @@ import { toast } from "@/lib/ui/toast";
 
 import { DetalleReparacion } from "./DetalleReparacion";
 import {
+  cambiarEstado,
   cobrarYEntregar,
   entregarEquipo,
   registrarCobroReparacion,
@@ -378,5 +379,23 @@ describe("DetalleReparacion (flujo de entrega)", () => {
     expect(
       screen.queryByText(/¿Cómo querés continuar?/),
     ).not.toBeInTheDocument();
+  });
+
+  it("el desplegable 'Entregado' usa el flujo de entrega y no cambiarEstado", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cambiarEstado).mockClear();
+
+    renderDetalle(LISTO);
+
+    await user.click(screen.getByRole("button", { name: "Cambiar" }));
+    await user.click(screen.getByRole("combobox", { name: "Nuevo estado" }));
+    await user.click(screen.getByRole("option", { name: "Entregado" }));
+    await user.click(
+      screen.getByRole("button", { name: "Continuar con la entrega" }),
+    );
+
+    // Abre el mismo cartel que el botón Entregar, con la regla de saldo.
+    expect(screen.getByText(/¿Cómo querés continuar?/)).toBeInTheDocument();
+    expect(cambiarEstado).not.toHaveBeenCalled();
   });
 });

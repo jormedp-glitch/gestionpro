@@ -31,17 +31,22 @@ export function CambiarEstadoForm({
   slug,
   equipoId,
   estado,
+  onEntregar,
 }: {
   slug: string;
   equipoId: string;
   estado: EstadoReparacion;
+  /** Ejecuta el flujo de entrega (mismo que el botón Entregar). */
+  onEntregar: (comentario: string) => void;
 }) {
   const [mostrar, setMostrar] = useState(false);
   const [nuevoEstado, setNuevoEstado] = useState("");
+  const [comentario, setComentario] = useState("");
   const [state, formAction, pending] = useActionState(cambiarEstado, {
     ok: false,
   } as CambiarEstadoResult);
   const destinos = siguientesEstados(estado);
+  const esEntrega = nuevoEstado === "entregado";
 
   // WhatsApp automático para listo_para_retirar / sin_reparacion (R3).
   useEffect(() => {
@@ -91,21 +96,40 @@ export function CambiarEstadoForm({
             placeholder="Comentario (opcional)..."
             aria-label="Comentario (opcional)"
             rows={2}
+            value={comentario}
+            onChange={(e) => setComentario(e.target.value)}
             className="w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           />
+          {esEntrega && (
+            <p className="text-xs text-muted-foreground">
+              La entrega se confirma con el flujo de cobro o deuda (misma regla
+              que el botón Entregar).
+            </p>
+          )}
           {!state.ok && state.error && (
             <p className="text-sm text-red-600 dark:text-red-400">
               {state.error}
             </p>
           )}
-          <Button
-            type="submit"
-            disabled={pending}
-            variant="accent"
-            className="w-full rounded-xl font-semibold"
-          >
-            {pending ? "Guardando..." : "Confirmar cambio de estado"}
-          </Button>
+          {esEntrega ? (
+            <Button
+              type="button"
+              onClick={() => onEntregar(comentario)}
+              variant="accent"
+              className="w-full rounded-xl font-semibold"
+            >
+              Continuar con la entrega
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              disabled={pending}
+              variant="accent"
+              className="w-full rounded-xl font-semibold"
+            >
+              {pending ? "Guardando..." : "Confirmar cambio de estado"}
+            </Button>
+          )}
         </form>
       )}
     </div>

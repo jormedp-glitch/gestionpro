@@ -13,7 +13,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -99,6 +99,10 @@ export function DetalleReparacion({
   const [cobroModo, setCobroModo] = useState<"cobro" | "entregar" | null>(null);
   const [mostrarEntrega, setMostrarEntrega] = useState(false);
   const [confirmarDeuda, setConfirmarDeuda] = useState(false);
+  const [comentarioEntrega, setComentarioEntrega] = useState("");
+  // Form de entrega directa (saldo 0) para poder dispararlo desde el
+  // desplegable "Cambiar estado" sin duplicar la lógica.
+  const formEntregaRef = useRef<HTMLFormElement>(null);
   const [entregadoState, entregadoAction, entregadoPending] = useActionState(
     entregarEquipo,
     { ok: false } as ActionResult,
@@ -139,6 +143,21 @@ export function DetalleReparacion({
     0,
   );
   const estadoInfo = ESTADOS.find((e) => e.valor === equipo.estado);
+
+  /**
+   * Punto de entrada único de la entrega (botón Entregar y desplegable
+   * Cambiar estado). Con saldo 0 dispara el form directo; con saldo abre el
+   * cartel de tres opciones. El servidor vuelve a validar la regla.
+   */
+  function solicitarEntrega(comentario = "") {
+    setComentarioEntrega(comentario);
+    if (saldo <= 0) {
+      formEntregaRef.current?.requestSubmit();
+      return;
+    }
+    setConfirmarDeuda(false);
+    setMostrarEntrega(true);
+  }
 
   // Link público de seguimiento (#185): se arma dentro del handler (y no en
   // el render) porque `window` no existe en el servidor (SSR).
@@ -390,9 +409,14 @@ export function DetalleReparacion({
           )}
           {puedeTransicionar(equipo.estado, "entregado") &&
             (saldo <= 0 ? (
-              <form action={entregadoAction}>
+              <form ref={formEntregaRef} action={entregadoAction}>
                 <input type="hidden" name="slug" value={slug} />
                 <input type="hidden" name="equipo_id" value={equipo.id} />
+                <input
+                  type="hidden"
+                  name="comentario"
+                  value={comentarioEntrega}
+                />
                 <button
                   type="submit"
                   disabled={entregadoPending}
@@ -404,10 +428,7 @@ export function DetalleReparacion({
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  setConfirmarDeuda(false);
-                  setMostrarEntrega(true);
-                }}
+                onClick={() => solicitarEntrega()}
                 className="rounded-lg bg-green-100 px-3 py-1.5 text-sm text-green-700 transition-colors hover:bg-green-200 dark:bg-green-400/15 dark:text-green-300 dark:hover:bg-green-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 📦 Entregar
@@ -542,6 +563,11 @@ export function DetalleReparacion({
                     <input type="hidden" name="slug" value={slug} />
                     <input type="hidden" name="equipo_id" value={equipo.id} />
                     <input type="hidden" name="con_deuda" value="1" />
+                    <input
+                      type="hidden"
+                      name="comentario"
+                      value={comentarioEntrega}
+                    />
                     <button
                       type="submit"
                       disabled={entregadoPending}
@@ -686,6 +712,7 @@ export function DetalleReparacion({
         slug={slug}
         equipoId={equipo.id}
         estado={equipo.estado}
+        onEntregar={solicitarEntrega}
       />
 
       {/* HISTORIAL */}
