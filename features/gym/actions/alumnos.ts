@@ -220,6 +220,7 @@ export async function actualizarAlumno(
   }
 
   revalidatePath(`/${input.slug}`);
+  revalidatePath(`/${input.slug}/gestion`);
   return { ok: true };
 }
 
@@ -255,6 +256,7 @@ export async function eliminarAlumno(
   }
 
   revalidatePath(`/${slug}`);
+  revalidatePath(`/${slug}/gestion`);
   return { ok: true };
 }
 

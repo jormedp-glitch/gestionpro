@@ -67,14 +67,17 @@ function armarLinkPortal(slug: string, portalToken: string): string {
 }
 
 /** Botón "🔗": copia el link COMPLETO del portal para mandárselo al alumno. */
-function CopiarLinkPortalBoton({
+export function CopiarLinkPortalBoton({
   slug,
   portalToken,
   showToast,
+  conTexto = false,
 }: {
   slug: string;
   portalToken: string;
   showToast: (msg: string) => void;
+  /** Muestra la etiqueta junto al ícono (fila secundaria de /gestion). */
+  conTexto?: boolean;
 }) {
   const copiar = async () => {
     try {
@@ -93,24 +96,27 @@ function CopiarLinkPortalBoton({
       aria-label="Copiar el link del portal para el alumno"
       className="cursor-pointer rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs"
     >
-      🔗
+      {conTexto ? "🔗 Copiar link" : "🔗"}
     </button>
   );
 }
 
 /** Botón "📲": manda el link del portal al alumno por WhatsApp. */
-function EnviarPortalBoton({
+export function EnviarPortalBoton({
   slug,
   portalToken,
   nombre,
   telefono,
   showToast,
+  conTexto = false,
 }: {
   slug: string;
   portalToken: string;
   nombre: string;
   telefono: string | null | undefined;
   showToast: (msg: string) => void;
+  /** Muestra la etiqueta junto al ícono (fila secundaria de /gestion). */
+  conTexto?: boolean;
 }) {
   const enviar = () => {
     if (!telefono) {
@@ -134,7 +140,7 @@ function EnviarPortalBoton({
       aria-label="Enviar el link del portal por WhatsApp"
       className="cursor-pointer rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs"
     >
-      📲
+      {conTexto ? "📲 WhatsApp" : "📲"}
     </button>
   );
 }
@@ -190,14 +196,17 @@ function RegenerarCodigoBoton({
 }
 
 /** Botón "🗑️": da de baja al alumno y sus datos vía Server Action (R2). */
-function EliminarAlumnoBoton({
+export function EliminarAlumnoBoton({
   slug,
   clienteId,
   showToast,
+  conTexto = false,
 }: {
   slug: string;
   clienteId: string;
   showToast: (msg: string) => void;
+  /** Muestra la etiqueta junto al ícono (fila secundaria de /gestion). */
+  conTexto?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(eliminarAlumno, {
     ok: false,
@@ -244,7 +253,7 @@ function EliminarAlumnoBoton({
         aria-label="Eliminar alumno"
         className="cursor-pointer rounded-lg border border-red-400/25 bg-red-400/10 px-2.5 py-1 text-xs text-red-600 dark:text-red-400"
       >
-        🗑️
+        {conTexto ? "🗑️ Eliminar" : "🗑️"}
       </button>
     </form>
   );

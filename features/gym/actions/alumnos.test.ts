@@ -34,6 +34,7 @@ import {
 import {
   agregarAlumno,
   actualizarAlumno,
+  eliminarAlumno,
   regenerarCodigoAcceso,
 } from "./alumnos";
 
@@ -387,5 +388,18 @@ describe("actualizarAlumno · datos de membresía", () => {
         vence: "2026-11-10",
       }),
     );
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/gym-test/gestion");
+  });
+
+  it("eliminarAlumno revalida también /gestion", async () => {
+    db.encolar("clientes", { data: [{ id: "cliente-1" }], error: null });
+
+    const result = await eliminarAlumno(
+      { ok: false },
+      fd({ slug: "gym-test", cliente_id: "cliente-1" }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/gym-test/gestion");
   });
 });

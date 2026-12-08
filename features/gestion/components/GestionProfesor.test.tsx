@@ -3,7 +3,7 @@
 // Módulo de profesor: alumnos con cuota/vence/estado, cobro en el contexto del
 // alumno y sección interna de entrenamientos (sin pestaña Cobros).
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -26,6 +26,10 @@ vi.mock("@/features/gym/components/BibliotecaEjercicios", () => ({
 }));
 
 import { GestionProfesor } from "./GestionProfesor";
+import {
+  actualizarAlumno,
+  eliminarAlumno,
+} from "@/features/gym/actions/alumnos";
 import type {
   GymAlumno,
   GymAsignacion,
@@ -212,5 +216,51 @@ describe("GestionProfesor", () => {
     expect(screen.getByTestId("rutinas")).toBeInTheDocument();
     expect(screen.getByTestId("biblioteca")).toBeInTheDocument();
     expect(screen.queryByText("Ana")).not.toBeInTheDocument();
+  });
+
+  it("edita cuota y teléfono del alumno desde la tarjeta", async () => {
+    const user = userEvent.setup();
+    let enviado: FormData | null = null;
+    vi.mocked(actualizarAlumno).mockImplementation(
+      async (_prev: unknown, formData: FormData) => {
+        enviado = formData;
+        return { ok: true };
+      },
+    );
+    renderModulo();
+
+    await user.click(
+      screen.getAllByRole("button", { name: "Editar alumno" })[0],
+    );
+    expect(screen.getByText("Editar Alumno")).toBeInTheDocument();
+
+    const cuota = screen.getByPlaceholderText("Cuota mensual $");
+    await user.clear(cuota);
+    await user.type(cuota, "18000");
+    const telefono = screen.getByPlaceholderText("Teléfono (WhatsApp)");
+    await user.clear(telefono);
+    await user.type(telefono, "11 4444-0000");
+
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+
+    await waitFor(() => expect(actualizarAlumno).toHaveBeenCalled());
+    const datos = enviado as FormData | null;
+    expect(datos?.get("cuota")).toBe("18000");
+    expect(datos?.get("telefono")).toBe("11 4444-0000");
+  });
+
+  it("elimina un alumno con confirmación", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(eliminarAlumno).mockImplementation(async () => ({ ok: true }));
+    renderModulo();
+
+    await user.click(
+      screen.getAllByRole("button", { name: "Eliminar alumno" })[0],
+    );
+
+    await waitFor(() => expect(eliminarAlumno).toHaveBeenCalled());
+    expect(confirmSpy).toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 });

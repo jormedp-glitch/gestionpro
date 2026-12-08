@@ -11,11 +11,17 @@ import { useState } from "react";
 import { RutinasGym } from "@/features/gym/components/RutinasGym";
 import { BibliotecaEjercicios } from "@/features/gym/components/BibliotecaEjercicios";
 import { AlumnoModal } from "@/features/gym/components/AlumnoModal";
+import {
+  CopiarLinkPortalBoton,
+  EliminarAlumnoBoton,
+  EnviarPortalBoton,
+} from "@/features/gym/components/AlumnosGym";
 import { RegistrarCobroModal } from "@/features/cobros/components/RegistrarCobroModal";
 import type {
   GymAlumno,
   GymAsignacion,
   GymEjercicio,
+  GymProgresoResumen,
   GymRutina,
 } from "@/features/gym/data/gym";
 import type { Cobro } from "@/features/cobros/data/cobros";
@@ -68,6 +74,7 @@ export function GestionProfesor({
   ejercicios,
   cobros,
   hoy,
+  progreso = [],
 }: {
   slug: string;
   alumnos: GymAlumno[];
@@ -77,16 +84,26 @@ export function GestionProfesor({
   ejercicios: GymEjercicio[];
   cobros: Cobro[];
   hoy: string;
+  /** Progreso resumido: permite prellenar el IMC al editar un alumno. */
+  progreso?: GymProgresoResumen[];
 }) {
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [seccion, setSeccion] = useState<Seccion>("alumnos");
   const [busqueda, setBusqueda] = useState("");
   const [cobrarA, setCobrarA] = useState<GymAlumno | null>(null);
+  const [editarAlumno, setEditarAlumno] = useState<GymAlumno | null>(null);
 
   const asignacionPorCliente = new Map(
     asignaciones.map((a) => [a.cliente_id, a]),
   );
   const [altaAlumno, setAltaAlumno] = useState(false);
+
+  // `progreso` viene por fecha desc: la primera medición de cada alumno es la
+  // más reciente. Alimenta la vista previa de IMC del modal de edición.
+  const ultimoPesoPorCliente = progreso.reduce((mapa, p) => {
+    if (!mapa.has(p.cliente_id)) mapa.set(p.cliente_id, p.peso);
+    return mapa;
+  }, new Map<string, number>());
 
   const totalMes = totalCobradoDelMes(cobros, hoy.slice(0, 7));
   const nombrePorCliente = new Map(
@@ -262,6 +279,37 @@ export function GestionProfesor({
                         </a>
                       </div>
                     </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                      <button
+                        type="button"
+                        onClick={() => setEditarAlumno(alumno)}
+                        aria-label="Editar alumno"
+                        title="Editar alumno"
+                        className="cursor-pointer rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs"
+                      >
+                        ✏️ Editar
+                      </button>
+                      <CopiarLinkPortalBoton
+                        slug={slug}
+                        portalToken={alumno.portal_token}
+                        showToast={showToast}
+                        conTexto
+                      />
+                      <EnviarPortalBoton
+                        slug={slug}
+                        portalToken={alumno.portal_token}
+                        nombre={nombre}
+                        telefono={cliente?.telefono}
+                        showToast={showToast}
+                        conTexto
+                      />
+                      <EliminarAlumnoBoton
+                        slug={slug}
+                        clienteId={alumno.cliente_id}
+                        showToast={showToast}
+                        conTexto
+                      />
+                    </div>
                   </Card>
                 );
               })}
@@ -322,6 +370,18 @@ export function GestionProfesor({
         <AlumnoModal
           slug={slug}
           onClose={() => setAltaAlumno(false)}
+          onToast={showToast}
+        />
+      )}
+
+      {editarAlumno && (
+        <AlumnoModal
+          slug={slug}
+          alumno={editarAlumno}
+          ultimoPesoKg={
+            ultimoPesoPorCliente.get(editarAlumno.cliente_id) ?? null
+          }
+          onClose={() => setEditarAlumno(null)}
           onToast={showToast}
         />
       )}

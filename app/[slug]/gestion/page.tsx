@@ -18,6 +18,7 @@ import {
   getAlumnosDeNegocio,
   getAsignacionesActivasDeNegocio,
   getEjerciciosDeNegocio,
+  getProgresoDeNegocio,
   getRutinasDeNegocio,
 } from "@/features/gym/data/gym";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
@@ -52,6 +53,7 @@ export default async function GestionPage({
     rutinas,
     ejercicios,
     asignaciones,
+    progreso,
   ] = await Promise.all([
     getCobrosDeNegocio(negocio.id),
     esPeluqueria ? getClientesDeNegocio(negocio.id) : Promise.resolve([]),
@@ -63,6 +65,7 @@ export default async function GestionPage({
     esGymCore
       ? getAsignacionesActivasDeNegocio(negocio.id)
       : Promise.resolve([]),
+    esGymCore ? getProgresoDeNegocio(negocio.id) : Promise.resolve([]),
   ]);
 
   const user = await getSessionUser();
@@ -99,6 +102,7 @@ export default async function GestionPage({
           ejercicios={ejercicios}
           cobros={cobros}
           hoy={hoy}
+          progreso={progreso}
         />
       )}
     </>
