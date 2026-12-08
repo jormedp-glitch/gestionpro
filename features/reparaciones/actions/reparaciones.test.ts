@@ -34,6 +34,7 @@ import {
 } from "@/lib/testing/supabase-query-mock";
 import {
   cambiarEstado,
+  cobrarYEntregar,
   entregarEquipo,
   registrarCobroReparacion,
 } from "./reparaciones";
@@ -267,6 +268,65 @@ describe("registrarCobroReparacion · señas y saldo", () => {
 
     expect(result.ok).toBe(false);
     expect(result.error).toContain("No hay saldo");
+  });
+});
+
+describe("cobrarYEntregar · un solo cobro + entrega", () => {
+  it("cobra el saldo restante UNA vez y marca entregado", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("equipos", { data: EQUIPO, error: null });
+    db.encolar("cobros", { data: [{ monto: 20000 }], error: null });
+    db.encolar("cobros", { data: { id: "cobro-nuevo" }, error: null });
+    db.encolar("equipos", { data: null, error: null });
+    db.encolar("reparaciones_historial", { data: null, error: null });
+
+    const result = await cobrarYEntregar(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        medio_pago: "tarjeta",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    const inserts = db
+      .consultas("cobros")
+      .filter((consulta) => consulta.insert.mock.calls.length > 0);
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0].insert).toHaveBeenCalledWith({
+      negocio_id: "negocio-1",
+      cliente_id: "cliente-1",
+      equipo_id: "equipo-1",
+      monto: 27000,
+      concepto: "Reparación N° 0001",
+      medio_pago: "tarjeta",
+      fecha: "2026-09-25",
+    });
+    expect(db.consultas("equipos")[1].update).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: "entregado" }),
+    );
+  });
+
+  it("con saldo 0 entrega sin registrar ningún cobro", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("equipos", { data: EQUIPO, error: null });
+    db.encolar("cobros", { data: [{ monto: 47000 }], error: null });
+    db.encolar("equipos", { data: null, error: null });
+    db.encolar("reparaciones_historial", { data: null, error: null });
+
+    const result = await cobrarYEntregar(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        medio_pago: "efectivo",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("cobros")).toHaveLength(1); // solo el select
+    expect(db.consultas("equipos")[1].update).toHaveBeenCalled();
   });
 });
 

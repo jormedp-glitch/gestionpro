@@ -45,6 +45,7 @@ import { valoresTurnoDesdeEquipo } from "@/lib/domain/turnos";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
 import { toast, Toaster } from "@/lib/ui/toast";
 import { cn } from "@/lib/ui/utils";
@@ -95,8 +96,9 @@ export function DetalleReparacion({
     { ok: false } as ActionResult,
   );
 
-  const [mostrarCobro, setMostrarCobro] = useState(false);
+  const [cobroModo, setCobroModo] = useState<"cobro" | "entregar" | null>(null);
   const [mostrarEntrega, setMostrarEntrega] = useState(false);
+  const [confirmarDeuda, setConfirmarDeuda] = useState(false);
   const [entregadoState, entregadoAction, entregadoPending] = useActionState(
     entregarEquipo,
     { ok: false } as ActionResult,
@@ -117,6 +119,7 @@ export function DetalleReparacion({
   useEffect(() => {
     if (!entregadoState.ok) return;
     setMostrarEntrega(false);
+    setConfirmarDeuda(false);
     showToast("Equipo entregado ✓");
   }, [entregadoState]);
 
@@ -365,7 +368,7 @@ export function DetalleReparacion({
           {saldo > 0 && (
             <button
               type="button"
-              onClick={() => setMostrarCobro(true)}
+              onClick={() => setCobroModo("cobro")}
               className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               💵 Cobrar
@@ -401,7 +404,10 @@ export function DetalleReparacion({
             ) : (
               <button
                 type="button"
-                onClick={() => setMostrarEntrega(true)}
+                onClick={() => {
+                  setConfirmarDeuda(false);
+                  setMostrarEntrega(true);
+                }}
                 className="rounded-lg bg-green-100 px-3 py-1.5 text-sm text-green-700 transition-colors hover:bg-green-200 dark:bg-green-400/15 dark:text-green-300 dark:hover:bg-green-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 📦 Entregar
@@ -470,37 +476,93 @@ export function DetalleReparacion({
           </p>
         )}
 
-        {/* Entrega con saldo pendiente: confirmación explícita del dueño.
-            La acción del servidor vuelve a validar la regla con el saldo
-            real (presupuesto − cobros del equipo). */}
+        {/* Entrega con saldo pendiente: el dueño elige cobrar y entregar,
+            entregar con deuda (confirmación explícita) o cancelar. La acción
+            del servidor vuelve a validar la regla con el saldo real. */}
         {mostrarEntrega && saldo > 0 && (
-          <div className="mt-3 rounded-lg border border-orange-400/40 bg-orange-50 p-3 dark:bg-orange-400/10">
-            <p className="text-sm text-orange-800 dark:text-orange-200">
-              Hay un saldo pendiente de {formatARS(saldo)}. Confirmá si querés
-              entregar con deuda.
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <form action={entregadoAction}>
-                <input type="hidden" name="slug" value={slug} />
-                <input type="hidden" name="equipo_id" value={equipo.id} />
-                <input type="hidden" name="con_deuda" value="1" />
-                <button
-                  type="submit"
-                  disabled={entregadoPending}
-                  className="rounded-lg bg-orange-600 px-3 py-1.5 text-sm text-white transition-colors hover:bg-orange-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  {entregadoPending ? "..." : "Confirmar entrega con deuda"}
-                </button>
-              </form>
-              <button
-                type="button"
-                onClick={() => setMostrarEntrega(false)}
-                className="rounded-lg border border-border px-3 py-1.5 text-sm text-muted-foreground"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) {
+                setMostrarEntrega(false);
+                setConfirmarDeuda(false);
+              }
+            }}
+          >
+            <DialogContent className="max-h-[85vh] max-w-[440px] overflow-y-auto p-6">
+              <DialogTitle className="font-serif text-[1.2rem]">
+                📦 Entregar equipo
+              </DialogTitle>
+              {!confirmarDeuda ? (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Hay un saldo pendiente de{" "}
+                    <span className="font-semibold text-foreground">
+                      {formatARS(saldo)}
+                    </span>
+                    . ¿Cómo querés continuar?
+                  </p>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMostrarEntrega(false);
+                        setCobroModo("entregar");
+                      }}
+                      className="rounded-lg bg-green-600 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-green-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      💵 Cobrar y entregar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmarDeuda(true)}
+                      className="rounded-lg bg-orange-500 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      🤝 Entregar con deuda
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMostrarEntrega(false)}
+                      className="rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-orange-800 dark:text-orange-200">
+                    ¿Confirmás entregar el equipo dejando una deuda de{" "}
+                    <span className="font-semibold">{formatARS(saldo)}</span>?
+                  </p>
+                  <form
+                    action={entregadoAction}
+                    className="flex flex-col gap-2"
+                  >
+                    <input type="hidden" name="slug" value={slug} />
+                    <input type="hidden" name="equipo_id" value={equipo.id} />
+                    <input type="hidden" name="con_deuda" value="1" />
+                    <button
+                      type="submit"
+                      disabled={entregadoPending}
+                      className="rounded-lg bg-orange-600 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      {entregadoPending
+                        ? "Guardando..."
+                        : "Sí, entregar con deuda"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmarDeuda(false)}
+                      className="rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground"
+                    >
+                      Volver
+                    </button>
+                  </form>
+                </>
+              )}
+            </DialogContent>
+          </Dialog>
         )}
         {!entregadoState.ok && entregadoState.error && (
           <p className="mt-2 text-sm text-red-600 dark:text-red-400">
@@ -679,14 +741,15 @@ export function DetalleReparacion({
         />
       )}
 
-      {/* Cobro de una seña o del saldo, sin cambiar el estado del equipo. */}
-      {mostrarCobro && (
+      {/* Cobro de una seña/saldo o cobro + entrega en un solo paso. */}
+      {cobroModo && (
         <CobrarReparacionModal
           slug={slug}
           equipoId={equipo.id}
           saldo={saldo}
           numeroOrden={equipo.numero_orden}
-          onClose={() => setMostrarCobro(false)}
+          modo={cobroModo}
+          onClose={() => setCobroModo(null)}
           onToast={showToast}
         />
       )}

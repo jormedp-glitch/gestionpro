@@ -2,14 +2,20 @@
 //
 // Modal de cobro de una reparación. Registra un cobro imputado al equipo
 // (equipo_id) sin cambiar su estado: el monto arranca en el saldo pendiente y
-// se puede bajar para cargar una seña, pero nunca supera el saldo. El concepto
-// y la fecha los resuelve la Server Action.
+// se puede bajar para cargar una seña, pero nunca supera el saldo.
+//
+// En modo "entregar" funciona como "Cobrar y entregar": cobra el saldo
+// restante (un solo cobro) y recién entonces marca el equipo como entregado.
+// El concepto y la fecha los resuelve la Server Action.
 
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
-import { registrarCobroReparacion } from "@/features/reparaciones/actions/reparaciones";
+import {
+  cobrarYEntregar,
+  registrarCobroReparacion,
+} from "@/features/reparaciones/actions/reparaciones";
 import type { ActionResult } from "@/features/reparaciones/actions/reparaciones";
 import { formatARS } from "@/lib/domain/formato";
 import { MEDIOS_PAGO_CARGA, etiquetaMedioPago } from "@/lib/domain/medios-pago";
@@ -22,6 +28,7 @@ export function CobrarReparacionModal({
   equipoId,
   saldo,
   numeroOrden,
+  modo = "cobro",
   onClose,
   onToast,
 }: {
@@ -30,12 +37,24 @@ export function CobrarReparacionModal({
   /** Saldo pendiente actual (presupuesto − cobros); nunca negativo. */
   saldo: number;
   numeroOrden: string;
+  /** "cobro" registra una seña/saldo; "entregar" cobra el saldo y entrega. */
+  modo?: "cobro" | "entregar";
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
-  const [state, action, pending] = useActionState(registrarCobroReparacion, {
-    ok: false,
-  } as ActionResult);
+  const [stateCobro, actionCobro, pendingCobro] = useActionState(
+    registrarCobroReparacion,
+    { ok: false } as ActionResult,
+  );
+  const [stateEntrega, actionEntrega, pendingEntrega] = useActionState(
+    cobrarYEntregar,
+    { ok: false } as ActionResult,
+  );
+  const esEntrega = modo === "entregar";
+  const state = esEntrega ? stateEntrega : stateCobro;
+  const action = esEntrega ? actionEntrega : actionCobro;
+  const pending = esEntrega ? pendingEntrega : pendingCobro;
+
   const [monto, setMonto] = useState(String(saldo));
   const manejado = useRef(false);
 
@@ -46,18 +65,20 @@ export function CobrarReparacionModal({
     }
     if (manejado.current) return;
     manejado.current = true;
-    onToast("Cobro registrado ✓");
+    onToast(esEntrega ? "Cobrado y entregado ✓" : "Cobro registrado ✓");
     onClose();
-  }, [state, onToast, onClose]);
+  }, [state, esEntrega, onToast, onClose]);
 
   const valor = Number(monto);
-  const montoValido = Number.isFinite(valor) && valor > 0 && valor <= saldo;
+  const montoValido = esEntrega
+    ? saldo > 0
+    : Number.isFinite(valor) && valor > 0 && valor <= saldo;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[85vh] max-w-[420px] overflow-y-auto p-6">
         <DialogTitle className="font-serif text-[1.2rem]">
-          💵 Cobrar reparación
+          {esEntrega ? "💵 Cobrar y entregar" : "💵 Cobrar reparación"}
         </DialogTitle>
         <p className="text-sm text-muted-foreground">
           N° {numeroOrden} · Saldo {formatARS(saldo)}
@@ -70,7 +91,7 @@ export function CobrarReparacionModal({
               htmlFor="cobro-monto"
               className="mb-1 block text-xs uppercase tracking-wider text-muted-foreground"
             >
-              Monto a cobrar
+              {esEntrega ? "Saldo a cobrar" : "Monto a cobrar"}
             </label>
             <Input
               id="cobro-monto"
@@ -82,10 +103,13 @@ export function CobrarReparacionModal({
               step="0.01"
               aria-label="Monto a cobrar"
               value={monto}
+              readOnly={esEntrega}
               onChange={(e) => setMonto(e.target.value)}
             />
             <p className="mt-1 text-xs text-muted-foreground">
-              Por defecto el saldo. Podés cobrar una seña menor.
+              {esEntrega
+                ? "Se cobra el saldo completo y el equipo pasa a Entregado."
+                : "Por defecto el saldo. Podés cobrar una seña menor."}
             </p>
           </div>
           <div>
@@ -129,7 +153,11 @@ export function CobrarReparacionModal({
               disabled={pending || !montoValido}
               className="rounded-[10px] font-bold"
             >
-              {pending ? "Guardando..." : "Cobrar"}
+              {pending
+                ? "Guardando..."
+                : esEntrega
+                  ? "Cobrar y entregar"
+                  : "Cobrar"}
             </Button>
           </div>
         </form>

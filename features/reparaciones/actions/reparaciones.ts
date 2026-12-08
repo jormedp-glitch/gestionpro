@@ -128,6 +128,13 @@ const cobroReparacionSchema = z.object({
   medio_pago: z.enum(MEDIOS_PAGO_CARGA, "Medio de pago inválido"),
 });
 
+const cobrarYEntregarSchema = z.object({
+  slug: z.string().min(1),
+  equipo_id: z.string().min(1),
+  medio_pago: z.enum(MEDIOS_PAGO_CARGA, "Medio de pago inválido"),
+  comentario: z.string().trim().optional(),
+});
+
 /** Revalida las rutas del feature tras una mutación (R9). */
 function revalidarReparaciones(slug: string, equipoId?: string) {
   revalidatePath(`/${slug}/reparaciones`);
@@ -544,6 +551,113 @@ export async function registrarCobroReparacion(
   }
 
   revalidarReparaciones(input.slug, input.equipo_id);
+  return { ok: true };
+}
+
+/**
+ * "Cobrar y entregar": registra UN cobro por el saldo restante y recién
+ * entonces marca el equipo entregado. Si la entrega falla se compensa borrando
+ * el cobro, así nunca queda un ingreso duplicado ni un cobro sin entrega.
+ */
+export async function cobrarYEntregar(
+  _prev: ActionResult,
+  formData: FormData,
+): Promise<ActionResult> {
+  const parsed = cobrarYEntregarSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { ok: false, error: "Revisá el medio de pago." };
+  }
+  const { slug, equipo_id: equipoId, medio_pago, comentario } = parsed.data;
+  const negocio = await requireNegocio(slug);
+  const supabase = await createClient();
+
+  const equipo = await getEquipoPorId(negocio.id, equipoId);
+  if (!equipo) return { ok: false, error: "Reparación no encontrada." };
+
+  if (!puedeTransicionar(equipo.estado, "entregado")) {
+    return { ok: false, error: "El equipo no está listo para entregar." };
+  }
+
+  const { data: cobros, error: errorCobros } = await supabase
+    .from("cobros")
+    .select("monto")
+    .eq("negocio_id", negocio.id)
+    .eq("equipo_id", equipoId);
+  if (errorCobros) {
+    console.error("[cobrarYEntregar] cobros:", errorCobros.message);
+    return { ok: false, error: "No se pudo verificar el saldo." };
+  }
+  const { saldo } = calcularSaldoReparacion({
+    presupuesto: equipo.presupuesto,
+    cobros: (cobros ?? []) as { monto: number }[],
+  });
+
+  // Un único cobro por el saldo restante (si lo hay).
+  let cobroId: string | null = null;
+  if (saldo > 0) {
+    const { data: cobro, error: errorCobro } = await supabase
+      .from("cobros")
+      .insert({
+        negocio_id: negocio.id,
+        cliente_id: equipo.cliente_id ?? null,
+        equipo_id: equipo.id,
+        monto: saldo,
+        concepto: conceptoReparacion(equipo.numero_orden),
+        medio_pago,
+        fecha: hoyArgentina(),
+      })
+      .select("id")
+      .single();
+    if (errorCobro) {
+      console.error("[cobrarYEntregar] insert:", errorCobro.message);
+      return { ok: false, error: "No se pudo registrar el cobro." };
+    }
+    cobroId = (cobro as { id: string } | null)?.id ?? null;
+  }
+
+  const { error } = await supabase
+    .from("equipos")
+    .update({ estado: "entregado", fecha_entrega: new Date().toISOString() })
+    .eq("id", equipoId)
+    .eq("negocio_id", negocio.id);
+  if (error) {
+    console.error("[cobrarYEntregar] update:", error.message);
+    // Compensación: sin entrega no debe quedar el cobro.
+    if (cobroId) {
+      const { error: errorCompensacion } = await supabase
+        .from("cobros")
+        .delete()
+        .eq("id", cobroId)
+        .eq("negocio_id", negocio.id);
+      if (errorCompensacion) {
+        console.error(
+          "[cobrarYEntregar] compensación:",
+          errorCompensacion.message,
+        );
+      }
+    }
+    return { ok: false, error: "No se pudo marcar como entregado." };
+  }
+
+  const { error: errorHistorial } = await supabase
+    .from("reparaciones_historial")
+    .insert({
+      equipo_id: equipoId,
+      negocio_id: negocio.id,
+      estado_anterior: equipo.estado,
+      estado_nuevo: "entregado",
+      comentario:
+        comentario ||
+        (saldo > 0
+          ? `Equipo entregado. Cobrado: $${saldo}`
+          : "Equipo entregado"),
+      usuario: "técnico",
+    });
+  if (errorHistorial) {
+    console.error("[cobrarYEntregar] historial:", errorHistorial.message);
+  }
+
+  revalidarReparaciones(slug, equipoId);
   return { ok: true };
 }
 

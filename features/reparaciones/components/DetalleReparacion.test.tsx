@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/features/reparaciones/actions/reparaciones", () => ({
   agregarRepuesto: vi.fn(),
+  cobrarYEntregar: vi.fn(),
   eliminarRepuesto: vi.fn(),
   entregarEquipo: vi.fn(),
   guardarPresupuesto: vi.fn(),
@@ -33,7 +34,11 @@ vi.mock("@/lib/ui/toast", () => ({ toast: vi.fn(), Toaster: () => null }));
 import { toast } from "@/lib/ui/toast";
 
 import { DetalleReparacion } from "./DetalleReparacion";
-import { registrarCobroReparacion } from "@/features/reparaciones/actions/reparaciones";
+import {
+  cobrarYEntregar,
+  entregarEquipo,
+  registrarCobroReparacion,
+} from "@/features/reparaciones/actions/reparaciones";
 import type { EquipoConCliente } from "@/features/reparaciones/data/reparaciones";
 import type { Cobro } from "@/features/cobros/data/cobros";
 
@@ -290,6 +295,88 @@ describe("DetalleReparacion (botón Cobrar)", () => {
 
     expect(
       screen.queryByRole("button", { name: /💵 Cobrar/ }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("DetalleReparacion (flujo de entrega)", () => {
+  const LISTO = {
+    ...EQUIPO,
+    estado: "listo_para_retirar" as const,
+    presupuesto: 47000,
+  };
+
+  it("con saldo abre el cartel con Cobrar y entregar / Entregar con deuda / Cancelar", async () => {
+    const user = userEvent.setup();
+    renderDetalle(LISTO);
+
+    await user.click(screen.getByRole("button", { name: /📦 Entregar/ }));
+
+    expect(
+      screen.getByRole("button", { name: /Cobrar y entregar/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Entregar con deuda/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Cancelar" }),
+    ).toBeInTheDocument();
+  });
+
+  it("'Entregar con deuda' pide una confirmación explícita", async () => {
+    const user = userEvent.setup();
+    renderDetalle(LISTO);
+
+    await user.click(screen.getByRole("button", { name: /📦 Entregar/ }));
+    await user.click(
+      screen.getByRole("button", { name: /Entregar con deuda/ }),
+    );
+
+    expect(screen.getByText(/dejando una deuda de/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Sí, entregar con deuda/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("'Cobrar y entregar' abre el cobro del saldo y llama a la action combinada", async () => {
+    const user = userEvent.setup();
+    let enviado: FormData | null = null;
+    vi.mocked(cobrarYEntregar).mockImplementation(
+      async (_prev: unknown, formData: FormData) => {
+        enviado = formData;
+        return { ok: true };
+      },
+    );
+
+    renderDetalle(LISTO);
+
+    await user.click(screen.getByRole("button", { name: /📦 Entregar/ }));
+    await user.click(screen.getByRole("button", { name: /Cobrar y entregar/ }));
+
+    expect(
+      screen.getByRole("heading", { name: /Cobrar y entregar/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Monto a cobrar")).toHaveValue(47000);
+
+    await user.click(screen.getByRole("button", { name: "Cobrar y entregar" }));
+
+    await waitFor(() => expect(cobrarYEntregar).toHaveBeenCalled());
+    const datos = enviado as FormData | null;
+    expect(datos?.get("equipo_id")).toBe("equipo-1");
+    expect(datos?.get("medio_pago")).toBe("efectivo");
+  });
+
+  it("con saldo 0 entrega directo, sin cartel de deuda", async () => {
+    const user = userEvent.setup();
+    vi.mocked(entregarEquipo).mockImplementation(async () => ({ ok: true }));
+
+    renderDetalle(LISTO, [cobro({ monto: 47000 })]);
+
+    await user.click(screen.getByRole("button", { name: /📦 Entregar/ }));
+
+    await waitFor(() => expect(entregarEquipo).toHaveBeenCalled());
+    expect(
+      screen.queryByText(/¿Cómo querés continuar?/),
     ).not.toBeInTheDocument();
   });
 });
