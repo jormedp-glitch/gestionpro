@@ -10,6 +10,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { proximoVencimiento } from "@/lib/domain/cuotas";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -64,7 +65,7 @@ export async function agregarCliente(
   const input = parsed.data;
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
 
   const { error } = await supabase.from("clientes").insert({
     negocio_id: negocio.id,
@@ -159,7 +160,7 @@ export async function pagarCliente(
     return { ok: false, error: "No se pudo registrar el pago." };
   }
 
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
   const { error } = await supabase
     .from("clientes")
     .update({ estado: "activo", vence: proximoVencimiento(actual.vence, hoy) })

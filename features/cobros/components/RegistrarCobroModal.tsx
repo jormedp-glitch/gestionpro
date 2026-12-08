@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
 import { MEDIOS_PAGO, etiquetaMedioPago } from "@/lib/domain/medios-pago";
+import { hoyArgentina } from "@/lib/domain/formato";
 import {
   registrarCobro,
   registrarPagoAlumno,
@@ -64,7 +65,7 @@ export function RegistrarCobroModal(props: CobroProps) {
     monto: props.montoInicial != null ? String(props.montoInicial) : "",
     concepto: props.conceptoInicial ?? "",
     medioPago: "efectivo",
-    fecha: new Date().toISOString().split("T")[0],
+    fecha: hoyArgentina(),
   });
   const manejado = useRef(false);
 

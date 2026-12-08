@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser, isOwner } from "@/lib/auth/dal";
 import { requireNegocio } from "@/lib/server/negocio";
 import { esRubroGymCore } from "@/lib/domain/rubros";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { getClientesDeNegocio } from "@/features/clientes/data/clientes";
 import { getCobrosDeNegocio } from "@/features/cobros/data/cobros";
 import { getTurnosDeNegocio } from "@/features/turnos/data/turnos";
@@ -40,7 +41,7 @@ export default async function GestionPage({
   const esPeluqueria = negocio.rubro === "peluqueria";
   if (!esGymCore && !esPeluqueria) redirect(`/${slug}`);
 
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
 
   const [
     cobros,

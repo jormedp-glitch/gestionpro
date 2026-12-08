@@ -20,6 +20,7 @@ import {
   registrarProgreso,
   type GymActionResult,
 } from "@/features/gym/actions/asignaciones";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { Button } from "@/lib/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
@@ -54,7 +55,7 @@ export function RegistrarMedicionModal({
     ok: false,
   } as GymActionResult);
   const [form, setForm] = useState<FormularioMedicion>(() => ({
-    fecha: new Date().toISOString().split("T")[0],
+    fecha: hoyArgentina(),
     peso: "",
     cintura: "",
     cadera: "",

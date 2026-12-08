@@ -11,6 +11,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -121,7 +122,7 @@ export async function asignarRutina(
     return { ok: false, error: "No se pudo asignar la rutina." };
   }
 
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
   const { error } = await supabase.from("gym_asignaciones").insert({
     negocio_id: negocio.id,
     cliente_id: clienteId,
@@ -278,7 +279,7 @@ export async function registrarProgreso(
     return { ok: false, error: "Alumno no encontrado." };
   }
 
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
   const { error } = await supabase.from("gym_progreso").insert({
     negocio_id: negocio.id,
     cliente_id: input.cliente_id,
@@ -339,7 +340,7 @@ export async function marcarCompletado(
     return { ok: false, error: "Alumno no encontrado." };
   }
 
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
   const { error } = await supabase.from("gym_completados").upsert(
     {
       negocio_id: negocio.id,
@@ -381,7 +382,7 @@ export async function desmarcarCompletado(
   const negocio = await requireNegocio(slug);
   const supabase = await createClient();
 
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
   const { error } = await supabase
     .from("gym_completados")
     .delete()

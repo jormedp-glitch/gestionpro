@@ -9,6 +9,7 @@
 // disponible", sin distinguir un caso del otro (sin oráculo).
 
 import { createClient } from "@/lib/supabase/server";
+import { hoyArgentina } from "@/lib/domain/formato";
 import {
   esTokenUuid,
   type PortalAlumno as PortalAlumnoData,
@@ -49,9 +50,9 @@ export default async function PortalAlumnoPage({
   const portal = data as PortalAlumnoData | null;
   if (!portal) return <NoDisponible />;
 
-  // Fecha "hoy" del server (UTC, patrón sistémico del repo): se calcula acá y
-  // viaja como prop para que el HTML y la hidratación coincidan.
-  const hoy = new Date().toISOString().split("T")[0];
+  // Fecha "hoy" en America/Argentina/Buenos_Aires: se calcula acá y viaja como
+  // prop para que el HTML y la hidratación coincidan.
+  const hoy = hoyArgentina();
 
   return <PortalAlumno slug={slug} token={token} hoy={hoy} portal={portal} />;
 }

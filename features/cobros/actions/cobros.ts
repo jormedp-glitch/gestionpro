@@ -15,6 +15,7 @@ import {
   type FrecuenciaUnidad,
 } from "@/lib/domain/cuotas";
 import { MEDIOS_PAGO } from "@/lib/domain/medios-pago";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -186,7 +187,7 @@ export async function registrarCobro(
     return { ok: false, error: "No se pudo registrar el cobro." };
   }
 
-  const hoy = new Date().toISOString().split("T")[0];
+  const hoy = hoyArgentina();
   const unidad = (cliente.frecuencia_unidad ?? "mes") as FrecuenciaUnidad;
   const intervalo = cliente.frecuencia_intervalo ?? 1;
   const { error: errorUpdate } = await supabase

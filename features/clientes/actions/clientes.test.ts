@@ -34,7 +34,7 @@ import {
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
-import { agregarClienteSimple, pagarCliente } from "./clientes";
+import { agregarCliente, agregarClienteSimple, pagarCliente } from "./clientes";
 
 const NEGOCIO = {
   id: "negocio-1",
@@ -177,4 +177,52 @@ describe("pagarCliente (issue #177)", () => {
       expect(db.consultas("cobros")).toHaveLength(0);
     },
   );
+});
+
+describe("fechas en hora argentina (no UTC)", () => {
+  // 25/09 00:30 UTC = 24/09 21:30 en America/Argentina/Buenos_Aires.
+  const DESPUES_DE_LAS_21 = new Date("2026-09-25T00:30:00.000Z");
+
+  it("agregarCliente usa el día argentino para el vencimiento por defecto", async () => {
+    vi.setSystemTime(DESPUES_DE_LAS_21);
+    db.encolar("clientes", { data: null, error: null });
+
+    const result = await agregarCliente(
+      { ok: false },
+      fd({
+        slug: "gym-test",
+        nombre: "Ana",
+        plan: "Mensual",
+        cuota: "15000",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("clientes")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ vence: "2026-09-24" }),
+    );
+  });
+
+  it("pagarCliente registra el cobro con la fecha argentina", async () => {
+    vi.setSystemTime(DESPUES_DE_LAS_21);
+    db.encolar("clientes", {
+      data: { vence: "2026-09-01", cuota: 15000, plan: "Premium" },
+      error: null,
+    });
+    db.encolar("clientes", { data: null, error: null });
+    db.encolar("cobros", { data: null, error: null });
+
+    await pagarCliente(
+      { ok: false },
+      fd({ slug: "gym-test", cliente_id: "cliente-1" }),
+    );
+
+    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ fecha: "2026-09-24" }),
+    );
+    expect(db.consultas("clientes")[1].update).toHaveBeenCalledWith({
+      estado: "activo",
+      vence: "2026-10-24",
+    });
+  });
 });
