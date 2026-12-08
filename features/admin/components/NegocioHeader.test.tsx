@@ -2,7 +2,7 @@
 //
 // Tests del header compartido (issue #183 + navegación por rubro): el core es
 // Dashboard · Agenda · Caja y hay EXACTAMENTE UNA entrada de gestión por
-// rubro (profesor→Alumnos, peluquería→Servicios, taller→Reparaciones). Las
+// rubro (profesor→Alumnos, peluquería→Turnos y cobros, taller→Reparaciones). Las
 // viejas pestañas Cobros/Clientes/Rutinas ya no se muestran. Dentro del shell
 // las vistas son botones; en rutas con guard son links con `?vista=`.
 
@@ -82,13 +82,12 @@ describe("NegocioHeader (navegación por rubro)", () => {
     );
   });
 
-  it("peluquería: una sola entrada de gestión 'Servicios' a /gestion", () => {
+  it("peluquería: una sola entrada de gestión 'Turnos y cobros' a /gestion", () => {
     renderHeader({ rubro: "peluqueria" });
 
-    expect(screen.getByRole("link", { name: /Servicios/ })).toHaveAttribute(
-      "href",
-      "/taller-test/gestion",
-    );
+    expect(
+      screen.getByRole("link", { name: /Turnos y cobros/ }),
+    ).toHaveAttribute("href", "/taller-test/gestion");
     for (const vieja of [/Clientes/, /Cobros/, /Rutinas/]) {
       expect(
         screen.queryByRole("link", { name: vieja }),
@@ -122,7 +121,7 @@ describe("NegocioHeader (navegación por rubro)", () => {
       "/taller-test/reparaciones",
     );
     expect(
-      screen.queryByRole("link", { name: /Servicios/ }),
+      screen.queryByRole("link", { name: /Turnos y cobros/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -142,7 +141,7 @@ describe("NegocioHeader (navegación por rubro)", () => {
   it("marca la gestión activa en su ruta", () => {
     renderHeader({ rubro: "peluqueria", activa: "gestion" });
 
-    expect(screen.getByRole("link", { name: /Servicios/ })).toHaveClass(
+    expect(screen.getByRole("link", { name: /Turnos y cobros/ })).toHaveClass(
       "bg-accent/15",
       "text-accent-ink",
     );

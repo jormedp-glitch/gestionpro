@@ -96,15 +96,22 @@ const TURNOS: Turno[] = [
   }),
 ];
 
-function renderModulo() {
+const TURNO_AGOSTO = turno({
+  id: "t4",
+  fecha: "2026-08-10",
+  estado: "completado",
+  cliente_nombre: "Cliente D",
+});
+
+function renderModulo(turnos: Turno[] = TURNOS, cobros: Cobro[] = COBROS) {
   return render(
     <GestionPeluqueria
       slug="pelo-test"
       negocioNombre="Peluquería Test"
-      turnos={TURNOS}
+      turnos={turnos}
       clientes={[]}
       servicios={SERVICIOS}
-      cobros={COBROS}
+      cobros={cobros}
       hoy={HOY}
     />,
   );
@@ -185,5 +192,74 @@ describe("GestionPeluqueria", () => {
 
     expect(screen.getByText("💵 Registrar cobro")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Monto" })).toHaveValue("12000");
+  });
+
+  it("el período Hoy solo muestra los turnos de hoy", async () => {
+    const user = userEvent.setup();
+    renderModulo([...TURNOS, TURNO_AGOSTO]);
+
+    expect(screen.getByText("Cliente A")).toBeInTheDocument();
+    expect(screen.queryByText("Cliente D")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Mes" }));
+    expect(screen.queryByText("Cliente D")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Todos" }));
+    expect(screen.getByText("Cliente D")).toBeInTheDocument();
+  });
+
+  it("'Por cobrar' suma toda la deuda y no cambia con el período", async () => {
+    const user = userEvent.setup();
+    renderModulo([...TURNOS, TURNO_AGOSTO]);
+
+    const porCobrar = screen.getByRole("button", { name: /Por cobrar/ });
+    expect(within(porCobrar).getByText("2")).toBeInTheDocument();
+    expect(within(porCobrar).getByText("$24.000")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Todos" }));
+    expect(within(porCobrar).getByText("2")).toBeInTheDocument();
+    expect(within(porCobrar).getByText("$24.000")).toBeInTheDocument();
+  });
+
+  it("el filtro Por cobrar muestra deuda histórica aunque el período sea Mes", async () => {
+    const user = userEvent.setup();
+    renderModulo([...TURNOS, TURNO_AGOSTO]);
+
+    await user.click(screen.getByRole("button", { name: "Mes" }));
+    await user.click(screen.getByRole("button", { name: /Por cobrar/ }));
+
+    expect(screen.getByText("Cliente B")).toBeInTheDocument();
+    expect(screen.getByText("Cliente D")).toBeInTheDocument();
+    expect(screen.queryByText("Cliente A")).not.toBeInTheDocument();
+  });
+
+  it("cancelado y no vino se muestran legibles y sin acciones", () => {
+    renderModulo([
+      turno({
+        id: "tc",
+        cliente_nombre: "Cancelado A",
+        estado: "cancelado",
+      }),
+      turno({
+        id: "tn",
+        cliente_nombre: "No vino B",
+        estado: "no_asistio",
+        hora: "11:00",
+      }),
+    ]);
+
+    expect(screen.getByText("Cancelado A")).toBeInTheDocument();
+    expect(screen.getByText("No vino B")).toBeInTheDocument();
+    expect(screen.getByText("Cancelado")).toBeInTheDocument();
+    expect(screen.getByText("No vino")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Cobrar/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Editar/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /✓ Atendido/ }),
+    ).not.toBeInTheDocument();
   });
 });

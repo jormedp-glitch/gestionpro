@@ -5,7 +5,7 @@
 // navegación es el CORE COMÚN (Dashboard · Agenda · Caja) más EXACTAMENTE UNA
 // entrada de gestión por rubro:
 //   - profesor/gimnasio → "Alumnos" (módulo consolidado /gestion)
-//   - peluquería        → "Servicios" (mismo /gestion, dispatch por rubro)
+//   - peluquería        → "Turnos y cobros" (mismo /gestion, dispatch por rubro)
 //   - servicio_tecnico  → "Reparaciones" (ruta existente /reparaciones)
 // Se eliminaron las pestañas sueltas Cobros/Clientes/Rutinas/Entrenamientos:
 // el cobro y los entrenamientos viven dentro del módulo de gestión.
@@ -102,7 +102,7 @@ export function NegocioHeader({
         href={"/" + slug + "/gestion"}
         className={cn(estiloTab(activa === "gestion"), estiloLink)}
       >
-        ✂️ Servicios
+        ✂️ Turnos y cobros
       </a>
     ) : (
       <a

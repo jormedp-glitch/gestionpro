@@ -20,7 +20,9 @@ import { RegistrarCobroContextoModal } from "@/features/cobros/components/Regist
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import type { Cobro } from "@/features/cobros/data/cobros";
+import { diasDeLaSemana } from "@/lib/domain/agenda";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
+import { etiquetaMedioPago } from "@/lib/domain/medios-pago";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
@@ -30,7 +32,15 @@ import { Input } from "@/lib/ui/input";
 import { toast, Toaster } from "@/lib/ui/toast";
 import { cn } from "@/lib/ui/utils";
 
-type Filtro = "todos" | "confirmado" | "atendido" | "cobrado";
+type Filtro = "todos" | "confirmado" | "atendido" | "cobrado" | "por_cobrar";
+type Periodo = "hoy" | "semana" | "mes" | "todos";
+
+const ETIQUETA_ESTADO: Record<string, string> = {
+  confirmado: "Confirmado",
+  completado: "Atendido",
+  cancelado: "Cancelado",
+  no_asistio: "No vino",
+};
 
 /** Botón de fila: marca el turno como atendido (estado completado). */
 function AtenderTurnoBoton({
@@ -92,6 +102,7 @@ export function GestionPeluqueria({
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [busqueda, setBusqueda] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [periodo, setPeriodo] = useState<Periodo>("hoy");
   const [nuevoTurno, setNuevoTurno] = useState(false);
   const [nuevoCliente, setNuevoCliente] = useState(false);
   const [mostrarCatalogo, setMostrarCatalogo] = useState(false);
@@ -106,13 +117,47 @@ export function GestionPeluqueria({
   );
   const cobradoPorTurno = new Set(cobroPorTurno.keys());
 
-  const totalMes = totalCobradoDelMes(cobros, hoy.slice(0, 7));
-  const confirmados = turnos.filter((t) => t.estado === "confirmado").length;
-  const atendidos = turnos.filter((t) => t.estado === "completado").length;
-  const cobrados = cobradoPorTurno.size;
+  function precioDe(turno: Turno): number {
+    const servicio = turno.servicio_id
+      ? servicioPorId.get(turno.servicio_id)
+      : undefined;
+    return Number(turno.precio ?? servicio?.precio ?? 0);
+  }
+
+  // Período: Hoy (default), semana actual (lunes a domingo), mes actual o todo.
+  const diasSemana = new Set(diasDeLaSemana(hoy).map((d) => d.fecha));
+  const mesActual = hoy.slice(0, 7);
+  const turnosDelPeriodo = turnos.filter((t) => {
+    if (periodo === "hoy") return t.fecha === hoy;
+    if (periodo === "semana") return diasSemana.has(t.fecha);
+    if (periodo === "mes") return t.fecha.startsWith(mesActual);
+    return true;
+  });
+
+  const totalMes = totalCobradoDelMes(cobros, mesActual);
+  const confirmados = turnosDelPeriodo.filter(
+    (t) => t.estado === "confirmado",
+  ).length;
+  const atendidos = turnosDelPeriodo.filter(
+    (t) => t.estado === "completado",
+  ).length;
+  const cobrados = turnosDelPeriodo.filter((t) =>
+    cobradoPorTurno.has(t.id),
+  ).length;
+
+  // "Por cobrar" es plata pendiente de toda la historia: no depende del período.
+  const turnosPorCobrar = turnos.filter(
+    (t) => t.estado === "completado" && !cobradoPorTurno.has(t.id),
+  );
+  const montoPorCobrar = turnosPorCobrar.reduce(
+    (total, t) => total + precioDe(t),
+    0,
+  );
 
   const texto = busqueda.trim().toLowerCase();
-  const turnosFiltrados = turnos
+  // Cuando el filtro es "Por cobrar" se ignora el período (deuda histórica).
+  const base = filtro === "por_cobrar" ? turnos : turnosDelPeriodo;
+  const turnosFiltrados = base
     .filter((t) => {
       const coincideTexto =
         texto === "" ||
@@ -122,25 +167,46 @@ export function GestionPeluqueria({
       if (filtro === "confirmado") return t.estado === "confirmado";
       if (filtro === "atendido") return t.estado === "completado";
       if (filtro === "cobrado") return cobradoPorTurno.has(t.id);
+      if (filtro === "por_cobrar") {
+        return t.estado === "completado" && !cobradoPorTurno.has(t.id);
+      }
       return true;
     })
-    .sort((a, b) =>
-      b.fecha === a.fecha
+    .sort((a, b) => {
+      const ascendente =
+        filtro !== "por_cobrar" && (periodo === "hoy" || periodo === "semana");
+      if (a.fecha !== b.fecha) {
+        return ascendente
+          ? a.fecha.localeCompare(b.fecha)
+          : b.fecha.localeCompare(a.fecha);
+      }
+      return ascendente
         ? a.hora.localeCompare(b.hora)
-        : b.fecha.localeCompare(a.fecha),
-    );
+        : b.hora.localeCompare(a.hora);
+    });
 
-  const contadores: Array<{ valor: Filtro; etiqueta: string; n: number }> = [
+  const contadores: Array<{
+    valor: Filtro;
+    etiqueta: string;
+    n: number;
+    detalle?: string;
+  }> = [
     { valor: "confirmado", etiqueta: "Confirmados", n: confirmados },
     { valor: "atendido", etiqueta: "Atendidos", n: atendidos },
     { valor: "cobrado", etiqueta: "Cobrados", n: cobrados },
+    {
+      valor: "por_cobrar",
+      etiqueta: "Por cobrar",
+      n: turnosPorCobrar.length,
+      detalle: formatARS(montoPorCobrar),
+    },
   ];
 
   return (
     <div className="mx-auto max-w-[960px] px-4 py-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="m-0 font-serif text-[1.6rem]">✂️ Servicios</h1>
+          <h1 className="m-0 font-serif text-[1.6rem]">✂️ Turnos y cobros</h1>
           <p className="m-0 text-sm text-muted-foreground">
             Total del mes:{" "}
             <span className="font-bold text-accent-ink">
@@ -183,7 +249,33 @@ export function GestionPeluqueria({
         </div>
       )}
 
-      <div className="mb-4 grid grid-cols-3 gap-2">
+      <div className="mb-3 flex flex-wrap gap-1 rounded-xl border border-border p-1">
+        {(
+          [
+            ["hoy", "Hoy"],
+            ["semana", "Semana"],
+            ["mes", "Mes"],
+            ["todos", "Todos"],
+          ] as const
+        ).map(([valor, etiqueta]) => (
+          <button
+            key={valor}
+            type="button"
+            aria-pressed={periodo === valor}
+            onClick={() => setPeriodo(valor)}
+            className={cn(
+              "flex-1 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+              periodo === valor
+                ? "bg-accent/15 text-accent-ink"
+                : "text-muted-foreground",
+            )}
+          >
+            {etiqueta}
+          </button>
+        ))}
+      </div>
+
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {contadores.map((c) => {
           const activo = filtro === c.valor;
           return (
@@ -201,6 +293,11 @@ export function GestionPeluqueria({
               <div className="mt-1 text-xs leading-tight text-muted-foreground">
                 {c.etiqueta}
               </div>
+              {c.detalle && (
+                <div className="mt-0.5 text-[0.7rem] font-medium text-orange-700 dark:text-orange-400">
+                  {c.detalle}
+                </div>
+              )}
             </button>
           );
         })}
@@ -232,48 +329,73 @@ export function GestionPeluqueria({
       ) : (
         <div className="space-y-2">
           {turnosFiltrados.map((turno) => {
-            const servicio = turno.servicio_id
-              ? servicioPorId.get(turno.servicio_id)
-              : undefined;
             const cobro = cobroPorTurno.get(turno.id);
             const cobrado = Boolean(cobro);
-            const precio = Number(
-              cobro?.monto ?? turno.precio ?? servicio?.precio ?? 0,
-            );
-            const atendido = turno.estado === "completado";
+            const resuelto =
+              turno.estado === "cancelado" || turno.estado === "no_asistio";
+            const precio = cobrado
+              ? Number(cobro?.monto ?? 0)
+              : precioDe(turno);
+            const etiqueta = cobrado
+              ? "Cobrado"
+              : (ETIQUETA_ESTADO[turno.estado ?? ""] ?? "—");
             return (
-              <Card key={turno.id} className="p-4">
+              <Card
+                key={turno.id}
+                className={cn("p-4", resuelto && "opacity-60")}
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-accent-ink">
+                      <span
+                        className={cn(
+                          "font-bold text-accent-ink",
+                          resuelto && "line-through",
+                        )}
+                      >
                         {formatHora(turno.hora)}
                       </span>
-                      <span className="truncate font-medium">
+                      <span
+                        className={cn(
+                          "truncate font-medium",
+                          resuelto && "line-through",
+                        )}
+                      >
                         {turno.cliente_nombre}
                       </span>
                       <Badge
                         variant={
                           cobrado
                             ? "default"
-                            : atendido
+                            : turno.estado === "completado"
                               ? "secondary"
                               : "outline"
                         }
                       >
-                        {cobrado
-                          ? "Cobrado"
-                          : atendido
-                            ? "Atendido"
-                            : turno.estado}
+                        {etiqueta}
                       </Badge>
                     </div>
-                    <p className="m-0 mt-1 text-sm text-muted-foreground">
+                    <p
+                      className={cn(
+                        "m-0 mt-1 text-sm text-muted-foreground",
+                        resuelto && "line-through",
+                      )}
+                    >
                       {formatFecha(turno.fecha)} · {turno.servicio}
                       {turno.duracion ? ` (${turno.duracion} min)` : ""}
                     </p>
-                    <p className="m-0 text-sm font-medium">
+                    <p
+                      className={cn(
+                        "m-0 text-sm",
+                        resuelto
+                          ? "text-muted-foreground line-through"
+                          : "font-medium",
+                      )}
+                    >
                       {formatARS(precio)}
+                      {cobrado && cobro
+                        ? ` · ${etiquetaMedioPago(cobro.medio_pago)}`
+                        : ""}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2">
@@ -284,7 +406,7 @@ export function GestionPeluqueria({
                       >
                         🔒 Cobrado
                       </span>
-                    ) : (
+                    ) : resuelto ? null : (
                       <>
                         <Button
                           variant="outline"
