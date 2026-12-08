@@ -28,8 +28,17 @@ import type {
 } from "@/features/reparaciones/actions/reparaciones";
 import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
 import { ESTADOS, puedeTransicionar } from "@/lib/domain/estados-reparacion";
-import { formatARS, formatFechaHora, hoyArgentina } from "@/lib/domain/formato";
-import { calcularSaldoReparacion } from "@/lib/domain/reparaciones-cobro";
+import {
+  formatARS,
+  formatFecha,
+  formatFechaHora,
+  hoyArgentina,
+} from "@/lib/domain/formato";
+import { etiquetaMedioPago } from "@/lib/domain/medios-pago";
+import {
+  calcularSaldoReparacion,
+  estadoCobroReparacion,
+} from "@/lib/domain/reparaciones-cobro";
 import { mensajeSeguimiento } from "@/lib/domain/mensajes";
 import { linkDeApp } from "@/lib/domain/origen";
 import { valoresTurnoDesdeEquipo } from "@/lib/domain/turnos";
@@ -109,10 +118,17 @@ export function DetalleReparacion({
     showToast("Equipo entregado ✓");
   }, [entregadoState]);
 
-  const { saldo } = calcularSaldoReparacion({
+  const { pagado, saldo } = calcularSaldoReparacion({
     presupuesto: equipo.presupuesto,
     cobros,
   });
+  const estadoCobro = estadoCobroReparacion({
+    presupuesto: Number(equipo.presupuesto ?? 0),
+    pagado,
+    saldo,
+  });
+  // `cobros` llega ordenado por fecha/created_at desc: el primero es el último.
+  const ultimoCobro = cobros[0];
   const totalRepuestos = repuestos.reduce(
     (acc, r) => acc + r.precio_cobrado * r.cantidad,
     0,
@@ -303,13 +319,43 @@ export function DetalleReparacion({
               </p>
             </div>
           )}
-          {equipo.precio_final != null && (
-            <div className="rounded-lg bg-green-50 px-3 py-2 text-center dark:bg-green-400/10">
-              <p className="text-xs text-muted-foreground">Cobrado</p>
-              <p className="font-bold text-green-700 dark:text-green-300">
-                {formatARS(equipo.precio_final)}
-              </p>
-            </div>
+        </div>
+
+        {/* Indicador de estado de cobro (saldo = presupuesto − cobros). */}
+        <div
+          className={cn(
+            "mt-3 rounded-lg border px-3 py-2",
+            estadoCobro === "pendiente" &&
+              "border-orange-400/40 bg-orange-50 text-orange-800 dark:bg-orange-400/10 dark:text-orange-200",
+            estadoCobro === "sena" &&
+              "border-yellow-400/40 bg-yellow-50 text-yellow-800 dark:bg-yellow-400/10 dark:text-yellow-200",
+            estadoCobro === "cobrado" &&
+              "border-green-500/30 bg-green-50 text-green-800 dark:bg-green-400/10 dark:text-green-200",
+            estadoCobro === "sin_presupuesto" &&
+              "border-border bg-muted/40 text-muted-foreground",
+          )}
+        >
+          {estadoCobro === "pendiente" && (
+            <p className="text-sm font-medium">Pendiente {formatARS(saldo)}</p>
+          )}
+          {estadoCobro === "sena" && (
+            <p className="text-sm font-medium">
+              Seña {formatARS(pagado)} · saldo {formatARS(saldo)}
+            </p>
+          )}
+          {estadoCobro === "cobrado" && (
+            <>
+              <p className="text-sm font-semibold">Cobrado</p>
+              {ultimoCobro && (
+                <p className="text-xs opacity-80">
+                  {etiquetaMedioPago(ultimoCobro.medio_pago)} ·{" "}
+                  {formatFecha(ultimoCobro.fecha)}
+                </p>
+              )}
+            </>
+          )}
+          {estadoCobro === "sin_presupuesto" && (
+            <p className="text-sm font-medium">Sin presupuesto cargado</p>
           )}
         </div>
 
@@ -593,6 +639,7 @@ export function DetalleReparacion({
                         {formatFechaHora(h.fecha)}
                       </span>
                     </div>
+
                     {h.comentario && (
                       <p className="mt-1 text-sm text-muted-foreground">
                         {h.comentario}

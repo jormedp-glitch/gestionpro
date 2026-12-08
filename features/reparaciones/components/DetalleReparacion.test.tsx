@@ -33,6 +33,22 @@ import { toast } from "@/lib/ui/toast";
 
 import { DetalleReparacion } from "./DetalleReparacion";
 import type { EquipoConCliente } from "@/features/reparaciones/data/reparaciones";
+import type { Cobro } from "@/features/cobros/data/cobros";
+
+function cobro(parcial: Partial<Cobro> & Pick<Cobro, "monto">): Cobro {
+  return {
+    id: "cobro-1",
+    negocio_id: "negocio-1",
+    cliente_id: "cliente-1",
+    turno_id: null,
+    equipo_id: "equipo-1",
+    concepto: null,
+    medio_pago: "efectivo",
+    fecha: "2026-09-25",
+    created_at: "2026-09-25T12:00:00Z",
+    ...parcial,
+  };
+}
 
 const EQUIPO: EquipoConCliente = {
   id: "equipo-1",
@@ -63,7 +79,10 @@ const EQUIPO: EquipoConCliente = {
 // Link que arma el componente con el origin de jsdom (http://localhost:3000).
 const LINK_SEGUIMIENTO = `${window.location.origin}/taller-test/seguimiento/0042?token=token-abc`;
 
-function renderDetalle(equipo: EquipoConCliente = EQUIPO) {
+function renderDetalle(
+  equipo: EquipoConCliente = EQUIPO,
+  cobros: Cobro[] = [],
+) {
   return render(
     <DetalleReparacion
       slug="taller-test"
@@ -71,7 +90,7 @@ function renderDetalle(equipo: EquipoConCliente = EQUIPO) {
       equipo={equipo}
       historial={[]}
       repuestos={[]}
-      cobros={[]}
+      cobros={cobros}
       servicios={[]}
     />,
   );
@@ -186,5 +205,45 @@ describe("DetalleReparacion (#185: reenviar/copiar link de seguimiento)", () => 
     expect(
       screen.getByRole("button", { name: /Copiar link/ }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("DetalleReparacion (presupuesto y estado de cobro)", () => {
+  const CON_PRESUPUESTO = { ...EQUIPO, presupuesto: 47000 };
+
+  it("sin cobros muestra 'Pendiente $X'", () => {
+    renderDetalle(CON_PRESUPUESTO);
+
+    expect(screen.getByText("Pendiente $47.000")).toBeInTheDocument();
+  });
+
+  it("con una seña muestra 'Seña $A · saldo $B'", () => {
+    renderDetalle(CON_PRESUPUESTO, [cobro({ monto: 20000 })]);
+
+    expect(
+      screen.getByText("Seña $20.000 · saldo $27.000"),
+    ).toBeInTheDocument();
+  });
+
+  it("cobrado muestra el medio de pago y la fecha del último cobro", () => {
+    renderDetalle(CON_PRESUPUESTO, [
+      cobro({
+        id: "cobro-nuevo",
+        monto: 47000,
+        medio_pago: "transferencia",
+        fecha: "2026-09-25",
+      }),
+    ]);
+
+    expect(screen.getByText("Cobrado")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Transferencia · 25\/09\/2026/),
+    ).toBeInTheDocument();
+  });
+
+  it("sin presupuesto no muestra deuda", () => {
+    renderDetalle({ ...EQUIPO, presupuesto: null });
+
+    expect(screen.getByText("Sin presupuesto cargado")).toBeInTheDocument();
   });
 });
