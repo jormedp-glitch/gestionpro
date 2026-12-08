@@ -397,6 +397,47 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
     );
   });
 
+  it("acepta tarjeta en un cobro de turno", async () => {
+    db.encolar("cobros", { data: null, error: null });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        turno_id: TURNO_ID,
+        monto: "12000",
+        medio_pago: "tarjeta",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ turno_id: TURNO_ID, medio_pago: "tarjeta" }),
+    );
+  });
+
+  it("acepta tarjeta en un cobro de equipo", async () => {
+    db.encolar("cobros", { data: null, error: null });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: EQUIPO_ID,
+        cliente_id: CLIENTE_ID,
+        monto: "35000",
+        medio_pago: "tarjeta",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ equipo_id: EQUIPO_ID, medio_pago: "tarjeta" }),
+    );
+  });
+
   it("sin cliente/turno/equipo no inserta nada", async () => {
     const result = await registrarCobroContexto(
       { ok: false },

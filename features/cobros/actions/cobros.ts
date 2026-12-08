@@ -45,10 +45,7 @@ const registrarCobroContextoSchema = z
     slug: z.string().min(1),
     monto: z.coerce.number().positive("Completá el monto"),
     concepto: z.string().trim().optional(),
-    medio_pago: z.enum(
-      ["efectivo", "transferencia", "mercadopago", "otro"],
-      "Medio de pago inválido",
-    ),
+    medio_pago: z.enum(MEDIOS_PAGO, "Medio de pago inválido"),
     fecha: z.string().trim().min(1, "Completá la fecha"),
     cliente_id: idOpcional,
     turno_id: idOpcional,
