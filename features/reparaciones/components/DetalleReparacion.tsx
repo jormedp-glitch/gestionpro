@@ -13,7 +13,7 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -84,7 +84,10 @@ export function DetalleReparacion({
     : undefined;
 
   // Toast del aviso "Turno creado" al agendar desde la reparación (#180).
-  const showToast = (msg: string) => toast(msg, { duration: 3000 });
+  const showToast = useCallback(
+    (msg: string) => toast(msg, { duration: 3000 }),
+    [],
+  );
 
   const [mostrarPresupuesto, setMostrarPresupuesto] = useState(false);
   const [presupuestoState, presupuestoAction, presupuestoPending] =
@@ -103,6 +106,7 @@ export function DetalleReparacion({
   // Form de entrega directa (saldo 0) para poder dispararlo desde el
   // desplegable "Cambiar estado" sin duplicar la lógica.
   const formEntregaRef = useRef<HTMLFormElement>(null);
+  const entregaManejada = useRef(false);
   const [entregadoState, entregadoAction, entregadoPending] = useActionState(
     entregarEquipo,
     { ok: false } as ActionResult,
@@ -119,13 +123,16 @@ export function DetalleReparacion({
     }
   }, [presupuestoState]);
 
-  // Entrega: al confirmarse, avisa y cierra el bloque de deuda.
+  // Entrega: al confirmarse, avisa (el diálogo se oculta por `entregadoState`).
   useEffect(() => {
-    if (!entregadoState.ok) return;
-    setMostrarEntrega(false);
-    setConfirmarDeuda(false);
+    if (!entregadoState.ok) {
+      entregaManejada.current = false;
+      return;
+    }
+    if (entregaManejada.current) return;
+    entregaManejada.current = true;
     showToast("Equipo entregado ✓");
-  }, [entregadoState]);
+  }, [entregadoState, showToast]);
 
   const { pagado, saldo } = calcularSaldoReparacion({
     presupuesto: equipo.presupuesto,
@@ -500,7 +507,7 @@ export function DetalleReparacion({
         {/* Entrega con saldo pendiente: el dueño elige cobrar y entregar,
             entregar con deuda (confirmación explícita) o cancelar. La acción
             del servidor vuelve a validar la regla con el saldo real. */}
-        {mostrarEntrega && saldo > 0 && (
+        {mostrarEntrega && saldo > 0 && !entregadoState.ok && (
           <Dialog
             open
             onOpenChange={(open) => {
@@ -568,6 +575,11 @@ export function DetalleReparacion({
                       name="comentario"
                       value={comentarioEntrega}
                     />
+                    {!entregadoState.ok && entregadoState.error && (
+                      <p className="m-0 text-sm text-red-600 dark:text-red-400">
+                        {entregadoState.error}
+                      </p>
+                    )}
                     <button
                       type="submit"
                       disabled={entregadoPending}
