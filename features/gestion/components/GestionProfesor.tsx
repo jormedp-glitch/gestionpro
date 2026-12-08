@@ -27,7 +27,9 @@ import type {
 import type { Cobro } from "@/features/cobros/data/cobros";
 import { estadoPorVencimiento } from "@/lib/domain/cuotas";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
+import { mensajeCuotaVencida } from "@/lib/domain/mensajes";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
+import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Badge } from "@/lib/ui/badge";
 import { Button, buttonVariants } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -90,6 +92,9 @@ export function GestionProfesor({
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [seccion, setSeccion] = useState<Seccion>("alumnos");
   const [busqueda, setBusqueda] = useState("");
+  const [filtroEstado, setFiltroEstado] = useState<
+    "todos" | "activo" | "vence_pronto" | "vencido"
+  >("todos");
   const [cobrarA, setCobrarA] = useState<GymAlumno | null>(null);
   const [editarAlumno, setEditarAlumno] = useState<GymAlumno | null>(null);
 
@@ -110,14 +115,50 @@ export function GestionProfesor({
     alumnos.map((a) => [a.cliente_id, a.cliente?.nombre ?? "Alumno"]),
   );
   const ultimosCobros = cobros.slice(0, 5);
+  const estadoDe = (a: GymAlumno) =>
+    estadoPorVencimiento(a.cliente?.vence ?? null, hoy);
+  const conteos = { activo: 0, vence_pronto: 0, vencido: 0 };
+  for (const alumno of alumnos) conteos[estadoDe(alumno)] += 1;
+  const prioridad = { vencido: 0, vence_pronto: 1, activo: 2 };
   const texto = busqueda.trim().toLowerCase();
-  const alumnosFiltrados = alumnos.filter((a) => {
-    if (texto === "") return true;
-    return (
-      (a.cliente?.nombre ?? "").toLowerCase().includes(texto) ||
-      (a.cliente?.telefono ?? "").includes(texto)
+  const alumnosFiltrados = alumnos
+    .filter((a) => {
+      if (filtroEstado !== "todos" && estadoDe(a) !== filtroEstado) {
+        return false;
+      }
+      if (texto === "") return true;
+      return (
+        (a.cliente?.nombre ?? "").toLowerCase().includes(texto) ||
+        (a.cliente?.telefono ?? "").includes(texto)
+      );
+    })
+    .sort((a, b) => {
+      const pa = prioridad[estadoDe(a)];
+      const pb = prioridad[estadoDe(b)];
+      if (pa !== pb) return pa - pb;
+      return (a.cliente?.vence ?? "9999-12-31").localeCompare(
+        b.cliente?.vence ?? "9999-12-31",
+      );
+    });
+
+  function recordarCuota(alumno: GymAlumno) {
+    const telefono = alumno.cliente?.telefono;
+    if (!telefono) {
+      showToast("El alumno no tiene teléfono cargado.");
+      return;
+    }
+    window.open(
+      buildWhatsAppLink(
+        telefono,
+        mensajeCuotaVencida(
+          alumno.cliente?.nombre ?? "alumno",
+          formatFecha(alumno.cliente?.vence ?? ""),
+          Number(alumno.cliente?.cuota ?? 0),
+        ),
+      ),
+      "_blank",
     );
-  });
+  }
 
   return (
     <div className="mx-auto max-w-[960px] px-4 py-6">
@@ -172,6 +213,49 @@ export function GestionProfesor({
         </div>
       ) : (
         <>
+          <div className="mb-4 grid grid-cols-3 gap-2">
+            {(
+              [
+                [
+                  "activo",
+                  "Al día",
+                  conteos.activo,
+                  "text-emerald-700 dark:text-emerald-400",
+                ],
+                [
+                  "vence_pronto",
+                  "Vence pronto",
+                  conteos.vence_pronto,
+                  "text-amber-700 dark:text-amber-400",
+                ],
+                [
+                  "vencido",
+                  "Vencidos",
+                  conteos.vencido,
+                  "text-red-600 dark:text-red-400",
+                ],
+              ] as const
+            ).map(([valor, etiqueta, cantidad, color]) => {
+              const activo = filtroEstado === valor;
+              return (
+                <button
+                  key={valor}
+                  type="button"
+                  aria-pressed={activo}
+                  onClick={() => setFiltroEstado(activo ? "todos" : valor)}
+                  className={cn(
+                    "rounded-xl border-2 p-3 text-center transition",
+                    activo ? "border-accent shadow-md" : "border-transparent",
+                    color,
+                  )}
+                >
+                  <div className="text-2xl font-bold">{cantidad}</div>
+                  <div className="mt-1 text-xs leading-tight">{etiqueta}</div>
+                </button>
+              );
+            })}
+          </div>
+
           <Input
             type="search"
             placeholder="Buscar alumno..."
@@ -280,6 +364,16 @@ export function GestionProfesor({
                       </div>
                     </div>
                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                      {(estado === "vencido" || estado === "vence_pronto") && (
+                        <button
+                          type="button"
+                          onClick={() => recordarCuota(alumno)}
+                          aria-label={`Recordar cuota de ${nombre} por WhatsApp`}
+                          className="cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
+                        >
+                          📲 Recordar cuota
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setEditarAlumno(alumno)}

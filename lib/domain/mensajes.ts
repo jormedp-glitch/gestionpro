@@ -91,6 +91,15 @@ export function mensajeSaldoPendiente(
   return `Hola ${nombre}, te recordamos que quedó un saldo pendiente de *$${saldo.toLocaleString("es-AR")}* por la reparación de tu ${equipo}. Cuando puedas podés pasarlo a abonar. ¡Gracias!`;
 }
 
+/** Recordatorio amable de cuota vencida o por vencer (profesor). */
+export function mensajeCuotaVencida(
+  nombre: string,
+  vence: string,
+  cuota: number,
+): string {
+  return `Hola ${nombre} 👋 Te recordamos que tu cuota venció el ${vence} y el monto es *$${cuota.toLocaleString("es-AR")}*. Cuando puedas podés regularizarla. ¡Gracias!`;
+}
+
 /** Confirmación de turno (fecha ya formateada dd/mm/aaaa). */
 export function mensajeTurnoConfirmado(
   negocio: string,

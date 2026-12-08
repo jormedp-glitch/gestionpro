@@ -16,6 +16,7 @@ import {
   mensajePresupuesto,
   mensajeRecordatorioRetiro,
   mensajeRecordatorioTurno,
+  mensajeCuotaVencida,
   mensajeSaldoPendiente,
   mensajeSeguimiento,
   mensajeSinReparacion,
@@ -134,5 +135,12 @@ describe("mensajes de turnos y cobro (5 eventos)", () => {
     expect(msg).toContain("saldo pendiente");
     expect(msg).toMatch(WRAPPER_MONTO);
     expect(msg).toContain("notebook Lenovo");
+  });
+
+  it("mensajeCuotaVencida: recordatorio con fecha y monto", () => {
+    const msg = mensajeCuotaVencida("Ana", "01/09/2026", 15000);
+    expect(msg).toContain("Hola Ana");
+    expect(msg).toContain("venció el 01/09/2026");
+    expect(msg).toMatch(WRAPPER_MONTO);
   });
 });

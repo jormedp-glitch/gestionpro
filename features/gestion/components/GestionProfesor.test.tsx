@@ -3,7 +3,7 @@
 // Módulo de profesor: alumnos con cuota/vence/estado, cobro en el contexto del
 // alumno y sección interna de entrenamientos (sin pestaña Cobros).
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -31,6 +31,7 @@ import {
   actualizarAlumno,
   eliminarAlumno,
 } from "@/features/gym/actions/alumnos";
+import { toast } from "@/lib/ui/toast";
 import type {
   GymAlumno,
   GymAsignacion,
@@ -124,6 +125,13 @@ function renderModulo(
   );
 }
 
+/** Botón "Cobrar" de la tarjeta del alumno indicado. */
+function cobrarDe(nombre: string) {
+  const card = screen.getByText(nombre).closest(".rounded-xl");
+  if (!card) throw new Error(`No se encontró la tarjeta de ${nombre}`);
+  return within(card as HTMLElement).getByRole("button", { name: /Cobrar/ });
+}
+
 describe("GestionProfesor", () => {
   it("lista alumnos con cuota, vence y estado derivado", () => {
     renderModulo();
@@ -132,7 +140,7 @@ describe("GestionProfesor", () => {
     expect(screen.getByText("Beto")).toBeInTheDocument();
     expect(screen.getByText(/10\/10\/2026/)).toBeInTheDocument();
     expect(screen.getByText(/01\/09\/2026/)).toBeInTheDocument();
-    expect(screen.getByText("Al día")).toBeInTheDocument();
+    expect(screen.getAllByText("Al día").length).toBeGreaterThan(0);
     expect(screen.getByText("Vencido")).toBeInTheDocument();
     expect(screen.getByText("$15.000")).toBeInTheDocument();
     expect(screen.getAllByText("Cada mes")).toHaveLength(2);
@@ -142,7 +150,7 @@ describe("GestionProfesor", () => {
     const user = userEvent.setup();
     renderModulo();
 
-    await user.click(screen.getAllByRole("button", { name: /Cobrar/ })[0]);
+    await user.click(cobrarDe("Ana"));
 
     expect(screen.getByText("💵 Registrar cobro")).toBeInTheDocument();
     // Cero tipeo: cuota + plan del alumno viajan como valores iniciales.
@@ -157,7 +165,7 @@ describe("GestionProfesor", () => {
     vi.mocked(registrarCobro).mockImplementation(async () => ({ ok: true }));
     renderModulo();
 
-    await user.click(screen.getAllByRole("button", { name: /Cobrar/ })[0]);
+    await user.click(cobrarDe("Ana"));
     await user.click(screen.getByRole("button", { name: "Guardar" }));
 
     expect(
@@ -204,8 +212,13 @@ describe("GestionProfesor", () => {
 
     const links = screen.getAllByRole("link", { name: /Asignar rutina/ });
     expect(links).toHaveLength(2);
-    expect(links[0]).toHaveAttribute("href", "/profe-test/gym/alumnos/c1");
-    expect(links[1]).toHaveAttribute("href", "/profe-test/gym/alumnos/c2");
+    const hrefs = links.map((l) => l.getAttribute("href"));
+    expect(hrefs).toEqual(
+      expect.arrayContaining([
+        "/profe-test/gym/alumnos/c1",
+        "/profe-test/gym/alumnos/c2",
+      ]),
+    );
   });
 
   it("muestra la rutina asignada y la sesión actual", () => {
@@ -286,5 +299,80 @@ describe("GestionProfesor", () => {
     await waitFor(() => expect(eliminarAlumno).toHaveBeenCalled());
     expect(confirmSpy).toHaveBeenCalled();
     confirmSpy.mockRestore();
+  });
+
+  it("muestra contadores por estado y filtra vencidos", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    expect(
+      within(screen.getByRole("button", { name: /Al día/ })).getByText("1"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("button", { name: /Vencidos/ })).getByText("1"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Vencidos/ }));
+
+    expect(screen.getByText("Beto")).toBeInTheDocument();
+    expect(screen.queryByText("Ana")).not.toBeInTheDocument();
+  });
+
+  it("ordena vencidos primero y al día después", () => {
+    renderModulo();
+
+    const beto = screen.getByText("Beto");
+    const ana = screen.getByText("Ana");
+    expect(
+      beto.compareDocumentPosition(ana) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("recordar cuota sin teléfono avisa por toast", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Recordar cuota de Beto por WhatsApp",
+      }),
+    );
+
+    expect(toast).toHaveBeenCalledWith("El alumno no tiene teléfono cargado.", {
+      duration: 3000,
+    });
+  });
+
+  it("recordar cuota abre WhatsApp con el mensaje listo", async () => {
+    const user = userEvent.setup();
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    renderModulo([
+      {
+        ...ALUMNOS[0],
+        cliente_id: "c3",
+        cliente: {
+          nombre: "Caro",
+          telefono: "11 9999-0000",
+          email: null,
+          plan: "Mensual",
+          cuota: 15000,
+          vence: "2026-09-30",
+          estado: "activo",
+          frecuencia_unidad: "mes",
+          frecuencia_intervalo: 1,
+        },
+      },
+    ]);
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Recordar cuota de Caro por WhatsApp",
+      }),
+    );
+
+    expect(openSpy).toHaveBeenCalled();
+    const url = decodeURIComponent(String(openSpy.mock.calls[0][0]));
+    expect(url).toContain("venció el 30/09/2026");
+    openSpy.mockRestore();
   });
 });
