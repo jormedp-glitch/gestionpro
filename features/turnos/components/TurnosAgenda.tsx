@@ -35,7 +35,7 @@ import {
   esTipoTurno,
 } from "@/lib/domain/turnos";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
-import { formatFecha } from "@/lib/domain/formato";
+import { formatFecha, formatHora } from "@/lib/domain/formato";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
 import { EmptyState } from "@/lib/ui/empty-state";
@@ -293,7 +293,9 @@ export function TurnosAgenda({
               className="flex flex-col gap-2 border-b border-border/60 px-4 py-4 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
-                <span className="mr-3 font-bold text-accent-ink">{t.hora}</span>
+                <span className="mr-3 font-bold text-accent-ink">
+                  {formatHora(t.hora)}
+                </span>
                 {esTarea && tipo ? (
                   <>
                     <span
@@ -358,7 +360,7 @@ export function TurnosAgenda({
                             negocioNombre,
                             t.cliente_nombre || "cliente",
                             formatFecha(t.fecha),
-                            t.hora,
+                            formatHora(t.hora),
                           ),
                         ),
                         "_blank",

@@ -11,7 +11,7 @@ import { mensajeCobro } from "@/lib/domain/mensajes";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { agruparTurnosPorDia } from "@/lib/domain/agenda";
 import { claseEstadoTurno } from "@/lib/domain/estados-turno";
-import { formatARS, formatFecha } from "@/lib/domain/formato";
+import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
 import { cn } from "@/lib/ui/utils";
@@ -107,7 +107,7 @@ export function DashboardResumen({
               >
                 <div>
                   <span className="mr-3 font-bold text-accent-ink">
-                    {t.hora}
+                    {formatHora(t.hora)}
                   </span>
                   {/* Mismo criterio que la agenda (#179): 📌 compromiso interno
                       sin teléfono, 👤 con teléfono para avisar. */}

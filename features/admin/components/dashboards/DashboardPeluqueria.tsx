@@ -17,7 +17,7 @@ import {
   diasEntreFechas,
   sumarDias,
 } from "@/lib/domain/agenda";
-import { formatARS, formatFecha } from "@/lib/domain/formato";
+import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import {
   mensajeReactivacion,
   mensajeTurnoConfirmado,
@@ -151,7 +151,7 @@ export function DashboardPeluqueria({
           negocioNombre,
           turno.cliente_nombre || "cliente",
           formatFecha(turno.fecha),
-          turno.hora,
+          formatHora(turno.hora),
         ),
       ),
       "_blank",
@@ -269,7 +269,7 @@ export function DashboardPeluqueria({
                 <div className="min-w-0">
                   <div className="text-sm font-medium">
                     <span className="mr-2 font-bold text-accent-ink">
-                      {turno.hora}
+                      {formatHora(turno.hora)}
                     </span>
                     {turno.cliente_nombre || "Cliente"} · {turno.servicio}
                   </div>

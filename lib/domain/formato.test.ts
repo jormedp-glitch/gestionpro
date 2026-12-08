@@ -4,7 +4,7 @@
 // Assert regex donde el formato ICU varía por entorno (sin dependencia TZ).
 
 import { describe, it, expect } from "vitest";
-import { formatARS, formatFecha, formatFechaHora } from "./formato";
+import { formatARS, formatFecha, formatFechaHora, formatHora } from "./formato";
 
 describe("formatARS", () => {
   it("formatea montos positivos con separador de miles", () => {
@@ -40,5 +40,24 @@ describe("formatFechaHora", () => {
     expect(salida).toMatch(/^\d{2}\/\d{2}\/\d{4}.*\d{2}:\d{2}/);
     expect(salida).toContain("03/09/2026");
     expect(salida).toContain("10:30");
+  });
+});
+
+describe("formatHora", () => {
+  it.each([
+    ["14:00:00", "14:00"], // `turnos.hora` (time) llega con segundos
+    ["14:00", "14:00"], // ya normalizada
+    ["09:05:30", "09:05"],
+    ["9:05", "09:05"],
+  ])("formatHora(%j) → %s", (entrada, esperado) => {
+    expect(formatHora(entrada)).toBe(esperado);
+  });
+
+  it("devuelve vacío cuando no hay hora", () => {
+    expect(formatHora("")).toBe("");
+  });
+
+  it("devuelve el valor original si no tiene forma de hora", () => {
+    expect(formatHora("sin hora")).toBe("sin hora");
   });
 });

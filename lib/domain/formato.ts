@@ -17,6 +17,19 @@ export function formatFecha(iso: string): string {
 }
 
 /**
+ * Hora "HH:MM" a partir de "HH:MM" o "HH:MM:SS". La columna `turnos.hora` es
+ * `time` y Supabase la devuelve con segundos ("14:00:00"); la agenda y el
+ * dashboard solo muestran horas y minutos. Un valor que no empieza con HH:MM se
+ * devuelve tal cual para no romper la vista.
+ */
+export function formatHora(hora: string): string {
+  if (!hora) return "";
+  const match = /^(\d{1,2}):(\d{2})/.exec(hora.trim());
+  if (!match) return hora;
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
+}
+
+/**
  * Fecha de hoy en America/Argentina/Buenos_Aires como YYYY-MM-DD.
  * `toISOString()` usa UTC: después de las 21:00 locales devuelve el día
  * siguiente y corre "Hoy"/"Mañana" y las ventanas de 7 días. Este helper evita

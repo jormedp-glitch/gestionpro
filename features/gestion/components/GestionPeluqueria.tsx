@@ -20,7 +20,7 @@ import { RegistrarCobroContextoModal } from "@/features/cobros/components/Regist
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import type { Cobro } from "@/features/cobros/data/cobros";
-import { formatARS, formatFecha } from "@/lib/domain/formato";
+import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
@@ -247,7 +247,7 @@ export function GestionPeluqueria({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-accent-ink">
-                        {turno.hora}
+                        {formatHora(turno.hora)}
                       </span>
                       <span className="truncate font-medium">
                         {turno.cliente_nombre}

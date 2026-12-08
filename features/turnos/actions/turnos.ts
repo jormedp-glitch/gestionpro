@@ -17,7 +17,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 import { mensajeTurnoConfirmado } from "@/lib/domain/mensajes";
-import { formatFecha } from "@/lib/domain/formato";
+import { formatFecha, formatHora } from "@/lib/domain/formato";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import {
   fechasHastaPorDias,
@@ -266,7 +266,7 @@ export async function crearTurno(
         negocio.nombre,
         input.cliente_nombre?.trim() || "cliente",
         formatFecha(fechasSerie[0]),
-        input.hora,
+        formatHora(input.hora),
       ),
     );
   }
@@ -368,7 +368,7 @@ export async function actualizarTurno(
         negocio.nombre,
         input.cliente_nombre?.trim() || "cliente",
         formatFecha(input.fecha),
-        input.hora,
+        formatHora(input.hora),
       ),
     );
   }
