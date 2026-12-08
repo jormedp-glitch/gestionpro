@@ -69,11 +69,15 @@ let db: SupabaseMock;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // "Hoy" fijo en Argentina (2026-09-25): las fechas de los tests son futuras
+  // salvo los casos que prueban explícitamente turnos pasados.
+  vi.useFakeTimers({ now: new Date("2026-09-25T12:00:00.000Z") });
   db = prepararMockSupabase(mockFrom);
   mockRequireNegocio.mockResolvedValue(NEGOCIO);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -516,8 +520,18 @@ describe("cancelarTurno y marcarNoAsistio (#190 · estados)", () => {
     expect(mockRevalidatePath).toHaveBeenCalledWith("/taller-test");
   });
 
-  it("cancelarTurno con alcance=serie actualiza toda la serie scopeada al negocio", async () => {
-    db.encolar("turnos", { data: null, error: null });
+  it("cancelarTurno con alcance=serie cancela solo los turnos vigentes de hoy en adelante", async () => {
+    db.encolar("turnos", {
+      data: [
+        { id: "pasado", fecha: "2026-09-01", estado: "confirmado" },
+        { id: "completado", fecha: "2026-10-02", estado: "completado" },
+        { id: "no-asistio", fecha: "2026-10-09", estado: "no_asistio" },
+        { id: "futuro", fecha: "2026-10-16", estado: "confirmado" },
+        { id: "futuro2", fecha: "2026-10-23", estado: "confirmado" },
+      ],
+      error: null,
+    });
+    db.encolar("turnos", { data: null, error: null }); // update
     const serieId = "33333333-3333-4333-8333-333333333333";
 
     const result = await cancelarTurno(
@@ -531,11 +545,38 @@ describe("cancelarTurno y marcarNoAsistio (#190 · estados)", () => {
     );
 
     expect(result).toEqual({ ok: true });
-    const consulta = db.consultas("turnos")[0];
-    expect(consulta.update).toHaveBeenCalledWith({ estado: "cancelado" });
-    expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
-    expect(consulta.eq).toHaveBeenCalledWith("serie_id", serieId);
-    expect(consulta.eq).not.toHaveBeenCalledWith("id", "turno-1");
+    const select = db.consultas("turnos")[0];
+    expect(select.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
+    expect(select.eq).toHaveBeenCalledWith("serie_id", serieId);
+
+    const update = db.consultas("turnos")[1];
+    expect(update.update).toHaveBeenCalledWith({ estado: "cancelado" });
+    expect(update.in).toHaveBeenCalledWith("id", ["futuro", "futuro2"]);
+    expect(update.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
+  });
+
+  it("si no hay turnos vigentes en la serie no actualiza nada", async () => {
+    db.encolar("turnos", {
+      data: [
+        { id: "pasado", fecha: "2026-09-01", estado: "confirmado" },
+        { id: "completado", fecha: "2026-10-02", estado: "completado" },
+      ],
+      error: null,
+    });
+    const serieId = "33333333-3333-4333-8333-333333333333";
+
+    const result = await cancelarTurno(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        turno_id: "turno-1",
+        alcance: "serie",
+        serie_id: serieId,
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("turnos")).toHaveLength(1); // solo el select
   });
 
   it("marcarNoAsistio pasa el estado a no_asistio, scopeado al negocio", async () => {

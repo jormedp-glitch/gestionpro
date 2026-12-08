@@ -17,7 +17,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 import { mensajeTurnoConfirmado } from "@/lib/domain/mensajes";
-import { formatFecha, formatHora } from "@/lib/domain/formato";
+import { formatFecha, formatHora, hoyArgentina } from "@/lib/domain/formato";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import {
   fechasHastaPorDias,
@@ -26,8 +26,7 @@ import {
   MAX_REPETICIONES,
 } from "@/lib/domain/agenda";
 import { ultimoDiaMes } from "@/lib/domain/caja";
-import { TIPOS_TURNO } from "@/lib/domain/turnos";
-
+import { TIPOS_TURNO, esCancelableEnSerie } from "@/lib/domain/turnos";
 export type TurnoActionResult = {
   ok: boolean;
   error?: string;
@@ -397,20 +396,50 @@ export async function cancelarTurno(
     return { ok: false, error: "La serie no es válida." };
   }
 
-  const consulta =
-    alcance === "serie" && serieId
-      ? supabase
-          .from("turnos")
-          .update({ estado: "cancelado" })
-          .eq("negocio_id", negocio.id)
-          .eq("serie_id", serieId)
-      : supabase
-          .from("turnos")
-          .update({ estado: "cancelado" })
-          .eq("id", turnoId)
-          .eq("negocio_id", negocio.id);
+  if (alcance === "serie" && serieId) {
+    // Solo se cancelan los turnos vigentes de hoy en adelante: los pasados y
+    // los ya resueltos (completado / no_asistio) quedan intactos.
+    const { data: serie, error: errorSerie } = await supabase
+      .from("turnos")
+      .select("id, fecha, estado")
+      .eq("negocio_id", negocio.id)
+      .eq("serie_id", serieId);
+    if (errorSerie) {
+      console.error("[cancelarTurno] serie:", errorSerie.message);
+      return { ok: false, error: "No se pudo cancelar la serie." };
+    }
+    const hoy = hoyArgentina();
+    const ids = (
+      (serie ?? []) as Array<{
+        id: string;
+        fecha: string;
+        estado: string | null;
+      }>
+    )
+      .filter((turno) => esCancelableEnSerie(turno.fecha, turno.estado, hoy))
+      .map((turno) => turno.id);
 
-  const { error } = await consulta;
+    if (ids.length > 0) {
+      const { error } = await supabase
+        .from("turnos")
+        .update({ estado: "cancelado" })
+        .in("id", ids)
+        .eq("negocio_id", negocio.id);
+      if (error) {
+        console.error("[cancelarTurno] update serie:", error.message);
+        return { ok: false, error: "No se pudo cancelar la serie." };
+      }
+    }
+
+    revalidatePath(`/${slug}`);
+    return { ok: true };
+  }
+
+  const { error } = await supabase
+    .from("turnos")
+    .update({ estado: "cancelado" })
+    .eq("id", turnoId)
+    .eq("negocio_id", negocio.id);
   if (error) {
     console.error("[cancelarTurno] update:", error.message);
     return { ok: false, error: "No se pudo cancelar el turno." };

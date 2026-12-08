@@ -35,6 +35,19 @@ export function esTipoTurno(valor: string): valor is TipoTurno {
 }
 
 /**
+ * Un turno de una serie se cancela en bloque solo si es de hoy en adelante y
+ * no está resuelto (completado / no_asistio). Los turnos pasados no se tocan.
+ * `hoy` llega en fecha argentina (YYYY-MM-DD).
+ */
+export function esCancelableEnSerie(
+  fecha: string,
+  estado: string | null | undefined,
+  hoy: string,
+): boolean {
+  return fecha >= hoy && estado !== "completado" && estado !== "no_asistio";
+}
+
+/**
  * Arma los valores iniciales del alta de turno desde el equipo: cliente y
  * teléfono salen del join; el servicio describe el retiro/entrega (sin
  * espacios dobles cuando falta marca/modelo) y las notas referencian el

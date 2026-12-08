@@ -5,7 +5,7 @@
 // servicio/notas describen el retiro/entrega y el número de orden.
 
 import { describe, expect, it } from "vitest";
-import { valoresTurnoDesdeEquipo } from "./turnos";
+import { esCancelableEnSerie, valoresTurnoDesdeEquipo } from "./turnos";
 
 describe("valoresTurnoDesdeEquipo", () => {
   it("con cliente completo toma nombre y teléfono del join", () => {
@@ -57,5 +57,21 @@ describe("valoresTurnoDesdeEquipo", () => {
       servicio: "Retiro/Entrega PC / Desktop",
       notas: "Reparación 0044",
     });
+  });
+});
+
+describe("esCancelableEnSerie", () => {
+  const HOY = "2026-09-25";
+
+  it("cancela turnos de hoy en adelante que no estén resueltos", () => {
+    expect(esCancelableEnSerie(HOY, "confirmado", HOY)).toBe(true);
+    expect(esCancelableEnSerie("2026-10-02", "confirmado", HOY)).toBe(true);
+    expect(esCancelableEnSerie("2026-10-09", null, HOY)).toBe(true);
+  });
+
+  it("no toca turnos pasados ni completados/no_asistio", () => {
+    expect(esCancelableEnSerie("2026-09-01", "confirmado", HOY)).toBe(false);
+    expect(esCancelableEnSerie("2026-10-02", "completado", HOY)).toBe(false);
+    expect(esCancelableEnSerie("2026-10-09", "no_asistio", HOY)).toBe(false);
   });
 });
