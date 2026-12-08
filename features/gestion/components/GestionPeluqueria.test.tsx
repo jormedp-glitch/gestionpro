@@ -140,6 +140,7 @@ describe("GestionPeluqueria", () => {
     renderModulo();
 
     expect(screen.getByText("🔒 Cobrado")).toBeInTheDocument();
+    expect(screen.getByText(/\$12\.000 · Efectivo/)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Editar/ })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: /Cobrar/ })).toHaveLength(2);
   });
