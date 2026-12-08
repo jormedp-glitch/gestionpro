@@ -32,7 +32,11 @@ import {
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
-import { cambiarEstado, entregarEquipo } from "./reparaciones";
+import {
+  cambiarEstado,
+  entregarEquipo,
+  registrarCobroReparacion,
+} from "./reparaciones";
 
 const NEGOCIO = {
   id: "negocio-1",
@@ -180,6 +184,89 @@ describe("entregarEquipo · regla de saldo", () => {
     );
 
     expect(result).toEqual({ ok: true });
+  });
+});
+
+describe("registrarCobroReparacion · señas y saldo", () => {
+  it("registra una seña parcial con el concepto y el equipo", async () => {
+    encolarLectura(EQUIPO, []);
+    db.encolar("cobros", { data: null, error: null }); // insert
+
+    const result = await registrarCobroReparacion(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "20000",
+        medio_pago: "transferencia",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("cobros")[1].insert).toHaveBeenCalledWith({
+      negocio_id: "negocio-1",
+      cliente_id: "cliente-1",
+      equipo_id: "equipo-1",
+      monto: 20000,
+      concepto: "Reparación N° 0001",
+      medio_pago: "transferencia",
+      fecha: "2026-09-25",
+    });
+  });
+
+  it("registra el saldo completo restante", async () => {
+    encolarLectura(EQUIPO, [{ monto: 20000 }]);
+    db.encolar("cobros", { data: null, error: null });
+
+    const result = await registrarCobroReparacion(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "27000",
+        medio_pago: "efectivo",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("cobros")[1].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ monto: 27000 }),
+    );
+  });
+
+  it("rechaza un monto mayor al saldo pendiente", async () => {
+    encolarLectura(EQUIPO, [{ monto: 20000 }]);
+
+    const result = await registrarCobroReparacion(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "30000",
+        medio_pago: "efectivo",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("saldo pendiente");
+    expect(db.consultas("cobros")).toHaveLength(1); // solo el select
+  });
+
+  it("rechaza cobrar cuando no hay saldo", async () => {
+    encolarLectura(EQUIPO, [{ monto: 47000 }]);
+
+    const result = await registrarCobroReparacion(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "1000",
+        medio_pago: "efectivo",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("No hay saldo");
   });
 });
 

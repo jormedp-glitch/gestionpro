@@ -19,6 +19,7 @@ vi.mock("@/features/reparaciones/actions/reparaciones", () => ({
   eliminarRepuesto: vi.fn(),
   entregarEquipo: vi.fn(),
   guardarPresupuesto: vi.fn(),
+  registrarCobroReparacion: vi.fn(),
   cambiarEstado: vi.fn(),
 }));
 // El modal de turno importa ambas acciones (#190): se mockean las dos para
@@ -32,6 +33,7 @@ vi.mock("@/lib/ui/toast", () => ({ toast: vi.fn(), Toaster: () => null }));
 import { toast } from "@/lib/ui/toast";
 
 import { DetalleReparacion } from "./DetalleReparacion";
+import { registrarCobroReparacion } from "@/features/reparaciones/actions/reparaciones";
 import type { EquipoConCliente } from "@/features/reparaciones/data/reparaciones";
 import type { Cobro } from "@/features/cobros/data/cobros";
 
@@ -245,5 +247,49 @@ describe("DetalleReparacion (presupuesto y estado de cobro)", () => {
     renderDetalle({ ...EQUIPO, presupuesto: null });
 
     expect(screen.getByText("Sin presupuesto cargado")).toBeInTheDocument();
+  });
+});
+
+describe("DetalleReparacion (botón Cobrar)", () => {
+  it("abre el cobro con el saldo y permite registrar una seña", async () => {
+    const user = userEvent.setup();
+    let enviado: FormData | null = null;
+    vi.mocked(registrarCobroReparacion).mockImplementation(
+      async (_prev: unknown, formData: FormData) => {
+        enviado = formData;
+        return { ok: true };
+      },
+    );
+
+    renderDetalle({ ...EQUIPO, presupuesto: 47000 });
+
+    await user.click(screen.getByRole("button", { name: /💵 Cobrar/ }));
+
+    const monto = screen.getByLabelText("Monto a cobrar");
+    expect(monto).toHaveValue(47000);
+
+    await user.clear(monto);
+    await user.type(monto, "20000");
+    await user.selectOptions(
+      screen.getByLabelText("Medio de pago"),
+      "transferencia",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Cobrar" }));
+
+    await waitFor(() => expect(registrarCobroReparacion).toHaveBeenCalled());
+    const datos = enviado as FormData | null;
+    expect(datos).not.toBeNull();
+    expect(datos?.get("equipo_id")).toBe("equipo-1");
+    expect(datos?.get("monto")).toBe("20000");
+    expect(datos?.get("medio_pago")).toBe("transferencia");
+  });
+
+  it("no muestra Cobrar cuando el saldo es 0", () => {
+    renderDetalle({ ...EQUIPO, presupuesto: 47000 }, [cobro({ monto: 47000 })]);
+
+    expect(
+      screen.queryByRole("button", { name: /💵 Cobrar/ }),
+    ).not.toBeInTheDocument();
   });
 });

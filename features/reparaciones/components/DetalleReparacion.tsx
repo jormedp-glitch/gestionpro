@@ -49,6 +49,7 @@ import { Input } from "@/lib/ui/input";
 import { toast, Toaster } from "@/lib/ui/toast";
 import { cn } from "@/lib/ui/utils";
 import { CambiarEstadoForm } from "./CambiarEstadoForm";
+import { CobrarReparacionModal } from "./CobrarReparacionModal";
 import type {
   EquipoConCliente,
   HistorialReparacion,
@@ -94,6 +95,7 @@ export function DetalleReparacion({
     { ok: false } as ActionResult,
   );
 
+  const [mostrarCobro, setMostrarCobro] = useState(false);
   const [mostrarEntrega, setMostrarEntrega] = useState(false);
   const [entregadoState, entregadoAction, entregadoPending] = useActionState(
     entregarEquipo,
@@ -360,6 +362,15 @@ export function DetalleReparacion({
         </div>
 
         <div className="mt-3 flex flex-wrap gap-2">
+          {saldo > 0 && (
+            <button
+              type="button"
+              onClick={() => setMostrarCobro(true)}
+              className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              💵 Cobrar
+            </button>
+          )}
           {/* El presupuesto se puede cargar/enviar mientras la transición a
               presupuesto_enviado esté permitida. Si ya vino prefillado desde
               el servicio, se muestra igual para poder enviarlo. */}
@@ -664,6 +675,18 @@ export function DetalleReparacion({
             clienteId: equipo.cliente_id ?? "",
           }}
           onClose={() => setMostrarAgendar(false)}
+          onToast={showToast}
+        />
+      )}
+
+      {/* Cobro de una seña o del saldo, sin cambiar el estado del equipo. */}
+      {mostrarCobro && (
+        <CobrarReparacionModal
+          slug={slug}
+          equipoId={equipo.id}
+          saldo={saldo}
+          numeroOrden={equipo.numero_orden}
+          onClose={() => setMostrarCobro(false)}
           onToast={showToast}
         />
       )}

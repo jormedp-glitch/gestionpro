@@ -32,10 +32,13 @@ import {
   mensajePresupuesto,
   mensajeSinReparacion,
 } from "@/lib/domain/mensajes";
+import { MEDIOS_PAGO_CARGA } from "@/lib/domain/medios-pago";
 import {
   calcularSaldoReparacion,
+  conceptoReparacion,
   puedeEntregarConSaldo,
 } from "@/lib/domain/reparaciones-cobro";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 
 export type ActionResult = { ok: boolean; error?: string };
@@ -116,6 +119,13 @@ const entregarEquipoSchema = z.object({
   comentario: z.string().trim().optional(),
   // "1" = el dueño confirmó explícitamente "Entregar con deuda".
   con_deuda: z.string().optional(),
+});
+
+const cobroReparacionSchema = z.object({
+  slug: z.string().min(1),
+  equipo_id: z.string().min(1),
+  monto: z.coerce.number().positive("Ingresá un monto válido"),
+  medio_pago: z.enum(MEDIOS_PAGO_CARGA, "Medio de pago inválido"),
 });
 
 /** Revalida las rutas del feature tras una mutación (R9). */
@@ -474,6 +484,67 @@ export async function eliminarRepuesto(formData: FormData): Promise<void> {
   }
 
   revalidarReparaciones(slug, equipo.id);
+}
+
+/**
+ * Registra un cobro imputado a la reparación (equipo_id) SIN cambiar el estado:
+ * sirve tanto para una seña como para el saldo final. El monto no puede superar
+ * el saldo (presupuesto − Σ cobros del equipo) y el concepto es uniforme.
+ */
+export async function registrarCobroReparacion(
+  _prev: ActionResult,
+  formData: FormData,
+): Promise<ActionResult> {
+  const parsed = cobroReparacionSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { ok: false, error: "Revisá el monto y el medio de pago." };
+  }
+  const input = parsed.data;
+  const negocio = await requireNegocio(input.slug);
+  const supabase = await createClient();
+
+  const equipo = await getEquipoPorId(negocio.id, input.equipo_id);
+  if (!equipo) return { ok: false, error: "Reparación no encontrada." };
+
+  const { data: cobros, error: errorCobros } = await supabase
+    .from("cobros")
+    .select("monto")
+    .eq("negocio_id", negocio.id)
+    .eq("equipo_id", input.equipo_id);
+  if (errorCobros) {
+    console.error("[registrarCobroReparacion] cobros:", errorCobros.message);
+    return { ok: false, error: "No se pudo verificar el saldo." };
+  }
+  const { saldo } = calcularSaldoReparacion({
+    presupuesto: equipo.presupuesto,
+    cobros: (cobros ?? []) as { monto: number }[],
+  });
+  if (saldo <= 0) {
+    return { ok: false, error: "No hay saldo pendiente." };
+  }
+  if (input.monto > saldo) {
+    return {
+      ok: false,
+      error: `El monto supera el saldo pendiente de $${saldo}.`,
+    };
+  }
+
+  const { error } = await supabase.from("cobros").insert({
+    negocio_id: negocio.id,
+    cliente_id: equipo.cliente_id ?? null,
+    equipo_id: equipo.id,
+    monto: input.monto,
+    concepto: conceptoReparacion(equipo.numero_orden),
+    medio_pago: input.medio_pago,
+    fecha: hoyArgentina(),
+  });
+  if (error) {
+    console.error("[registrarCobroReparacion] insert:", error.message);
+    return { ok: false, error: "No se pudo registrar el cobro." };
+  }
+
+  revalidarReparaciones(input.slug, input.equipo_id);
+  return { ok: true };
 }
 
 /**
