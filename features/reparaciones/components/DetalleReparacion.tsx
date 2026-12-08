@@ -390,7 +390,7 @@ export function DetalleReparacion({
               onClick={() => setCobroModo("cobro")}
               className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              💵 Cobrar
+              {equipo.estado === "entregado" ? "💵 Cobrar saldo" : "💵 Cobrar"}
             </button>
           )}
           {/* El presupuesto se puede cargar/enviar mientras la transición a

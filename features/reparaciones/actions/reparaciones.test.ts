@@ -269,6 +269,26 @@ describe("registrarCobroReparacion · señas y saldo", () => {
     expect(result.ok).toBe(false);
     expect(result.error).toContain("No hay saldo");
   });
+
+  it("permite cobrar el saldo de un equipo ya entregado", async () => {
+    encolarLectura({ ...EQUIPO, estado: "entregado" }, [{ monto: 20000 }]);
+    db.encolar("cobros", { data: null, error: null });
+
+    const result = await registrarCobroReparacion(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "27000",
+        medio_pago: "efectivo",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("cobros")[1].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ monto: 27000 }),
+    );
+  });
 });
 
 describe("cobrarYEntregar · un solo cobro + entrega", () => {

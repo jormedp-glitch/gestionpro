@@ -298,6 +298,16 @@ describe("DetalleReparacion (botón Cobrar)", () => {
       screen.queryByRole("button", { name: /💵 Cobrar/ }),
     ).not.toBeInTheDocument();
   });
+
+  it("un equipo entregado con saldo muestra 'Cobrar saldo'", () => {
+    renderDetalle({ ...EQUIPO, estado: "entregado", presupuesto: 47000 }, [
+      cobro({ monto: 20000 }),
+    ]);
+
+    expect(
+      screen.getByRole("button", { name: /Cobrar saldo/ }),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("DetalleReparacion (flujo de entrega)", () => {
