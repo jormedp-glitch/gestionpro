@@ -16,6 +16,7 @@ import {
 } from "@/lib/domain/cuotas";
 import { MEDIOS_PAGO } from "@/lib/domain/medios-pago";
 import { hoyArgentina } from "@/lib/domain/formato";
+import { calcularSaldoReparacion } from "@/lib/domain/reparaciones-cobro";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -259,7 +260,81 @@ export async function registrarCobroContexto(
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
 
+  // Turno: debe existir en el negocio, no estar cancelado/no asistido y no
+  // tener ya un cobro. La UI lo evita; el servidor también.
+  if (input.turno_id) {
+    const { data: turno, error: errorTurno } = await supabase
+      .from("turnos")
+      .select("estado")
+      .eq("id", input.turno_id)
+      .eq("negocio_id", negocio.id)
+      .maybeSingle<{ estado: string | null }>();
+    if (errorTurno || !turno) {
+      return { ok: false, error: "No se encontró el turno." };
+    }
+    if (turno.estado === "cancelado") {
+      return { ok: false, error: "No se puede cobrar un turno cancelado." };
+    }
+    if (turno.estado === "no_asistio") {
+      return { ok: false, error: "No se puede cobrar un turno no asistido." };
+    }
+    const { data: cobrosTurno, error: errorCobrosTurno } = await supabase
+      .from("cobros")
+      .select("id")
+      .eq("turno_id", input.turno_id)
+      .eq("negocio_id", negocio.id)
+      .limit(1);
+    if (errorCobrosTurno) {
+      return { ok: false, error: "No se pudo verificar el turno." };
+    }
+    if ((cobrosTurno ?? []).length > 0) {
+      return { ok: false, error: "Este turno ya está cobrado." };
+    }
+  }
+
+  // Equipo: debe pertenecer al negocio y el monto no puede superar el saldo.
+  if (input.equipo_id) {
+    const { data: equipo, error: errorEquipo } = await supabase
+      .from("equipos")
+      .select("id, presupuesto")
+      .eq("id", input.equipo_id)
+      .eq("negocio_id", negocio.id)
+      .maybeSingle<{ id: string; presupuesto: number | null }>();
+    if (errorEquipo || !equipo) {
+      return { ok: false, error: "No se encontró el equipo." };
+    }
+    const { data: cobrosEquipo, error: errorCobrosEquipo } = await supabase
+      .from("cobros")
+      .select("monto")
+      .eq("equipo_id", input.equipo_id)
+      .eq("negocio_id", negocio.id);
+    if (errorCobrosEquipo) {
+      return { ok: false, error: "No se pudo verificar el saldo." };
+    }
+    const { saldo } = calcularSaldoReparacion({
+      presupuesto: equipo.presupuesto,
+      cobros: (cobrosEquipo ?? []) as { monto: number }[],
+    });
+    if (input.monto > saldo) {
+      return { ok: false, error: "El monto supera el saldo pendiente." };
+    }
+  }
+
+  // Cliente: debe pertenecer al negocio.
+  if (input.cliente_id) {
+    const { data: cliente, error: errorCliente } = await supabase
+      .from("clientes")
+      .select("id")
+      .eq("id", input.cliente_id)
+      .eq("negocio_id", negocio.id)
+      .maybeSingle<{ id: string }>();
+    if (errorCliente || !cliente) {
+      return { ok: false, error: "No se encontró el cliente." };
+    }
+  }
+
   const { error } = await supabase.from("cobros").insert({
+    ...(input.cobro_id ? { id: input.cobro_id } : {}),
     negocio_id: negocio.id,
     cliente_id: input.cliente_id ?? null,
     turno_id: input.turno_id ?? null,
@@ -269,6 +344,9 @@ export async function registrarCobroContexto(
     medio_pago: input.medio_pago,
     fecha: input.fecha,
   });
+  if (error?.code === "23505") {
+    return { ok: false, error: "Ese cobro ya se registró" };
+  }
   if (error) {
     console.error("[registrarCobroContexto] insert:", error.message);
     return { ok: false, error: "No se pudo registrar el cobro." };

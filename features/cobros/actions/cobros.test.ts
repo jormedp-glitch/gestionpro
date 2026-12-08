@@ -337,8 +337,27 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
   const EQUIPO_ID = "bbdb8112-1179-4bdf-9b24-c8cf56917ccc";
   const CLIENTE_ID = "c1a3f6a0-0b1e-4c7d-8e2f-123456789abc";
 
-  it("cobra un turno sin cliente: cliente_id null y turno_id", async () => {
+  /** Cola de un turno válido: turno confirmado + sin cobros + insert. */
+  function encolarTurno() {
+    db.encolar("turnos", {
+      data: { estado: "confirmado" },
+      error: null,
+    });
+    db.encolar("cobros", { data: [], error: null });
     db.encolar("cobros", { data: null, error: null });
+  }
+
+  /** Cola de un equipo válido: equipo con presupuesto + cobros + insert. */
+  function encolarEquipo(presupuesto = 50000, cobros: unknown[] = []) {
+    db.encolar("equipos", {
+      data: { id: EQUIPO_ID, presupuesto },
+      error: null,
+    });
+    db.encolar("cobros", { data: cobros, error: null });
+  }
+
+  it("cobra un turno sin cliente: cliente_id null y turno_id", async () => {
+    encolarTurno();
 
     const result = await registrarCobroContexto(
       { ok: false },
@@ -353,7 +372,7 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
     );
 
     expect(result).toEqual({ ok: true });
-    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith({
+    expect(db.consultas("cobros")[1].insert).toHaveBeenCalledWith({
       negocio_id: NEGOCIO.id,
       cliente_id: null,
       turno_id: TURNO_ID,
@@ -363,12 +382,13 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
       medio_pago: "efectivo",
       fecha: "2026-09-25",
     });
-    expect(db.consultas("clientes")).toHaveLength(0);
     expect(mockRevalidatePath).toHaveBeenCalledWith("/pelo-test/gestion");
   });
 
   it("cobra un equipo con cliente sin tocar el plan/vence", async () => {
-    db.encolar("cobros", { data: null, error: null });
+    encolarEquipo(50000);
+    db.encolar("clientes", { data: { id: CLIENTE_ID }, error: null });
+    db.encolar("cobros", { data: null, error: null }); // insert
 
     const result = await registrarCobroContexto(
       { ok: false },
@@ -383,7 +403,7 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
     );
 
     expect(result).toEqual({ ok: true });
-    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
+    expect(db.consultas("cobros")[1].insert).toHaveBeenCalledWith(
       expect.objectContaining({
         cliente_id: CLIENTE_ID,
         equipo_id: EQUIPO_ID,
@@ -391,14 +411,13 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
         monto: 35000,
       }),
     );
-    expect(db.consultas("clientes")).toHaveLength(0);
     expect(mockRevalidatePath).toHaveBeenCalledWith(
       "/taller-test/reparaciones",
     );
   });
 
   it("acepta tarjeta en un cobro de turno", async () => {
-    db.encolar("cobros", { data: null, error: null });
+    encolarTurno();
 
     const result = await registrarCobroContexto(
       { ok: false },
@@ -412,12 +431,13 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
     );
 
     expect(result).toEqual({ ok: true });
-    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
+    expect(db.consultas("cobros")[1].insert).toHaveBeenCalledWith(
       expect.objectContaining({ turno_id: TURNO_ID, medio_pago: "tarjeta" }),
     );
   });
 
   it("acepta tarjeta en un cobro de equipo", async () => {
+    encolarEquipo(50000);
     db.encolar("cobros", { data: null, error: null });
 
     const result = await registrarCobroContexto(
@@ -425,7 +445,6 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
       fd({
         slug: "taller-test",
         equipo_id: EQUIPO_ID,
-        cliente_id: CLIENTE_ID,
         monto: "35000",
         medio_pago: "tarjeta",
         fecha: "2026-09-25",
@@ -433,9 +452,112 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
     );
 
     expect(result).toEqual({ ok: true });
-    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
+    expect(db.consultas("cobros")[1].insert).toHaveBeenCalledWith(
       expect.objectContaining({ equipo_id: EQUIPO_ID, medio_pago: "tarjeta" }),
     );
+  });
+
+  it("rechaza un turno cancelado", async () => {
+    db.encolar("turnos", {
+      data: { estado: "cancelado" },
+      error: null,
+    });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        turno_id: TURNO_ID,
+        monto: "12000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("No se puede cobrar un turno cancelado.");
+    expect(db.consultas("cobros")).toHaveLength(0);
+  });
+
+  it("rechaza cobrar dos veces el mismo turno", async () => {
+    db.encolar("turnos", { data: { estado: "confirmado" }, error: null });
+    db.encolar("cobros", { data: [{ id: "cobro-1" }], error: null });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        turno_id: TURNO_ID,
+        monto: "12000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("Este turno ya está cobrado.");
+    expect(db.consultas("cobros")).toHaveLength(1); // solo el select
+  });
+
+  it("rechaza un equipo de otro negocio", async () => {
+    db.encolar("equipos", { data: null, error: null });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: EQUIPO_ID,
+        monto: "35000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("No se encontró el equipo.");
+    expect(db.consultas("cobros")).toHaveLength(0);
+  });
+
+  it("rechaza un monto mayor al saldo del equipo", async () => {
+    db.encolar("equipos", {
+      data: { id: EQUIPO_ID, presupuesto: 10000 },
+      error: null,
+    });
+    db.encolar("cobros", { data: [{ monto: 5000 }], error: null });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: EQUIPO_ID,
+        monto: "8000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("El monto supera el saldo pendiente.");
+    expect(db.consultas("cobros")).toHaveLength(1); // solo el select
+  });
+
+  it("rechaza un cliente de otro negocio", async () => {
+    db.encolar("clientes", { data: null, error: null });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        cliente_id: CLIENTE_ID,
+        monto: "12000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("No se encontró el cliente.");
+    expect(db.consultas("cobros")).toHaveLength(0);
   });
 
   it("sin cliente/turno/equipo no inserta nada", async () => {
