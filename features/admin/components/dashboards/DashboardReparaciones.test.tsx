@@ -11,6 +11,7 @@ import type {
   EquipoConCliente,
   HistorialReparacion,
 } from "@/features/reparaciones/data/reparaciones";
+import type { Cobro } from "@/features/cobros/data/cobros";
 
 const HOY = "2026-12-07";
 
@@ -56,15 +57,37 @@ function historial(equipoId: string, fecha: string): HistorialReparacion {
   };
 }
 
+function cobro(
+  equipoId: string,
+  monto: number,
+  parcial: Partial<Cobro> = {},
+): Cobro {
+  return {
+    id: `cobro-${equipoId}-${monto}`,
+    negocio_id: "negocio-1",
+    cliente_id: "cliente-1",
+    turno_id: null,
+    equipo_id: equipoId,
+    monto,
+    concepto: null,
+    medio_pago: "efectivo",
+    fecha: "2026-12-01",
+    created_at: "2026-12-01T12:00:00Z",
+    ...parcial,
+  };
+}
+
 function renderDashboard(
   equipos: EquipoConCliente[],
   historialListos: HistorialReparacion[] = [],
+  cobros: Cobro[] = [],
 ) {
   return render(
     <DashboardReparaciones
       slug="cirowhite"
       equipos={equipos}
       historialListos={historialListos}
+      cobros={cobros}
       ingresoMes={25000}
       hoy={HOY}
     />,
@@ -192,6 +215,7 @@ describe("DashboardReparaciones (Paso 2)", () => {
         slug="cirowhite"
         equipos={[]}
         historialListos={[]}
+        cobros={[]}
         ingresoMes={0}
         hoy={HOY}
       />,
@@ -203,5 +227,56 @@ describe("DashboardReparaciones (Paso 2)", () => {
     expect(
       screen.getByText(/No hay equipos listos hace más de 7 días/),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText("No hay entregados con saldo pendiente 👌"),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("DashboardReparaciones · entregados con saldo pendiente", () => {
+  it("muestra cliente, equipo, saldo, días y WhatsApp de reclamo", () => {
+    renderDashboard(
+      [
+        equipo({
+          id: "e1",
+          numero_orden: "9001",
+          estado: "entregado",
+          presupuesto: 47000,
+          fecha_entrega: "2026-12-01T12:00:00Z",
+          clientes: { nombre: "Ana", telefono: "+54 9 11 5555-0001" },
+        }),
+      ],
+      [],
+      [cobro("e1", 20000)],
+    );
+
+    expect(screen.getByText("$27.000")).toBeInTheDocument();
+    expect(screen.getByText("Hace 6 días de la entrega")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Reclamar saldo de Ana por WhatsApp",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("no incluye entregados con saldo 0", () => {
+    renderDashboard(
+      [
+        equipo({
+          id: "e1",
+          numero_orden: "9001",
+          estado: "entregado",
+          presupuesto: 47000,
+          fecha_entrega: "2026-12-01T12:00:00Z",
+        }),
+      ],
+      [],
+      [cobro("e1", 47000)],
+    );
+
+    expect(
+      screen.getByText("No hay entregados con saldo pendiente 👌"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("$47.000")).not.toBeInTheDocument();
   });
 });

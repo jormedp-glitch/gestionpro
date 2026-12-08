@@ -16,6 +16,7 @@ import {
   mensajePresupuesto,
   mensajeRecordatorioRetiro,
   mensajeRecordatorioTurno,
+  mensajeSaldoPendiente,
   mensajeSeguimiento,
   mensajeSinReparacion,
   mensajeTurnoConfirmado,
@@ -125,5 +126,13 @@ describe("mensajes de turnos y cobro (5 eventos)", () => {
     expect(msg).toContain("Hola Jorge");
     expect(msg).toContain("https://app.test/portal/abc");
     expect(msg).toContain("tu plan");
+  });
+
+  it("mensajeSaldoPendiente: reclamo del saldo de la reparación", () => {
+    const msg = mensajeSaldoPendiente("Ana", "notebook Lenovo", 27000);
+    expect(msg).toContain("Hola Ana");
+    expect(msg).toContain("saldo pendiente");
+    expect(msg).toMatch(WRAPPER_MONTO);
+    expect(msg).toContain("notebook Lenovo");
   });
 });

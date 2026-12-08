@@ -82,6 +82,15 @@ export function mensajeRecordatorioRetiro(
   return `Hola ${nombre}, te recordamos que tu ${equipo} está listo hace *${dias} días*. Cuando puedas pasá a buscarlo. ¡Gracias!`;
 }
 
+/** Reclamo de saldo pendiente de una reparación ya entregada. */
+export function mensajeSaldoPendiente(
+  nombre: string,
+  equipo: string,
+  saldo: number,
+): string {
+  return `Hola ${nombre}, te recordamos que quedó un saldo pendiente de *$${saldo.toLocaleString("es-AR")}* por la reparación de tu ${equipo}. Cuando puedas podés pasarlo a abonar. ¡Gracias!`;
+}
+
 /** Confirmación de turno (fecha ya formateada dd/mm/aaaa). */
 export function mensajeTurnoConfirmado(
   negocio: string,

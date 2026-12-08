@@ -18,7 +18,11 @@ import { diasEntreFechas, sumarDias } from "@/lib/domain/agenda";
 import { fechaArgentina, formatARS, formatFecha } from "@/lib/domain/formato";
 import { ESTADOS } from "@/lib/domain/estados-reparacion";
 import type { EstadoReparacion } from "@/lib/domain/estados-reparacion";
-import { mensajeRecordatorioRetiro } from "@/lib/domain/mensajes";
+import {
+  mensajeRecordatorioRetiro,
+  mensajeSaldoPendiente,
+} from "@/lib/domain/mensajes";
+import { calcularSaldoReparacion } from "@/lib/domain/reparaciones-cobro";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Badge } from "@/lib/ui/badge";
 import { Card } from "@/lib/ui/card";
@@ -28,6 +32,7 @@ import type {
   EquipoConCliente,
   HistorialReparacion,
 } from "@/features/reparaciones/data/reparaciones";
+import type { Cobro } from "@/features/cobros/data/cobros";
 
 /** Días que un equipo puede quedar listo antes de reclamarlo. */
 const DIAS_LISTO_SIN_RETIRAR = 7;
@@ -60,12 +65,15 @@ export function DashboardReparaciones({
   slug,
   equipos,
   historialListos,
+  cobros,
   ingresoMes,
   hoy,
 }: {
   slug: string;
   equipos: EquipoConCliente[];
   historialListos: HistorialReparacion[];
+  /** Cobros del negocio: base del saldo por equipo y del ingreso real. */
+  cobros: Cobro[];
   ingresoMes: number;
   hoy: string;
 }) {
@@ -116,6 +124,32 @@ export function DashboardReparaciones({
         b.fecha_estimada_entrega ?? "",
       ),
     );
+
+  // Entregados con saldo pendiente: saldo = presupuesto − Σ cobros del equipo
+  // (todos scopeados al negocio). Se muestran de más viejo a más nuevo.
+  const cobrosPorEquipo = new Map<string, number>();
+  for (const cobro of cobros) {
+    if (!cobro.equipo_id) continue;
+    cobrosPorEquipo.set(
+      cobro.equipo_id,
+      (cobrosPorEquipo.get(cobro.equipo_id) ?? 0) + Number(cobro.monto || 0),
+    );
+  }
+  const entregadosConSaldo = equipos
+    .filter((e) => e.estado === "entregado")
+    .map((equipo) => {
+      const { saldo } = calcularSaldoReparacion({
+        presupuesto: equipo.presupuesto,
+        cobros: [{ monto: cobrosPorEquipo.get(equipo.id) ?? 0 }],
+      });
+      const fecha = fechaArgentina(
+        equipo.fecha_entrega || equipo.fecha_ingreso,
+      );
+      const dias = fecha ? Math.max(0, diasEntreFechas(fecha, hoy)) : 0;
+      return { equipo, saldo, dias };
+    })
+    .filter((item) => item.saldo > 0)
+    .sort((a, b) => b.dias - a.dias);
 
   const kpis: Array<{
     valor: string;
@@ -264,7 +298,7 @@ export function DashboardReparaciones({
       </Card>
 
       {/* Listos sin retirar: reclamar con WhatsApp. */}
-      <Card className="p-4 sm:p-6">
+      <Card className="mb-5 p-4 sm:p-6">
         <div className="mb-3 text-xs uppercase tracking-wider text-muted-foreground">
           🔔 Listos sin retirar hace más de {DIAS_LISTO_SIN_RETIRAR} días
         </div>
@@ -320,6 +354,76 @@ export function DashboardReparaciones({
                         className="cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
                       >
                         📲 Recordar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* Entregados con saldo pendiente: cobrar/reclamar el saldo restante. */}
+      <Card className="p-4 sm:p-6">
+        <div className="mb-3 text-xs uppercase tracking-wider text-muted-foreground">
+          💸 Entregados con saldo pendiente
+        </div>
+        {entregadosConSaldo.length === 0 ? (
+          <EmptyState title="No hay entregados con saldo pendiente 👌" />
+        ) : (
+          <div>
+            {entregadosConSaldo.map(({ equipo, saldo, dias }) => {
+              const telefono = equipo.clientes?.telefono;
+              const nombre = equipo.clientes?.nombre || "cliente";
+              return (
+                <div
+                  key={equipo.id}
+                  className="flex items-start justify-between gap-3 border-b border-border/60 py-2.5 last:border-0"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium">
+                      {nombre} · {nombreEquipo(equipo)}
+                    </div>
+                    <div className="text-sm text-muted-foreground">
+                      N° {equipo.numero_orden} · saldo{" "}
+                      <span className="font-semibold text-orange-700 dark:text-orange-400">
+                        {formatARS(saldo)}
+                      </span>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {dias === 0
+                        ? "Entregado hoy"
+                        : `Hace ${dias} ${dias === 1 ? "día" : "días"} de la entrega`}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <a
+                      href={`/${slug}/reparaciones/${equipo.id}`}
+                      className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                    >
+                      Ver
+                    </a>
+                    {telefono && (
+                      <button
+                        type="button"
+                        aria-label={`Reclamar saldo de ${nombre} por WhatsApp`}
+                        onClick={() =>
+                          window.open(
+                            buildWhatsAppLink(
+                              telefono,
+                              mensajeSaldoPendiente(
+                                nombre,
+                                nombreEquipo(equipo),
+                                saldo,
+                              ),
+                            ),
+                            "_blank",
+                          )
+                        }
+                        className="cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
+                      >
+                        📲 Reclamar
                       </button>
                     )}
                   </div>

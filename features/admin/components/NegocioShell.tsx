@@ -149,6 +149,7 @@ export function NegocioShell({
               slug={slug}
               equipos={equipos ?? []}
               historialListos={historialListos ?? []}
+              cobros={cobros}
               ingresoMes={ingresoMes}
               hoy={hoy}
             />
