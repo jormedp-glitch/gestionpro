@@ -55,6 +55,23 @@ export function hoyArgentina(): string {
 }
 
 /**
+ * Hora actual en America/Argentina/Buenos_Aires como "HH:MM". Se usa para
+ * deshabilitar las franjas de hoy que ya pasaron, sin depender del huso del
+ * navegador. `ahora` es inyectable para tests deterministas.
+ */
+export function horaArgentina(ahora: Date = new Date()): string {
+  const partes = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(ahora);
+  const hh = partes.find((p) => p.type === "hour")?.value ?? "00";
+  const mm = partes.find((p) => p.type === "minute")?.value ?? "00";
+  return `${hh.padStart(2, "0")}:${mm.padStart(2, "0")}`;
+}
+
+/**
  * Convierte un timestamp ISO a fecha YYYY-MM-DD en America/Argentina/Buenos_Aires.
  * Las fechas date-only (YYYY-MM-DD) se devuelven tal cual: no tienen hora y
  * convertirlas las correría un día. Un valor inválido devuelve "".

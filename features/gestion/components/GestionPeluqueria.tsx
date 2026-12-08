@@ -332,6 +332,7 @@ export function GestionPeluqueria({
           slug={slug}
           rubro="peluqueria"
           fechaInicial={hoy}
+          hoy={hoy}
           turnosExistentes={turnos}
           servicios={servicios}
           clientes={clientes}
@@ -345,6 +346,7 @@ export function GestionPeluqueria({
           slug={slug}
           rubro="peluqueria"
           fechaInicial={editar.fecha}
+          hoy={hoy}
           turno={editar}
           turnosExistentes={turnos}
           servicios={servicios}

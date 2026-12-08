@@ -266,6 +266,7 @@ export function NegocioShell({
           slug={slug}
           rubro={negocio.rubro}
           fechaInicial={modalData.fecha || hoy}
+          hoy={hoy}
           // Aviso no bloqueante de superposición (#190) con los turnos ya
           // cargados del negocio.
           turnosExistentes={turnos}

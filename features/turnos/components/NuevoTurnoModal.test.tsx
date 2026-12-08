@@ -51,6 +51,11 @@ function renderModal(
       slug="taller-test"
       rubro="profesor"
       fechaInicial={HOY}
+      // Determinismo: hoy y una hora temprana (antes de la primera franja) para
+      // que, salvo que el test lo pida, ninguna hora quede deshabilitada por
+      // haber pasado.
+      hoy={HOY}
+      ahora="07:00"
       onClose={() => {}}
       onToast={() => {}}
       {...props}
@@ -274,5 +279,57 @@ describe("NuevoTurnoModal (franjas ocupadas)", () => {
     expect(screen.getByRole("button", { name: "13:30" })).toBeDisabled();
     // 15:00 arranca justo al terminar el existente: queda libre.
     expect(screen.getByRole("button", { name: "15:00" })).toBeEnabled();
+  });
+});
+
+describe("NuevoTurnoModal (horas pasadas y fechas)", () => {
+  it("en el alta de hoy deshabilita las franjas anteriores a la hora actual", () => {
+    renderModal({ rubro: "peluqueria", ahora: "14:00" });
+
+    expect(screen.getByRole("button", { name: "13:30" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "14:00" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "14:30" })).toBeEnabled();
+  });
+
+  it("no deshabilita horas pasadas cuando la fecha elegida no es hoy", () => {
+    renderModal({
+      rubro: "peluqueria",
+      fechaInicial: "2026-10-05",
+      ahora: "14:00",
+    });
+
+    expect(screen.getByRole("button", { name: "09:00" })).toBeEnabled();
+  });
+
+  it("en el alta no arranca en una fecha anterior a hoy y la limita con min", () => {
+    renderModal({ rubro: "peluqueria", fechaInicial: "2026-09-01" });
+
+    const fecha = screen.getByLabelText("Fecha del turno");
+    expect(fecha).toHaveValue(HOY);
+    expect(fecha).toHaveAttribute("min", HOY);
+  });
+
+  it("al editar mantiene habilitada su propia hora aunque ya haya pasado", () => {
+    renderModal({
+      rubro: "peluqueria",
+      turno: { ...TURNO, hora: "10:00:00" },
+      ahora: "14:00",
+    });
+
+    expect(screen.getByRole("button", { name: "10:00" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "09:00" })).toBeDisabled();
+  });
+
+  it("al editar conserva la fecha propia aunque sea anterior a hoy", () => {
+    renderModal({
+      rubro: "peluqueria",
+      turno: { ...TURNO, fecha: "2026-09-01", hora: "10:00:00" },
+      fechaInicial: "2026-09-01",
+      ahora: "14:00",
+    });
+
+    const fecha = screen.getByLabelText("Fecha del turno");
+    expect(fecha).toHaveValue("2026-09-01");
+    expect(fecha).not.toHaveAttribute("min");
   });
 });

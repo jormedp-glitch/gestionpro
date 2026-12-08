@@ -4,7 +4,13 @@
 // Assert regex donde el formato ICU varía por entorno (sin dependencia TZ).
 
 import { describe, it, expect } from "vitest";
-import { formatARS, formatFecha, formatFechaHora, formatHora } from "./formato";
+import {
+  formatARS,
+  formatFecha,
+  formatFechaHora,
+  formatHora,
+  horaArgentina,
+} from "./formato";
 
 describe("formatARS", () => {
   it("formatea montos positivos con separador de miles", () => {
@@ -59,5 +65,15 @@ describe("formatHora", () => {
 
   it("devuelve el valor original si no tiene forma de hora", () => {
     expect(formatHora("sin hora")).toBe("sin hora");
+  });
+});
+
+describe("horaArgentina", () => {
+  it("devuelve la hora local argentina (UTC-3) como HH:MM", () => {
+    expect(horaArgentina(new Date("2026-12-08T17:30:00Z"))).toBe("14:30");
+  });
+
+  it("a medianoche usa 00:xx (no 24:xx)", () => {
+    expect(horaArgentina(new Date("2026-12-08T03:05:00Z"))).toBe("00:05");
   });
 });

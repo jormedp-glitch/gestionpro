@@ -32,7 +32,12 @@ import {
   MAX_REPETICIONES,
 } from "@/lib/domain/agenda";
 import { ultimoDiaMes } from "@/lib/domain/caja";
-import { formatARS, formatHora } from "@/lib/domain/formato";
+import {
+  formatARS,
+  formatHora,
+  horaArgentina as horaArgentinaAhora,
+  hoyArgentina as hoyArgentinaFecha,
+} from "@/lib/domain/formato";
 import { avisoTurnoPorDefecto } from "@/lib/domain/rubros";
 import {
   ETIQUETAS_TIPO_TURNO,
@@ -134,6 +139,8 @@ export function NuevoTurnoModal({
   servicios,
   clientes,
   disciplina,
+  hoy = hoyArgentinaFecha(),
+  ahora = horaArgentinaAhora(),
   onClose,
   onToast,
 }: {
@@ -146,6 +153,13 @@ export function NuevoTurnoModal({
   clientes?: Array<{ id: string; nombre: string; telefono: string | null }>;
   /** Disciplina del negocio: valor editable por defecto del servicio del profe. */
   disciplina?: string | null;
+  /**
+   * Fecha de hoy en Argentina (YYYY-MM-DD) y hora actual (HH:MM). Habitualmente
+   * las resuelve el caller; por defecto se calculan al abrir el modal. Se
+   * inyectan para tests deterministas.
+   */
+  hoy?: string;
+  ahora?: string;
   // Prefill opcional (#180): agendar desde una reparación trae cliente,
   // teléfono, servicio y notas ya armados desde el equipo.
   valoresIniciales?: Partial<{
@@ -183,6 +197,11 @@ export function NuevoTurnoModal({
   const formAction = editando ? actionEditar : actionCrear;
   const pending = editando ? pendingEditar : pendingCrear;
 
+  // En el alta no se permiten fechas anteriores a hoy: si el caller abre el
+  // modal en un día pasado (p. ej. navegando la agenda), arranca en hoy. Un
+  // turno en edición conserva siempre su propia fecha.
+  const fechaBase = fechaInicial && fechaInicial < hoy ? hoy : fechaInicial;
+
   const servicioPorDefecto =
     turno?.servicio ??
     valoresIniciales?.servicio ??
@@ -197,7 +216,7 @@ export function NuevoTurnoModal({
     servicioId: turno?.servicio_id ?? "",
     duracion: turno?.duracion != null ? String(turno.duracion) : "",
     precio: turno?.precio != null ? String(turno.precio) : "",
-    fecha: turno?.fecha ?? fechaInicial,
+    fecha: turno?.fecha ?? fechaBase,
     hora: turno?.hora ? formatHora(turno.hora) : "",
     notas: turno?.notas ?? valoresIniciales?.notas ?? "",
     lugar: turno?.lugar ?? "",
@@ -215,7 +234,7 @@ export function NuevoTurnoModal({
     return valor && esTipoTurno(valor) ? valor : "turno";
   });
   const [dias, setDias] = useState<number[]>(() => {
-    const dia = diaDeSemana(fechaInicial);
+    const dia = diaDeSemana(fechaBase);
     // Si la fecha cae domingo (o es inválida) arranca en lunes para no dejar
     // el formulario sin ningún día seleccionado.
     return dia !== null && dia >= 1 && dia <= 6 ? [dia] : [1];
@@ -283,6 +302,9 @@ export function NuevoTurnoModal({
     const actual = aMinutos(hora);
     return propia !== null && actual !== null && propia === actual;
   }
+  // Franjas de hoy que ya pasaron: solo aplican si la fecha elegida es hoy.
+  const minutosAhora = aMinutos(ahora);
+  const esFechaHoy = form.fecha === hoy;
   const horaOcupada =
     form.hora !== "" &&
     slotsOcupados.has(form.hora) &&
@@ -680,12 +702,14 @@ export function NuevoTurnoModal({
               type="date"
               aria-label="Fecha del turno"
               name="fecha"
+              min={editando ? undefined : hoy}
               value={form.fecha}
               onChange={(e) => setCampo("fecha", e.target.value)}
             />
           </div>
 
-          {/* Hora: botones de franjas; las ocupadas quedan deshabilitadas. */}
+          {/* Hora: botones de franjas; ocupadas y horas pasadas de hoy quedan
+              deshabilitadas. */}
           <div>
             <div className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
               Hora
@@ -694,7 +718,14 @@ export function NuevoTurnoModal({
               {HORAS.map((hora) => {
                 const ocupada = slotsOcupados.has(hora);
                 const propia = esFranjaPropia(hora);
-                const deshabilitada = ocupada && !propia;
+                const inicio = aMinutos(hora);
+                const pasada =
+                  esFechaHoy &&
+                  !propia &&
+                  inicio !== null &&
+                  minutosAhora !== null &&
+                  inicio <= minutosAhora;
+                const deshabilitada = (ocupada && !propia) || pasada;
                 const activa = form.hora === hora;
                 return (
                   <button

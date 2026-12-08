@@ -487,6 +487,7 @@ export function TurnosAgenda({
           slug={slug}
           rubro={rubro}
           fechaInicial={turnoEnEdicion.fecha}
+          hoy={hoy}
           turno={turnoEnEdicion}
           turnosExistentes={turnos}
           servicios={servicios}
