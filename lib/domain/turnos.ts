@@ -47,6 +47,80 @@ export function esCancelableEnSerie(
   return fecha >= hoy && estado !== "completado" && estado !== "no_asistio";
 }
 
+/** Minutos desde las 00:00 de "HH:MM" o "HH:MM:SS"; null si no es válida. */
+export function minutosDeHora(hora: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(hora.trim());
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+/** True si los intervalos [inicioA, finA) y [inicioB, finB) se solapan. */
+export function seSolapanHorarios(
+  inicioA: number,
+  finA: number,
+  inicioB: number,
+  finB: number,
+): boolean {
+  return inicioA < finB && inicioB < finA;
+}
+
+/**
+ * True si la fecha/hora ya pasó respecto de "hoy/ahora" en Argentina. Una hora
+ * inválida no se considera pasada: la rechaza la base o el esquema.
+ */
+export function esTurnoPasado(
+  fecha: string,
+  hora: string,
+  hoy: string,
+  ahora: string,
+): boolean {
+  if (fecha < hoy) return true;
+  if (fecha > hoy) return false;
+  const h = minutosDeHora(hora);
+  const a = minutosDeHora(ahora);
+  if (h === null || a === null) return false;
+  return h <= a;
+}
+
+export interface TurnoOcupado {
+  id?: string;
+  fecha: string;
+  hora: string;
+  duracion?: number | null;
+  estado?: string | null;
+}
+
+/**
+ * Devuelve la fecha del primer turno no cancelado que se solapa con el
+ * candidato (misma fecha, hora y duración), o null si no hay choque. Se puede
+ * excluir un id (el turno que se está editando).
+ */
+export function fechaConChoque(
+  candidato: { fecha: string; hora: string; duracion?: number | null },
+  existentes: ReadonlyArray<TurnoOcupado>,
+  excluirId?: string,
+): string | null {
+  const inicio = minutosDeHora(candidato.hora);
+  if (inicio === null) return null;
+  const fin = inicio + Math.max(1, Number(candidato.duracion ?? 60));
+  for (const turno of existentes) {
+    if (turno.fecha !== candidato.fecha) continue;
+    if (turno.estado === "cancelado") continue;
+    if (excluirId && turno.id === excluirId) continue;
+    const inicioExistente = minutosDeHora(turno.hora);
+    if (inicioExistente === null) continue;
+    const finExistente =
+      inicioExistente + Math.max(1, Number(turno.duracion ?? 60));
+    if (seSolapanHorarios(inicio, fin, inicioExistente, finExistente)) {
+      return candidato.fecha;
+    }
+  }
+  return null;
+}
+
 /**
  * Arma los valores iniciales del alta de turno desde el equipo: cliente y
  * teléfono salen del join; el servicio describe el retiro/entrega (sin

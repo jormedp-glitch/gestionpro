@@ -17,7 +17,12 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 import { mensajeTurnoConfirmado } from "@/lib/domain/mensajes";
-import { formatFecha, formatHora, hoyArgentina } from "@/lib/domain/formato";
+import {
+  formatFecha,
+  formatHora,
+  horaArgentina,
+  hoyArgentina,
+} from "@/lib/domain/formato";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import {
   fechasHastaPorDias,
@@ -26,7 +31,13 @@ import {
   MAX_REPETICIONES,
 } from "@/lib/domain/agenda";
 import { ultimoDiaMes } from "@/lib/domain/caja";
-import { TIPOS_TURNO, esCancelableEnSerie } from "@/lib/domain/turnos";
+import {
+  TIPOS_TURNO,
+  esCancelableEnSerie,
+  esTurnoPasado,
+  fechaConChoque,
+  minutosDeHora,
+} from "@/lib/domain/turnos";
 export type TurnoActionResult = {
   ok: boolean;
   error?: string;
@@ -162,27 +173,6 @@ export async function crearTurno(
     return { ok: false, error: "Completá el nombre del cliente." };
   }
 
-  // Cliente: si viene id, se reutiliza. Si el formulario marcó "cliente
-  // nuevo", se crea la fila en clientes para que el turno quede vinculado.
-  let clienteId = input.cliente_id ?? null;
-  if (input.crear_cliente === "1" && !clienteId) {
-    const { data: cliente, error: errorCliente } = await supabase
-      .from("clientes")
-      .insert({
-        negocio_id: negocio.id,
-        nombre: input.cliente_nombre?.trim() ?? "",
-        telefono: input.telefono || "",
-        estado: "activo",
-      })
-      .select("id")
-      .single();
-    if (errorCliente || !cliente) {
-      console.error("[crearTurno] cliente:", errorCliente?.message);
-      return { ok: false, error: "No se pudo guardar el cliente." };
-    }
-    clienteId = cliente.id;
-  }
-
   const dias = (input.dias ?? "")
     .split(",")
     .map((dia) => Number(dia.trim()))
@@ -203,6 +193,68 @@ export async function crearTurno(
     // Fecha inválida: se mantiene el comportamiento de siempre (un solo insert
     // y que sea la DB la que rechace la fecha).
     fechasSerie = fechas.length > 0 ? fechas : [input.fecha];
+  }
+
+  // Validación server-side (no solo UI): nada de fechas/horas pasadas ni
+  // solapamientos con turnos no cancelados del negocio. En una serie se
+  // informa la fecha exacta que choca.
+  const hoy = hoyArgentina();
+  const ahora = horaArgentina();
+  if (esTurnoPasado(input.fecha, input.hora, hoy, ahora)) {
+    return {
+      ok: false,
+      error: "No podés agendar un turno en una fecha u hora pasada.",
+    };
+  }
+  const duracionNueva = input.duracion ?? 60;
+  const { data: ocupados, error: errorOcupados } = await supabase
+    .from("turnos")
+    .select("id, fecha, hora, duracion, estado")
+    .eq("negocio_id", negocio.id)
+    .in("fecha", fechasSerie)
+    .neq("estado", "cancelado");
+  if (errorOcupados) {
+    console.error("[crearTurno] ocupados:", errorOcupados.message);
+    return { ok: false, error: "No se pudo verificar la disponibilidad." };
+  }
+  for (const fecha of fechasSerie) {
+    const choque = fechaConChoque(
+      { fecha, hora: input.hora, duracion: duracionNueva },
+      (ocupados ?? []) as Array<{
+        id: string;
+        fecha: string;
+        hora: string;
+        duracion: number | null;
+        estado: string | null;
+      }>,
+    );
+    if (choque) {
+      return {
+        ok: false,
+        error: `Ese horario ya está ocupado el ${formatFecha(choque)}.`,
+      };
+    }
+  }
+
+  // Cliente: si viene id, se reutiliza. Si el formulario marcó "cliente
+  // nuevo", se crea la fila en clientes para que el turno quede vinculado.
+  let clienteId = input.cliente_id ?? null;
+  if (input.crear_cliente === "1" && !clienteId) {
+    const { data: cliente, error: errorCliente } = await supabase
+      .from("clientes")
+      .insert({
+        negocio_id: negocio.id,
+        nombre: input.cliente_nombre?.trim() ?? "",
+        telefono: input.telefono || "",
+        estado: "activo",
+      })
+      .select("id")
+      .single();
+    if (errorCliente || !cliente) {
+      console.error("[crearTurno] cliente:", errorCliente?.message);
+      return { ok: false, error: "No se pudo guardar el cliente." };
+    }
+    clienteId = cliente.id;
   }
 
   const serieId = fechasSerie.length > 1 ? randomUUID() : null;
@@ -332,6 +384,67 @@ export async function actualizarTurno(
   }
   if (tipo === "turno" && !input.cliente_id && !input.cliente_nombre?.trim()) {
     return { ok: false, error: "Elegí un cliente." };
+  }
+
+  // Validación server-side: al editar se puede conservar la fecha/hora propia
+  // de un turno pasado, pero no moverlo a una fecha/hora pasada ni superponerlo
+  // con otro turno no cancelado del negocio.
+  const { data: actual, error: errorActual } = await supabase
+    .from("turnos")
+    .select("fecha, hora")
+    .eq("id", input.turno_id)
+    .eq("negocio_id", negocio.id)
+    .maybeSingle<{ fecha: string; hora: string }>();
+  if (errorActual || !actual) {
+    console.error(
+      "[actualizarTurno] actual:",
+      errorActual?.message ?? "turno no encontrado",
+    );
+    return { ok: false, error: "No se encontró el turno." };
+  }
+
+  const hoy = hoyArgentina();
+  const ahora = horaArgentina();
+  const conservaFechaHora =
+    input.fecha === actual.fecha &&
+    minutosDeHora(input.hora) === minutosDeHora(actual.hora);
+  if (
+    !conservaFechaHora &&
+    esTurnoPasado(input.fecha, input.hora, hoy, ahora)
+  ) {
+    return {
+      ok: false,
+      error: "No podés mover el turno a una fecha u hora pasada.",
+    };
+  }
+
+  const duracionNueva = input.duracion ?? 60;
+  const { data: ocupados, error: errorOcupados } = await supabase
+    .from("turnos")
+    .select("id, fecha, hora, duracion, estado")
+    .eq("negocio_id", negocio.id)
+    .eq("fecha", input.fecha)
+    .neq("estado", "cancelado")
+    .neq("id", input.turno_id);
+  if (errorOcupados) {
+    console.error("[actualizarTurno] ocupados:", errorOcupados.message);
+    return { ok: false, error: "No se pudo verificar la disponibilidad." };
+  }
+  const choque = fechaConChoque(
+    { fecha: input.fecha, hora: input.hora, duracion: duracionNueva },
+    (ocupados ?? []) as Array<{
+      id: string;
+      fecha: string;
+      hora: string;
+      duracion: number | null;
+      estado: string | null;
+    }>,
+  );
+  if (choque) {
+    return {
+      ok: false,
+      error: `Ese horario ya está ocupado el ${formatFecha(choque)}.`,
+    };
   }
 
   const { error } = await supabase

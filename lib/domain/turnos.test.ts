@@ -5,7 +5,13 @@
 // servicio/notas describen el retiro/entrega y el número de orden.
 
 import { describe, expect, it } from "vitest";
-import { esCancelableEnSerie, valoresTurnoDesdeEquipo } from "./turnos";
+import {
+  esCancelableEnSerie,
+  esTurnoPasado,
+  fechaConChoque,
+  minutosDeHora,
+  valoresTurnoDesdeEquipo,
+} from "./turnos";
 
 describe("valoresTurnoDesdeEquipo", () => {
   it("con cliente completo toma nombre y teléfono del join", () => {
@@ -73,5 +79,73 @@ describe("esCancelableEnSerie", () => {
     expect(esCancelableEnSerie("2026-09-01", "confirmado", HOY)).toBe(false);
     expect(esCancelableEnSerie("2026-10-02", "completado", HOY)).toBe(false);
     expect(esCancelableEnSerie("2026-10-09", "no_asistio", HOY)).toBe(false);
+  });
+});
+
+describe("esTurnoPasado", () => {
+  const HOY = "2026-09-25";
+
+  it("una fecha anterior es pasada y una posterior no", () => {
+    expect(esTurnoPasado("2026-09-24", "23:00", HOY, "10:00")).toBe(true);
+    expect(esTurnoPasado("2026-09-26", "00:00", HOY, "10:00")).toBe(false);
+  });
+
+  it("hoy compara la hora con la actual", () => {
+    expect(esTurnoPasado(HOY, "09:00", HOY, "10:00")).toBe(true);
+    expect(esTurnoPasado(HOY, "10:00", HOY, "10:00")).toBe(true);
+    expect(esTurnoPasado(HOY, "10:30", HOY, "10:00")).toBe(false);
+  });
+});
+
+describe("fechaConChoque", () => {
+  const HOY = "2026-09-28";
+
+  it("detecta solapamiento por hora y duración", () => {
+    expect(
+      fechaConChoque({ fecha: HOY, hora: "09:00", duracion: 60 }, [
+        {
+          id: "otro",
+          fecha: HOY,
+          hora: "09:30",
+          duracion: 60,
+          estado: "confirmado",
+        },
+      ]),
+    ).toBe(HOY);
+  });
+
+  it("no marca choque si el turno existente está cancelado o es el propio", () => {
+    expect(
+      fechaConChoque({ fecha: HOY, hora: "09:00", duracion: 60 }, [
+        {
+          id: "otro",
+          fecha: HOY,
+          hora: "09:30",
+          duracion: 60,
+          estado: "cancelado",
+        },
+      ]),
+    ).toBeNull();
+    expect(
+      fechaConChoque(
+        { fecha: HOY, hora: "09:00", duracion: 60 },
+        [
+          {
+            id: "propio",
+            fecha: HOY,
+            hora: "09:00",
+            duracion: 60,
+            estado: "confirmado",
+          },
+        ],
+        "propio",
+      ),
+    ).toBeNull();
+  });
+
+  it("minutosDeHora acepta HH:MM y HH:MM:SS", () => {
+    expect(minutosDeHora("09:30")).toBe(570);
+    expect(minutosDeHora("09:30:00")).toBe(570);
+    expect(minutosDeHora("nope")).toBeNull();
   });
 });

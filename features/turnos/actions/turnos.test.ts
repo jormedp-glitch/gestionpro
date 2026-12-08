@@ -81,9 +81,27 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Cola del alta: lectura de turnos ocupados (vacía) + insert. */
+function encolarAltaTurno() {
+  db.encolar("turnos", { data: [], error: null });
+  db.encolar("turnos", { data: null, error: null });
+}
+
+/** Cola de la edición: turno actual + ocupados (vacío) + update. */
+function encolarEdicionTurno(
+  actual: { fecha: string; hora: string } = {
+    fecha: TURNO_BASE.fecha,
+    hora: TURNO_BASE.hora,
+  },
+) {
+  db.encolar("turnos", { data: actual, error: null });
+  db.encolar("turnos", { data: [], error: null });
+  db.encolar("turnos", { data: null, error: null });
+}
+
 describe("crearTurno (#179 · aviso optativo)", () => {
   it("con teléfono y avisar=on: devuelve el waUrl con el teléfono normalizado", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
@@ -98,7 +116,7 @@ describe("crearTurno (#179 · aviso optativo)", () => {
     expect(result.waUrl).toContain(
       "https://api.whatsapp.com/send/?phone=541155551234&text=",
     );
-    expect(db.consultas("turnos")[0].insert).toHaveBeenCalledWith([
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
       expect.objectContaining({
         negocio_id: "negocio-1",
         telefono: "11 5555-1234",
@@ -109,7 +127,7 @@ describe("crearTurno (#179 · aviso optativo)", () => {
   });
 
   it("con teléfono pero sin avisar: guarda el turno sin waUrl", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
@@ -121,11 +139,11 @@ describe("crearTurno (#179 · aviso optativo)", () => {
 
     expect(result.ok).toBe(true);
     expect(result.waUrl).toBeUndefined();
-    expect(db.consultas("turnos")[0].insert).toHaveBeenCalled();
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalled();
   });
 
   it("sin teléfono: no devuelve waUrl aunque avisar venga marcado", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
@@ -137,13 +155,13 @@ describe("crearTurno (#179 · aviso optativo)", () => {
 
     expect(result.ok).toBe(true);
     expect(result.waUrl).toBeUndefined();
-    expect(db.consultas("turnos")[0].insert).toHaveBeenCalled();
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalled();
   });
 });
 
 describe("crearTurno (cliente_id + cliente nuevo)", () => {
   it("con cliente_id usa el id existente y no inserta un cliente", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
     const clienteId = "11111111-1111-4111-8111-111111111111";
 
     const result = await crearTurno(
@@ -153,7 +171,7 @@ describe("crearTurno (cliente_id + cliente nuevo)", () => {
 
     expect(result.ok).toBe(true);
     expect(db.consultas("clientes")).toHaveLength(0);
-    expect(db.consultas("turnos")[0].insert).toHaveBeenCalledWith([
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
       expect.objectContaining({ cliente_id: clienteId }),
     ]);
   });
@@ -161,7 +179,7 @@ describe("crearTurno (cliente_id + cliente nuevo)", () => {
   it("con crear_cliente=1 crea el cliente y lo vincula al turno", async () => {
     const clienteId = "22222222-2222-4222-8222-222222222222";
     db.encolar("clientes", { data: { id: clienteId }, error: null });
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
@@ -182,7 +200,7 @@ describe("crearTurno (cliente_id + cliente nuevo)", () => {
         estado: "activo",
       }),
     );
-    expect(db.consultas("turnos")[0].insert).toHaveBeenCalledWith([
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
       expect.objectContaining({
         cliente_id: clienteId,
         cliente_nombre: "Ana Nueva",
@@ -193,7 +211,7 @@ describe("crearTurno (cliente_id + cliente nuevo)", () => {
 
 describe("crearTurno (taller: tareas y visitas)", () => {
   it("una tarea/visita no exige cliente y guarda el tipo y el título", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
@@ -207,7 +225,7 @@ describe("crearTurno (taller: tareas y visitas)", () => {
     );
 
     expect(result.ok).toBe(true);
-    expect(db.consultas("turnos")[0].insert).toHaveBeenCalledWith([
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
       expect.objectContaining({
         tipo: "visita",
         cliente_id: null,
@@ -230,7 +248,7 @@ describe("crearTurno (taller: tareas y visitas)", () => {
 
 describe("crearTurno (serie semanal por días)", () => {
   it("con dias L/X/V y 2 semanas genera las 6 fechas con serie_id compartido", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
@@ -244,7 +262,7 @@ describe("crearTurno (serie semanal por días)", () => {
 
     expect(result.ok).toBe(true);
     expect(result.creados).toBe(6);
-    const filas = db.consultas("turnos")[0].insert.mock.calls[0][0] as Array<{
+    const filas = db.consultas("turnos")[1].insert.mock.calls[0][0] as Array<{
       fecha: string;
       serie_id?: string;
     }>;
@@ -261,6 +279,7 @@ describe("crearTurno (serie semanal por días)", () => {
   });
 
   it("si la DB no tiene serie_id, reintenta sin esa columna", async () => {
+    db.encolar("turnos", { data: [], error: null }); // ocupados
     db.encolar(
       "turnos",
       {
@@ -285,11 +304,11 @@ describe("crearTurno (serie semanal por días)", () => {
 
     expect(result.ok).toBe(true);
     const consultas = db.consultas("turnos");
-    expect(consultas).toHaveLength(2);
-    const primera = consultas[0].insert.mock.calls[0][0] as Array<
+    expect(consultas).toHaveLength(3);
+    const primera = consultas[1].insert.mock.calls[0][0] as Array<
       Record<string, unknown>
     >;
-    const segunda = consultas[1].insert.mock.calls[0][0] as Array<
+    const segunda = consultas[2].insert.mock.calls[0][0] as Array<
       Record<string, unknown>
     >;
     expect(primera[0]).toHaveProperty("serie_id");
@@ -297,34 +316,35 @@ describe("crearTurno (serie semanal por días)", () => {
   });
 
   it("con hasta_fin_mes genera solo las fechas del mes", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
       fd({
         ...TURNO_BASE,
-        fecha: "2026-09-01",
-        dias: "1",
+        fecha: "2026-10-01",
+        dias: "4",
         hasta_fin_mes: "1",
       }),
     );
 
     expect(result.ok).toBe(true);
-    const filas = db.consultas("turnos")[0].insert.mock.calls[0][0] as Array<{
+    const filas = db.consultas("turnos")[1].insert.mock.calls[0][0] as Array<{
       fecha: string;
     }>;
     expect(filas.map((f) => f.fecha)).toEqual([
-      "2026-09-07",
-      "2026-09-14",
-      "2026-09-21",
-      "2026-09-28",
+      "2026-10-01",
+      "2026-10-08",
+      "2026-10-15",
+      "2026-10-22",
+      "2026-10-29",
     ]);
   });
 });
 
 describe("crearTurno (recurrencia semanal + lugar)", () => {
   it("con repetir=4 inserta UNA vez un array de 4 filas con las fechas de la serie", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
@@ -340,9 +360,9 @@ describe("crearTurno (recurrencia semanal + lugar)", () => {
     expect(result.creados).toBe(4);
 
     const consultas = db.consultas("turnos");
-    expect(consultas).toHaveLength(1);
-    expect(consultas[0].insert).toHaveBeenCalledTimes(1);
-    expect(consultas[0].insert).toHaveBeenCalledWith([
+    expect(consultas).toHaveLength(2); // select ocupados + insert
+    expect(consultas[1].insert).toHaveBeenCalledTimes(1);
+    expect(consultas[1].insert).toHaveBeenCalledWith([
       expect.objectContaining({
         negocio_id: "negocio-1",
         cliente_nombre: "Retiro de máquinas",
@@ -367,15 +387,15 @@ describe("crearTurno (recurrencia semanal + lugar)", () => {
   });
 
   it("sin repetir: inserta una sola fila (sin regresión del alta simple)", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno({ ok: false }, fd(TURNO_BASE));
 
     expect(result.ok).toBe(true);
     expect(result.creados).toBe(1);
     const consultas = db.consultas("turnos");
-    expect(consultas[0].insert).toHaveBeenCalledTimes(1);
-    expect(consultas[0].insert).toHaveBeenCalledWith([
+    expect(consultas[1].insert).toHaveBeenCalledTimes(1);
+    expect(consultas[1].insert).toHaveBeenCalledWith([
       expect.objectContaining({
         fecha: "2026-09-28",
         estado: "confirmado",
@@ -385,7 +405,7 @@ describe("crearTurno (recurrencia semanal + lugar)", () => {
   });
 
   it("con repetir vacío: inserta una sola fila (el campo vacío no es 0)", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
@@ -394,7 +414,7 @@ describe("crearTurno (recurrencia semanal + lugar)", () => {
 
     expect(result.ok).toBe(true);
     expect(result.creados).toBe(1);
-    expect(db.consultas("turnos")[0].insert).toHaveBeenCalledWith([
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
       expect.objectContaining({ fecha: "2026-09-28" }),
     ]);
   });
@@ -411,7 +431,7 @@ describe("crearTurno (recurrencia semanal + lugar)", () => {
   });
 
   it("con teléfono y avisar: el waUrl se arma con la PRIMERA fecha de la serie", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarAltaTurno();
 
     const result = await crearTurno(
       { ok: false },
@@ -434,7 +454,7 @@ describe("crearTurno (recurrencia semanal + lugar)", () => {
   });
 
   it("actualizarTurno ignora `repetir`: no crea turnos nuevos", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarEdicionTurno();
 
     const result = await actualizarTurno(
       { ok: false },
@@ -444,8 +464,8 @@ describe("crearTurno (recurrencia semanal + lugar)", () => {
     expect(result.ok).toBe(true);
     expect(result.creados).toBeUndefined();
     const consultas = db.consultas("turnos");
-    expect(consultas[0].insert).not.toHaveBeenCalled();
-    expect(consultas[0].update).toHaveBeenCalledWith(
+    expect(consultas.some((c) => c.insert.mock.calls.length > 0)).toBe(false);
+    expect(consultas[2].update).toHaveBeenCalledWith(
       expect.objectContaining({ lugar: "Sala 1" }),
     );
   });
@@ -453,7 +473,7 @@ describe("crearTurno (recurrencia semanal + lugar)", () => {
 
 describe("actualizarTurno (#190 · edición)", () => {
   it("actualiza el turno scopeado al negocio y devuelve waUrl con avisar=on", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarEdicionTurno();
 
     const result = await actualizarTurno(
       { ok: false },
@@ -470,7 +490,7 @@ describe("actualizarTurno (#190 · edición)", () => {
       "https://api.whatsapp.com/send/?phone=541155551234&text=",
     );
 
-    const consulta = db.consultas("turnos")[0];
+    const consulta = db.consultas("turnos")[2];
     expect(consulta.update).toHaveBeenCalledWith(
       expect.objectContaining({
         cliente_nombre: "Retiro de máquinas",
@@ -486,7 +506,7 @@ describe("actualizarTurno (#190 · edición)", () => {
   });
 
   it("sin avisar: guarda los cambios sin waUrl", async () => {
-    db.encolar("turnos", { data: null, error: null });
+    encolarEdicionTurno();
 
     const result = await actualizarTurno(
       { ok: false },
@@ -499,7 +519,148 @@ describe("actualizarTurno (#190 · edición)", () => {
 
     expect(result.ok).toBe(true);
     expect(result.waUrl).toBeUndefined();
-    expect(db.consultas("turnos")[0].update).toHaveBeenCalled();
+    expect(db.consultas("turnos")[2].update).toHaveBeenCalled();
+  });
+});
+
+describe("validación de fecha/hora y solapamientos", () => {
+  it("crearTurno rechaza una fecha pasada", async () => {
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, fecha: "2026-09-01" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("pasada");
+    expect(db.consultas("turnos")).toHaveLength(0);
+  });
+
+  it("crearTurno rechaza una hora ya pasada de hoy", async () => {
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, fecha: "2026-09-25", hora: "08:00" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("pasada");
+  });
+
+  it("crearTurno rechaza un solapamiento considerando duración", async () => {
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: "2026-09-28",
+          hora: "09:30",
+          duracion: 60,
+          estado: "confirmado",
+        },
+      ],
+      error: null,
+    });
+
+    const result = await crearTurno({ ok: false }, fd(TURNO_BASE));
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("28/09/2026");
+    expect(db.consultas("turnos")).toHaveLength(1); // solo la lectura
+  });
+
+  it("en una serie, el error indica la fecha que choca", async () => {
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: "2026-10-02",
+          hora: "09:00",
+          duracion: 60,
+          estado: "confirmado",
+        },
+      ],
+      error: null,
+    });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        fecha: "2026-09-28",
+        dias: "1,3,5",
+        repetir: "2",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("02/10/2026");
+  });
+
+  it("actualizarTurno permite conservar su propia fecha/hora pasada", async () => {
+    encolarEdicionTurno({ fecha: "2026-09-01", hora: "10:00" });
+
+    const result = await actualizarTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        turno_id: "turno-1",
+        fecha: "2026-09-01",
+        hora: "10:00",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("turnos")[2].update).toHaveBeenCalled();
+  });
+
+  it("actualizarTurno rechaza mover el turno a una fecha pasada", async () => {
+    db.encolar("turnos", {
+      data: { fecha: "2026-09-28", hora: "09:00" },
+      error: null,
+    });
+
+    const result = await actualizarTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        turno_id: "turno-1",
+        fecha: "2026-09-01",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("pasada");
+    expect(db.consultas("turnos")).toHaveLength(1); // solo el turno actual
+  });
+
+  it("actualizarTurno rechaza solaparse con otro turno (excluye el propio)", async () => {
+    db.encolar("turnos", {
+      data: { fecha: "2026-09-28", hora: "09:00" },
+      error: null,
+    });
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: "2026-09-28",
+          hora: "10:30",
+          duracion: 60,
+          estado: "confirmado",
+        },
+      ],
+      error: null,
+    });
+
+    const result = await actualizarTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        turno_id: "turno-1",
+        hora: "10:00",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("ya está ocupado");
+    expect(db.consultas("turnos")[1].neq).toHaveBeenCalledWith("id", "turno-1");
   });
 });
 
