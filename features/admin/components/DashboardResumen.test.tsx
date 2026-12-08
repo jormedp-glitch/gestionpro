@@ -9,6 +9,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { DashboardResumen } from "./DashboardResumen";
 import type { Turno } from "@/features/turnos/data/turnos";
+import type { Cliente } from "@/features/clientes/data/clientes";
 
 const HOY = "2026-09-28"; // lunes
 
@@ -46,6 +47,23 @@ function renderDashboard(turnosSemana: Turno[]) {
       onNuevoTurno={() => {}}
     />,
   );
+}
+
+function cliente(
+  parcial: Partial<Cliente> & Pick<Cliente, "id" | "nombre">,
+): Cliente {
+  return {
+    negocio_id: "negocio-1",
+    telefono: null,
+    plan: "Mensual",
+    cuota: 0,
+    vence: null,
+    estado: "activo",
+    created_at: "",
+    frecuencia_unidad: "mes",
+    frecuencia_intervalo: 1,
+    ...parcial,
+  };
 }
 
 describe("DashboardResumen · Próximos 7 días (#187)", () => {
@@ -90,5 +108,34 @@ describe("DashboardResumen · Próximos 7 días (#187)", () => {
     expect(
       screen.getByRole("button", { name: "+ Nuevo turno" }),
     ).toBeInTheDocument();
+  });
+
+  it("un alumno con la cuota vencida figura en las alertas de cobro", () => {
+    render(
+      <DashboardResumen
+        clientes={[
+          cliente({
+            id: "c1",
+            nombre: "Ana",
+            plan: "Mensual",
+            cuota: 15000,
+            vence: "2026-09-01",
+            estado: "vencido",
+          }),
+        ]}
+        turnosHoy={[]}
+        turnosSemana={[]}
+        activos={0}
+        ingresoMes={0}
+        gastosMes={0}
+        hoy={HOY}
+        negocioNombre="Negocio Test"
+        onNuevoTurno={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("⚡ Alertas de cobro")).toBeInTheDocument();
+    expect(screen.getByText(/Ana · Mensual/)).toBeInTheDocument();
+    expect(screen.getByText("$15.000")).toBeInTheDocument();
   });
 });

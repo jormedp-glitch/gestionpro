@@ -156,6 +156,21 @@ describe("GestionProfesor", () => {
     expect(screen.getByText("+ Nuevo Alumno")).toBeInTheDocument();
   });
 
+  it("el alta de alumno pide plan, cuota, frecuencia y vencimiento", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    await user.click(screen.getByRole("button", { name: "+ Agregar" }));
+
+    expect(
+      screen.getByPlaceholderText("Plan (ej: Mensual)"),
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Cuota mensual $")).toBeInTheDocument();
+    expect(screen.getByLabelText("Unidad de frecuencia")).toHaveValue("mes");
+    expect(screen.getByLabelText("Cantidad de frecuencia")).toHaveValue(1);
+    expect(screen.getByLabelText("Vencimiento inicial")).not.toHaveValue("");
+  });
+
   it("enlaza a la ficha del alumno para asignar rutina", () => {
     renderModulo();
 

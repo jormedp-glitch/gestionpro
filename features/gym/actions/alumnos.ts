@@ -8,6 +8,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import {
+  proximoVencimientoPorFrecuencia,
+  type FrecuenciaUnidad,
+} from "@/lib/domain/cuotas";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -18,6 +23,15 @@ const numeroOpcional = z.preprocess(
   (valor) => (valor === "" ? undefined : valor),
   z.coerce.number().positive("Completá todos los campos").optional(),
 );
+
+/** Entero opcional (frecuencia): "" y ausente → undefined. */
+const enteroOpcional = z.preprocess(
+  (valor) =>
+    valor === "" || valor === undefined || valor === null ? undefined : valor,
+  z.coerce.number().int().positive().optional(),
+);
+
+const frecuenciaUnidadSchema = z.enum(["dia", "semana", "mes", "anio"]);
 
 const agregarAlumnoSchema = z.object({
   slug: z.string().min(1),
@@ -32,6 +46,13 @@ const agregarAlumnoSchema = z.object({
   notas: z.string().trim().optional(),
   altura_cm: numeroOpcional,
   fecha_nac: z.string().trim().optional(),
+  // Membresía (profesor): plan, cuota y frecuencia con la que se renueva.
+  plan: z.string().trim().optional(),
+  cuota: numeroOpcional,
+  frecuencia_unidad: frecuenciaUnidadSchema.optional(),
+  frecuencia_intervalo: enteroOpcional,
+  // Vencimiento inicial; vacío = hoy + 1 período de la frecuencia elegida.
+  vence: z.string().trim().optional(),
 });
 
 const actualizarAlumnoSchema = agregarAlumnoSchema.extend({
@@ -65,6 +86,13 @@ export async function agregarAlumno(
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
 
+  const unidad = (input.frecuencia_unidad ?? "mes") as FrecuenciaUnidad;
+  const intervalo = input.frecuencia_intervalo ?? 1;
+  // Vencimiento inicial: el elegido o hoy + 1 período de la frecuencia.
+  const vence =
+    input.vence ||
+    proximoVencimientoPorFrecuencia(null, hoyArgentina(), unidad, intervalo);
+
   const { data: cliente, error: errorCliente } = await supabase
     .from("clientes")
     .insert({
@@ -72,9 +100,11 @@ export async function agregarAlumno(
       nombre: input.nombre,
       telefono: input.telefono || null,
       email: input.email || null,
-      plan: null,
-      cuota: null,
-      vence: null,
+      plan: input.plan || "",
+      cuota: input.cuota ?? null,
+      vence,
+      frecuencia_unidad: unidad,
+      frecuencia_intervalo: intervalo,
       estado: "activo",
     })
     .select("id")
@@ -128,6 +158,9 @@ export async function actualizarAlumno(
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
 
+  const unidad = (input.frecuencia_unidad ?? "mes") as FrecuenciaUnidad;
+  const intervalo = input.frecuencia_intervalo ?? 1;
+
   // Pre-chequeo (R2): sin ficha no se toca el cliente — evita una escritura
   // parcial que después no se puede deshacer.
   const { data: ficha, error: errorFicha } = await supabase
@@ -150,6 +183,11 @@ export async function actualizarAlumno(
       nombre: input.nombre,
       telefono: input.telefono || null,
       email: input.email || null,
+      plan: input.plan || "",
+      cuota: input.cuota ?? null,
+      vence: input.vence || null,
+      frecuencia_unidad: unidad,
+      frecuencia_intervalo: intervalo,
     })
     .eq("id", input.cliente_id)
     .eq("negocio_id", negocio.id)

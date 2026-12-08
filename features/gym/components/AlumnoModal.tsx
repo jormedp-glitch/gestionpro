@@ -16,6 +16,8 @@ import {
   type GymActionResult,
 } from "@/features/gym/actions/alumnos";
 import { categoriaImc, imc, type CategoriaImc } from "@/lib/domain/imc";
+import { proximoVencimientoPorFrecuencia } from "@/lib/domain/cuotas";
+import { hoyArgentina } from "@/lib/domain/formato";
 import { Button } from "@/lib/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
@@ -25,6 +27,11 @@ interface FormularioAlumno {
   nombre: string;
   telefono: string;
   email: string;
+  plan: string;
+  cuota: string;
+  frecuencia_unidad: string;
+  frecuencia_intervalo: string;
+  vence: string;
   objetivo: string;
   notas: string;
   altura_cm: string;
@@ -61,6 +68,14 @@ export function AlumnoModal({
     nombre: alumno?.cliente?.nombre ?? "",
     telefono: alumno?.cliente?.telefono ?? "",
     email: alumno?.cliente?.email ?? "",
+    plan: alumno?.cliente?.plan ?? "",
+    cuota: alumno?.cliente?.cuota != null ? String(alumno.cliente.cuota) : "",
+    frecuencia_unidad: alumno?.cliente?.frecuencia_unidad ?? "mes",
+    frecuencia_intervalo: String(alumno?.cliente?.frecuencia_intervalo ?? 1),
+    // Alta: vencimiento inicial = hoy + 1 período (mes por defecto).
+    vence:
+      alumno?.cliente?.vence ??
+      proximoVencimientoPorFrecuencia(null, hoyArgentina(), "mes", 1),
     objetivo: alumno?.objetivo ?? "",
     notas: alumno?.notas ?? "",
     altura_cm: alumno?.altura_cm != null ? String(alumno.altura_cm) : "",
@@ -121,6 +136,58 @@ export function AlumnoModal({
             value={form.email}
             onChange={(e) => setCampo("email", e.target.value)}
           />
+          <div className="grid grid-cols-2 gap-2">
+            <Input
+              placeholder="Plan (ej: Mensual)"
+              name="plan"
+              value={form.plan}
+              onChange={(e) => setCampo("plan", e.target.value)}
+            />
+            <Input
+              type="number"
+              placeholder="Cuota mensual $"
+              inputMode="decimal"
+              name="cuota"
+              value={form.cuota}
+              onChange={(e) =>
+                setCampo("cuota", e.target.value.replace(",", "."))
+              }
+            />
+          </div>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <select
+              name="frecuencia_unidad"
+              aria-label="Unidad de frecuencia"
+              value={form.frecuencia_unidad}
+              onChange={(e) => setCampo("frecuencia_unidad", e.target.value)}
+              className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <option value="dia">Cada día</option>
+              <option value="semana">Cada semana</option>
+              <option value="mes">Cada mes</option>
+              <option value="anio">Cada año</option>
+            </select>
+            <Input
+              type="number"
+              name="frecuencia_intervalo"
+              min={1}
+              aria-label="Cantidad de frecuencia"
+              value={form.frecuencia_intervalo}
+              onChange={(e) => setCampo("frecuencia_intervalo", e.target.value)}
+              className="w-24"
+            />
+          </div>
+          <Input
+            type="date"
+            aria-label="Vencimiento inicial"
+            name="vence"
+            value={form.vence}
+            onChange={(e) => setCampo("vence", e.target.value)}
+          />
+          <p className="m-0 text-xs text-muted-foreground">
+            Plan y cuota precargan el cobro del alumno. Por defecto vence hoy +
+            1 período.
+          </p>
           <Input
             placeholder="Objetivo (ej: bajar de peso)"
             name="objetivo"

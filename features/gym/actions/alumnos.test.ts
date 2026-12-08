@@ -31,7 +31,11 @@ import {
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
-import { agregarAlumno, regenerarCodigoAcceso } from "./alumnos";
+import {
+  agregarAlumno,
+  actualizarAlumno,
+  regenerarCodigoAcceso,
+} from "./alumnos";
 
 const NEGOCIO = {
   id: "negocio-1",
@@ -52,11 +56,13 @@ let db: SupabaseMock;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ now: new Date("2026-09-25T12:00:00.000Z") });
   db = prepararMockSupabase(mockFrom);
   mockRequireNegocio.mockResolvedValue(NEGOCIO);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -89,9 +95,11 @@ describe("agregarAlumno (R2 · escenario 2: alta de alumno)", () => {
       nombre: "Ana Pérez",
       telefono: "11 5555 1234",
       email: "ana@test.com",
-      plan: null,
+      plan: "",
       cuota: null,
-      vence: null,
+      vence: "2026-10-25",
+      frecuencia_unidad: "mes",
+      frecuencia_intervalo: 1,
       estado: "activo",
     });
     expect(db.consultas("gym_alumnos")[0].insert).toHaveBeenCalledWith({
@@ -107,6 +115,54 @@ describe("agregarAlumno (R2 · escenario 2: alta de alumno)", () => {
     expect(mockFrom).toHaveBeenCalledTimes(2);
     expect(db.consultas("gym_progreso")).toHaveLength(0);
     expect(mockRevalidatePath).toHaveBeenCalledWith("/gym-test");
+  });
+
+  it("guarda plan, cuota, frecuencia y vencimiento inicial explícitos", async () => {
+    db.encolar("clientes", { data: { id: "cliente-1" }, error: null });
+    db.encolar("gym_alumnos", { data: null, error: null });
+
+    const result = await agregarAlumno(
+      { ok: false },
+      fd({
+        slug: "gym-test",
+        nombre: "Ana",
+        plan: "Mensual",
+        cuota: "15000",
+        frecuencia_unidad: "semana",
+        frecuencia_intervalo: "2",
+        vence: "2026-10-10",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("clientes")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: "Mensual",
+        cuota: 15000,
+        frecuencia_unidad: "semana",
+        frecuencia_intervalo: 2,
+        vence: "2026-10-10",
+      }),
+    );
+  });
+
+  it("sin vencimiento usa hoy + 1 período de la frecuencia elegida", async () => {
+    db.encolar("clientes", { data: { id: "cliente-1" }, error: null });
+    db.encolar("gym_alumnos", { data: null, error: null });
+
+    await agregarAlumno(
+      { ok: false },
+      fd({
+        slug: "gym-test",
+        nombre: "Ana",
+        frecuencia_unidad: "semana",
+        frecuencia_intervalo: "2",
+      }),
+    );
+
+    expect(db.consultas("clientes")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ vence: "2026-10-09" }),
+    );
   });
 
   it("opcionales vacíos se normalizan a null (texto vacío y altura ausente)", async () => {
@@ -292,5 +348,44 @@ describe("regenerarCodigoAcceso (R3 · escenario 3: código único y regenerable
     expect(result).toEqual({ ok: false, error: "Datos inválidos." });
     expect(mockRequireNegocio).not.toHaveBeenCalled();
     expect(mockFrom).not.toHaveBeenCalled();
+  });
+});
+
+describe("actualizarAlumno · datos de membresía", () => {
+  it("actualiza plan, cuota, frecuencia y vencimiento del cliente", async () => {
+    db.encolar("gym_alumnos", {
+      data: { cliente_id: "cliente-1" },
+      error: null,
+    });
+    db.encolar("clientes", { data: [{ id: "cliente-1" }], error: null });
+    db.encolar("gym_alumnos", {
+      data: [{ cliente_id: "cliente-1" }],
+      error: null,
+    });
+
+    const result = await actualizarAlumno(
+      { ok: false },
+      fd({
+        slug: "gym-test",
+        cliente_id: "cliente-1",
+        nombre: "Ana",
+        plan: "Premium",
+        cuota: "20000",
+        frecuencia_unidad: "mes",
+        frecuencia_intervalo: "1",
+        vence: "2026-11-10",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("clientes")[0].update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: "Premium",
+        cuota: 20000,
+        frecuencia_unidad: "mes",
+        frecuencia_intervalo: 1,
+        vence: "2026-11-10",
+      }),
+    );
   });
 });
