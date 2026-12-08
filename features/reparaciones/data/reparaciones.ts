@@ -15,6 +15,7 @@ import { requireMembership } from "@/lib/auth/dal";
 import type { Negocio } from "@/lib/auth/dal";
 import { getNegocioBySlug } from "@/lib/server/negocio";
 import type { EstadoReparacion } from "@/lib/domain/estados-reparacion";
+import type { Cobro } from "@/features/cobros/data/cobros";
 
 /**
  * Categorías de equipo — única fuente (antes en lib/types-reparaciones, R12).
@@ -163,7 +164,7 @@ export async function getEquipoPorId(
   return (data as EquipoConCliente | null) ?? null;
 }
 
-/** Detalle completo: equipo + historial (reciente primero) + repuestos. */
+/** Detalle completo: equipo + historial (reciente primero) + repuestos + cobros. */
 export async function getEquipoDetalle(
   negocioId: string,
   equipoId: string,
@@ -171,9 +172,11 @@ export async function getEquipoDetalle(
   equipo: EquipoConCliente | null;
   historial: HistorialReparacion[];
   repuestos: RepuestoReparacion[];
+  /** Cobros imputados al equipo (equipo_id), más reciente primero. */
+  cobros: Cobro[];
 }> {
   const supabase = await createClient();
-  const [equipo, historial, repuestos] = await Promise.all([
+  const [equipo, historial, repuestos, cobros] = await Promise.all([
     supabase
       .from("equipos")
       .select("*, clientes(nombre, telefono)")
@@ -191,11 +194,19 @@ export async function getEquipoDetalle(
       .select("*")
       .eq("equipo_id", equipoId)
       .eq("negocio_id", negocioId),
+    supabase
+      .from("cobros")
+      .select("*")
+      .eq("equipo_id", equipoId)
+      .eq("negocio_id", negocioId)
+      .order("fecha", { ascending: false })
+      .order("created_at", { ascending: false }),
   ]);
   return {
     equipo: (equipo.data as EquipoConCliente | null) ?? null,
     historial: (historial.data ?? []) as HistorialReparacion[],
     repuestos: (repuestos.data ?? []) as RepuestoReparacion[],
+    cobros: (cobros.data ?? []) as Cobro[],
   };
 }
 

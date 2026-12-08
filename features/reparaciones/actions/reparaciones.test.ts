@@ -1,15 +1,10 @@
 // features/reparaciones/actions/reparaciones.test.ts
 //
-// Tests de `marcarEntregado` (issue #177): la entrega cobrada registra un
-// cobro real en la tabla `cobros` para que Caja/Dashboard sumen plata
-// cobrada, no cuotas proyectadas. Sin DB real, sin red: se mockean
-// lib/supabase/server (query builder fluido, ver lib/testing/supabase-query-mock),
-// lib/auth/dal (la membresía la resuelve el DAL) y next/cache; el tiempo se
-// congela para que "hoy" sea determinista.
-//
-// Criterio de la acción: la entrega es la operación primaria. Si el insert
-// del cobro falla, o si el equipo no tiene cliente (cobros.cliente_id es NOT
-// NULL), se loguea y la entrega sigue devolviendo { ok: true }.
+// Tests de la regla de entrega: un equipo solo pasa a `entregado` si el saldo
+// (presupuesto − Σ cobros con su equipo_id) es 0 o si el dueño confirmó
+// explícitamente "Entregar con deuda". La validación vive en la Server Action,
+// así que ningún camino de la UI puede saltearla. Sin DB real: se mockea el
+// query builder fluido (lib/testing/supabase-query-mock).
 
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
@@ -34,11 +29,10 @@ vi.mock("next/cache", () => ({
 }));
 
 import {
-  errorPostgrest,
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
-import { marcarEntregado } from "./reparaciones";
+import { cambiarEstado, entregarEquipo } from "./reparaciones";
 
 const NEGOCIO = {
   id: "negocio-1",
@@ -79,14 +73,6 @@ function fd(entries: Record<string, string>): FormData {
   return form;
 }
 
-/** Encola el flujo previo al cobro: negocio, equipo, update e historial. */
-function encolarFlujo(equipo: Record<string, unknown>) {
-  db.encolar("negocios", { data: NEGOCIO, error: null });
-  db.encolar("equipos", { data: equipo, error: null }); // getEquipoPorId
-  db.encolar("equipos", { data: null, error: null }); // update
-  db.encolar("reparaciones_historial", { data: null, error: null });
-}
-
 let db: SupabaseMock;
 
 beforeEach(() => {
@@ -101,100 +87,117 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("marcarEntregado (issue #177)", () => {
-  it("con cliente: registra el cobro con monto, concepto y medio de pago", async () => {
-    encolarFlujo(EQUIPO);
-    db.encolar("cobros", { data: null, error: null });
+/** Encola negocio + equipo (lectura) + cobros del equipo. */
+function encolarLectura(
+  equipo: Record<string, unknown>,
+  cobros: Array<{ monto: number }>,
+) {
+  db.encolar("negocios", { data: NEGOCIO, error: null });
+  db.encolar("equipos", { data: equipo, error: null });
+  db.encolar("cobros", { data: cobros, error: null });
+}
 
-    const result = await marcarEntregado(
+describe("entregarEquipo · regla de saldo", () => {
+  it("no entrega con saldo pendiente sin confirmar 'Entregar con deuda'", async () => {
+    encolarLectura(EQUIPO, [{ monto: 20000 }]);
+
+    const result = await entregarEquipo(
       { ok: false },
-      fd({
-        slug: "taller-test",
-        equipo_id: "equipo-1",
-        precio_final: "47000",
-        medio_pago: "transferencia",
-      }),
+      fd({ slug: "taller-test", equipo_id: "equipo-1" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("saldo pendiente");
+    // No se tocó el estado ni el historial.
+    expect(db.consultas("equipos")).toHaveLength(1);
+    expect(db.consultas("reparaciones_historial")).toHaveLength(0);
+  });
+
+  it("entrega con saldo 0 sin pedir confirmación", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("equipos", { data: EQUIPO, error: null });
+    db.encolar("cobros", {
+      data: [{ monto: 47000 }],
+      error: null,
+    });
+    db.encolar("equipos", { data: null, error: null }); // update
+    db.encolar("reparaciones_historial", { data: null, error: null });
+
+    const result = await entregarEquipo(
+      { ok: false },
+      fd({ slug: "taller-test", equipo_id: "equipo-1" }),
     );
 
     expect(result).toEqual({ ok: true });
-    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith({
-      negocio_id: "negocio-1",
-      cliente_id: "cliente-1",
-      equipo_id: "equipo-1",
-      monto: 47000,
-      concepto: "Reparación 0001 — Notebook Samsung Galaxy Book",
-      medio_pago: "transferencia",
-      fecha: "2026-09-25",
-    });
+    expect(db.consultas("equipos")[1].update).toHaveBeenCalledWith(
+      expect.objectContaining({ estado: "entregado" }),
+    );
     expect(mockRevalidatePath).toHaveBeenCalledWith(
       "/taller-test/reparaciones/equipo-1",
     );
   });
 
-  it("sin medio_pago en el form: asume efectivo", async () => {
-    encolarFlujo(EQUIPO);
-    db.encolar("cobros", { data: null, error: null });
+  it("con confirmación explícita entrega y deja la deuda registrada en el historial", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("equipos", { data: EQUIPO, error: null });
+    db.encolar("cobros", { data: [{ monto: 20000 }], error: null });
+    db.encolar("equipos", { data: null, error: null });
+    db.encolar("reparaciones_historial", { data: null, error: null });
 
-    const result = await marcarEntregado(
+    const result = await entregarEquipo(
       { ok: false },
       fd({
         slug: "taller-test",
         equipo_id: "equipo-1",
-        precio_final: "47000",
+        con_deuda: "1",
       }),
     );
 
     expect(result).toEqual({ ok: true });
-    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
-      expect.objectContaining({ medio_pago: "efectivo" }),
-    );
-  });
-
-  it("sin cliente_id: registra el cobro imputado al equipo (cliente_id null)", async () => {
-    encolarFlujo({ ...EQUIPO, cliente_id: null, clientes: null });
-    db.encolar("cobros", { data: null, error: null });
-
-    const result = await marcarEntregado(
-      { ok: false },
-      fd({
-        slug: "taller-test",
-        equipo_id: "equipo-1",
-        precio_final: "47000",
-        medio_pago: "efectivo",
-      }),
-    );
-
-    expect(result).toEqual({ ok: true });
-    expect(db.consultas("cobros")[0].insert).toHaveBeenCalledWith(
+    expect(
+      db.consultas("reparaciones_historial")[0].insert,
+    ).toHaveBeenCalledWith(
       expect.objectContaining({
-        cliente_id: null,
-        equipo_id: "equipo-1",
-        monto: 47000,
+        estado_nuevo: "entregado",
+        comentario: "Equipo entregado con deuda de $27000",
       }),
     );
-    expect(mockRevalidatePath).toHaveBeenCalledWith("/taller-test");
   });
 
-  it("si el insert del cobro falla: loguea y la entrega sigue siendo exitosa", async () => {
-    encolarFlujo(EQUIPO);
-    db.encolar("cobros", { data: null, error: errorPostgrest("boom cobro") });
-    const spyError = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("un presupuesto vacío no bloquea la entrega", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("equipos", {
+      data: { ...EQUIPO, presupuesto: null },
+      error: null,
+    });
+    db.encolar("cobros", { data: [], error: null });
+    db.encolar("equipos", { data: null, error: null });
+    db.encolar("reparaciones_historial", { data: null, error: null });
 
-    const result = await marcarEntregado(
+    const result = await entregarEquipo(
+      { ok: false },
+      fd({ slug: "taller-test", equipo_id: "equipo-1" }),
+    );
+
+    expect(result).toEqual({ ok: true });
+  });
+});
+
+describe("cambiarEstado · no es un bypass de la entrega", () => {
+  it("rechaza cambiar a 'entregado' desde el desplegable genérico", async () => {
+    const result = await cambiarEstado(
       { ok: false },
       fd({
         slug: "taller-test",
         equipo_id: "equipo-1",
-        precio_final: "47000",
-        medio_pago: "mercadopago",
+        nuevo_estado: "entregado",
       }),
     );
 
-    expect(result).toEqual({ ok: true });
-    expect(spyError).toHaveBeenCalledWith(
-      "[marcarEntregado] cobro:",
-      "boom cobro",
-    );
-    expect(mockRevalidatePath).toHaveBeenCalledWith("/taller-test");
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("flujo de entrega");
+    // Ni siquiera se llegó a leer el equipo / actualizar.
+    expect(db.consultas("equipos")).toHaveLength(0);
+    expect(db.consultas("negocios")).toHaveLength(0);
   });
 });

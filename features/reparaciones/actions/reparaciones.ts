@@ -32,7 +32,10 @@ import {
   mensajePresupuesto,
   mensajeSinReparacion,
 } from "@/lib/domain/mensajes";
-import { MEDIOS_PAGO } from "@/lib/domain/medios-pago";
+import {
+  calcularSaldoReparacion,
+  puedeEntregarConSaldo,
+} from "@/lib/domain/reparaciones-cobro";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 
 export type ActionResult = { ok: boolean; error?: string };
@@ -107,12 +110,12 @@ const eliminarRepuestoSchema = z.object({
   repuesto_id: z.string().min(1),
 });
 
-const marcarEntregadoSchema = z.object({
+const entregarEquipoSchema = z.object({
   slug: z.string().min(1),
   equipo_id: z.string().min(1),
-  precio_final: z.coerce.number().positive("Ingresá el precio final cobrado"),
-  // Opcional para no romper callers viejos del form; sin valor se asume efectivo.
-  medio_pago: z.enum(MEDIOS_PAGO).optional(),
+  comentario: z.string().trim().optional(),
+  // "1" = el dueño confirmó explícitamente "Entregar con deuda".
+  con_deuda: z.string().optional(),
 });
 
 /** Revalida las rutas del feature tras una mutación (R9). */
@@ -241,6 +244,16 @@ export async function cambiarEstado(
     return { ok: false, error: "Datos inválidos." };
   }
   const { slug, equipo_id: equipoId, nuevo_estado, comentario } = parsed.data;
+  // La entrega NUNCA se hace por el cambio de estado genérico: debe pasar por
+  // el flujo que controla el saldo (entregarEquipo / cobrarYEntregar). Esto
+  // cierra el bypass del desplegable también del lado servidor.
+  if (nuevo_estado === "entregado") {
+    return {
+      ok: false,
+      error:
+        "La entrega se confirma desde el flujo de entrega (cobro o deuda).",
+    };
+  }
   const negocio = await requireNegocio(slug);
   const supabase = await createClient();
 
@@ -464,20 +477,20 @@ export async function eliminarRepuesto(formData: FormData): Promise<void> {
 }
 
 /**
- * Marca el equipo como entregado con el precio final cobrado (R2) y, si hay
- * cliente, registra el cobro en `cobros` para que Caja/Dashboard sumen plata
- * realmente cobrada (issue #177).
+ * Marca el equipo como entregado. Regla única (server-side): si queda saldo
+ * pendiente (presupuesto − Σ cobros con el equipo) solo se permite entregar con
+ * `con_deuda=1`, que la UI pide como confirmación explícita. No registra
+ * cobros: cobrar y entregar son operaciones separadas (cobrarYEntregar las
+ * combina sin duplicar ingresos).
  */
-export async function marcarEntregado(
+export async function entregarEquipo(
   _prev: ActionResult,
   formData: FormData,
 ): Promise<ActionResult> {
-  const parsed = marcarEntregadoSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) {
-    return { ok: false, error: "Ingresá el precio final cobrado." };
-  }
-  const { slug, equipo_id: equipoId, precio_final, medio_pago } = parsed.data;
-  const medioPago = medio_pago ?? "efectivo";
+  const parsed = entregarEquipoSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: "Datos inválidos." };
+  const { slug, equipo_id: equipoId, comentario } = parsed.data;
+  const conDeuda = parsed.data.con_deuda === "1";
   const negocio = await requireNegocio(slug);
   const supabase = await createClient();
 
@@ -488,17 +501,33 @@ export async function marcarEntregado(
     return { ok: false, error: "El equipo no está listo para entregar." };
   }
 
+  const { data: cobros, error: errorCobros } = await supabase
+    .from("cobros")
+    .select("monto")
+    .eq("negocio_id", negocio.id)
+    .eq("equipo_id", equipoId);
+  if (errorCobros) {
+    console.error("[entregarEquipo] cobros:", errorCobros.message);
+    return { ok: false, error: "No se pudo verificar el saldo." };
+  }
+  const { saldo } = calcularSaldoReparacion({
+    presupuesto: equipo.presupuesto,
+    cobros: (cobros ?? []) as { monto: number }[],
+  });
+  if (!puedeEntregarConSaldo(saldo, conDeuda)) {
+    return {
+      ok: false,
+      error: `Hay un saldo pendiente de $${saldo}. Cobralo o confirmá "Entregar con deuda".`,
+    };
+  }
+
   const { error } = await supabase
     .from("equipos")
-    .update({
-      estado: "entregado",
-      precio_final,
-      fecha_entrega: new Date().toISOString(),
-    })
+    .update({ estado: "entregado", fecha_entrega: new Date().toISOString() })
     .eq("id", equipoId)
     .eq("negocio_id", negocio.id);
   if (error) {
-    console.error("[marcarEntregado] update:", error.message);
+    console.error("[entregarEquipo] update:", error.message);
     return { ok: false, error: "No se pudo marcar como entregado." };
   }
 
@@ -509,29 +538,15 @@ export async function marcarEntregado(
       negocio_id: negocio.id,
       estado_anterior: equipo.estado,
       estado_nuevo: "entregado",
-      comentario: `Equipo entregado. Cobrado: $${precio_final}`,
+      comentario:
+        comentario ||
+        (saldo > 0
+          ? `Equipo entregado con deuda de $${saldo}`
+          : "Equipo entregado"),
       usuario: "técnico",
     });
   if (errorHistorial) {
-    console.error("[marcarEntregado] historial:", errorHistorial.message);
-  }
-
-  // Ingresos reales (issue #177): la entrega cobrada registra su cobro para
-  // que Caja/Dashboard sumen plata cobrada. Desde 0011 `cobros.cliente_id` es
-  // nullable y el cobro se imputa al equipo (`equipo_id`), así una reparación
-  // sin cliente registrado también suma en Caja. No bloqueante: si el insert
-  // falla, la entrega (operación primaria) ya quedó firme.
-  const { error: errorCobro } = await supabase.from("cobros").insert({
-    negocio_id: negocio.id,
-    cliente_id: equipo.cliente_id ?? null,
-    equipo_id: equipo.id,
-    monto: precio_final,
-    concepto: `Reparación ${equipo.numero_orden} — ${equipo.categoria}${equipo.marca ? " " + equipo.marca : ""}${equipo.modelo ? " " + equipo.modelo : ""}`,
-    medio_pago: medioPago,
-    fecha: new Date().toISOString().split("T")[0],
-  });
-  if (errorCobro) {
-    console.error("[marcarEntregado] cobro:", errorCobro.message);
+    console.error("[entregarEquipo] historial:", errorHistorial.message);
   }
 
   revalidarReparaciones(slug, equipoId);

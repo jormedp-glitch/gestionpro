@@ -19,8 +19,8 @@ import { useRouter } from "next/navigation";
 import {
   agregarRepuesto,
   eliminarRepuesto,
+  entregarEquipo,
   guardarPresupuesto,
-  marcarEntregado,
 } from "@/features/reparaciones/actions/reparaciones";
 import type {
   ActionResult,
@@ -29,7 +29,7 @@ import type {
 import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
 import { ESTADOS, puedeTransicionar } from "@/lib/domain/estados-reparacion";
 import { formatARS, formatFechaHora, hoyArgentina } from "@/lib/domain/formato";
-import { MEDIOS_PAGO, etiquetaMedioPago } from "@/lib/domain/medios-pago";
+import { calcularSaldoReparacion } from "@/lib/domain/reparaciones-cobro";
 import { mensajeSeguimiento } from "@/lib/domain/mensajes";
 import { linkDeApp } from "@/lib/domain/origen";
 import { valoresTurnoDesdeEquipo } from "@/lib/domain/turnos";
@@ -45,6 +45,7 @@ import type {
   HistorialReparacion,
   RepuestoReparacion,
 } from "@/features/reparaciones/data/reparaciones";
+import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Servicio } from "@/features/servicios/data/servicios";
 
 export function DetalleReparacion({
@@ -53,6 +54,7 @@ export function DetalleReparacion({
   equipo,
   historial,
   repuestos,
+  cobros,
   servicios,
 }: {
   slug: string;
@@ -60,6 +62,8 @@ export function DetalleReparacion({
   equipo: EquipoConCliente;
   historial: HistorialReparacion[];
   repuestos: RepuestoReparacion[];
+  /** Cobros imputados al equipo (equipo_id), más reciente primero. */
+  cobros: Cobro[];
   /** Catálogo del taller (prefill del precio y nombre del servicio). */
   servicios: Servicio[];
 }) {
@@ -81,9 +85,9 @@ export function DetalleReparacion({
     { ok: false } as ActionResult,
   );
 
-  const [mostrarPrecioFinal, setMostrarPrecioFinal] = useState(false);
+  const [mostrarEntrega, setMostrarEntrega] = useState(false);
   const [entregadoState, entregadoAction, entregadoPending] = useActionState(
-    marcarEntregado,
+    entregarEquipo,
     { ok: false } as ActionResult,
   );
 
@@ -98,6 +102,17 @@ export function DetalleReparacion({
     }
   }, [presupuestoState]);
 
+  // Entrega: al confirmarse, avisa y cierra el bloque de deuda.
+  useEffect(() => {
+    if (!entregadoState.ok) return;
+    setMostrarEntrega(false);
+    showToast("Equipo entregado ✓");
+  }, [entregadoState]);
+
+  const { saldo } = calcularSaldoReparacion({
+    presupuesto: equipo.presupuesto,
+    cobros,
+  });
   const totalRepuestos = repuestos.reduce(
     (acc, r) => acc + r.precio_cobrado * r.cantidad,
     0,
@@ -313,16 +328,28 @@ export function DetalleReparacion({
                 : "✏️ Enviar presupuesto"}
             </button>
           )}
-          {equipo.estado === "listo_para_retirar" &&
-            equipo.precio_final == null && (
+          {puedeTransicionar(equipo.estado, "entregado") &&
+            (saldo <= 0 ? (
+              <form action={entregadoAction}>
+                <input type="hidden" name="slug" value={slug} />
+                <input type="hidden" name="equipo_id" value={equipo.id} />
+                <button
+                  type="submit"
+                  disabled={entregadoPending}
+                  className="rounded-lg bg-green-100 px-3 py-1.5 text-sm text-green-700 transition-colors hover:bg-green-200 disabled:opacity-50 dark:bg-green-400/15 dark:text-green-300 dark:hover:bg-green-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  {entregadoPending ? "..." : "📦 Entregar"}
+                </button>
+              </form>
+            ) : (
               <button
                 type="button"
-                onClick={() => setMostrarPrecioFinal(!mostrarPrecioFinal)}
+                onClick={() => setMostrarEntrega(true)}
                 className="rounded-lg bg-green-100 px-3 py-1.5 text-sm text-green-700 transition-colors hover:bg-green-200 dark:bg-green-400/15 dark:text-green-300 dark:hover:bg-green-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                ✓ Marcar entregado y cobrado
+                📦 Entregar
               </button>
-            )}
+            ))}
           {/* Agendar desde la reparación (#180): el turno del taller es el
               retiro/entrega, con cliente y equipo ya cargados. */}
           <button
@@ -386,50 +413,37 @@ export function DetalleReparacion({
           </p>
         )}
 
-        {/* Form precio final */}
-        {mostrarPrecioFinal && (
-          <form
-            action={entregadoAction}
-            className="mt-3 flex gap-2 border-t border-border/60 pt-3"
-          >
-            <input type="hidden" name="slug" value={slug} />
-            <input type="hidden" name="equipo_id" value={equipo.id} />
-            <Input
-              type="number"
-              name="precio_final"
-              placeholder="Precio final cobrado $"
-              aria-label="Precio final cobrado"
-              defaultValue={equipo.presupuesto ?? servicio?.precio ?? ""}
-              className="flex-1"
-            />
-            <select
-              name="medio_pago"
-              defaultValue="efectivo"
-              aria-label="Medio de pago"
-              className="w-40 rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              {MEDIOS_PAGO.map((m) => (
-                <option key={m} value={m}>
-                  {etiquetaMedioPago(m)}
-                </option>
-              ))}
-            </select>
-            <button
-              type="submit"
-              disabled={entregadoPending}
-              className="rounded-lg bg-green-500 px-4 py-2 text-sm text-white transition-colors hover:bg-green-600 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              {entregadoPending ? "..." : "Confirmar"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMostrarPrecioFinal(false)}
-              aria-label="Cancelar"
-              className="px-2 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              ✕
-            </button>
-          </form>
+        {/* Entrega con saldo pendiente: confirmación explícita del dueño.
+            La acción del servidor vuelve a validar la regla con el saldo
+            real (presupuesto − cobros del equipo). */}
+        {mostrarEntrega && saldo > 0 && (
+          <div className="mt-3 rounded-lg border border-orange-400/40 bg-orange-50 p-3 dark:bg-orange-400/10">
+            <p className="text-sm text-orange-800 dark:text-orange-200">
+              Hay un saldo pendiente de {formatARS(saldo)}. Confirmá si querés
+              entregar con deuda.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <form action={entregadoAction}>
+                <input type="hidden" name="slug" value={slug} />
+                <input type="hidden" name="equipo_id" value={equipo.id} />
+                <input type="hidden" name="con_deuda" value="1" />
+                <button
+                  type="submit"
+                  disabled={entregadoPending}
+                  className="rounded-lg bg-orange-600 px-3 py-1.5 text-sm text-white transition-colors hover:bg-orange-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  {entregadoPending ? "..." : "Confirmar entrega con deuda"}
+                </button>
+              </form>
+              <button
+                type="button"
+                onClick={() => setMostrarEntrega(false)}
+                className="rounded-lg border border-border px-3 py-1.5 text-sm text-muted-foreground"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
         )}
         {!entregadoState.ok && entregadoState.error && (
           <p className="mt-2 text-sm text-red-600 dark:text-red-400">

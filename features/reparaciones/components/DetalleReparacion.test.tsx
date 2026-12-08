@@ -17,8 +17,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/features/reparaciones/actions/reparaciones", () => ({
   agregarRepuesto: vi.fn(),
   eliminarRepuesto: vi.fn(),
+  entregarEquipo: vi.fn(),
   guardarPresupuesto: vi.fn(),
-  marcarEntregado: vi.fn(),
   cambiarEstado: vi.fn(),
 }));
 // El modal de turno importa ambas acciones (#190): se mockean las dos para
@@ -71,6 +71,7 @@ function renderDetalle(equipo: EquipoConCliente = EQUIPO) {
       equipo={equipo}
       historial={[]}
       repuestos={[]}
+      cobros={[]}
       servicios={[]}
     />,
   );
@@ -86,6 +87,7 @@ describe("DetalleReparacion (#180: agendar turno desde la reparación)", () => {
         equipo={EQUIPO}
         historial={[]}
         repuestos={[]}
+        cobros={[]}
         servicios={[]}
       />,
     );
