@@ -96,16 +96,15 @@ describe("NegocioShell (core común + una entrada de gestión)", () => {
     }
   });
 
-  it("peluquería: core + Servicios en /gestion", () => {
+  it("peluquería: core + Turnos y cobros en /gestion", () => {
     renderShell("peluqueria");
 
     for (const tab of [/Dashboard/, /Agenda/, /Caja/]) {
       expect(screen.getByRole("button", { name: tab })).toBeInTheDocument();
     }
-    expect(screen.getByRole("link", { name: /Servicios/ })).toHaveAttribute(
-      "href",
-      "/gym-test/gestion",
-    );
+    expect(
+      screen.getByRole("link", { name: /Turnos y cobros/ }),
+    ).toHaveAttribute("href", "/gym-test/gestion");
     expect(
       screen.queryByRole("button", { name: /Clientes/ }),
     ).not.toBeInTheDocument();
