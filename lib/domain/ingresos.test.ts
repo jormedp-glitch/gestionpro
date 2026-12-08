@@ -39,4 +39,14 @@ describe("totalCobradoDelMes", () => {
     ];
     expect(totalCobradoDelMes(cobros, "2026-09")).toBe(2000.5);
   });
+
+  it("no duplica el ingreso de una reparación: seña + saldo suman una vez", () => {
+    // Presupuesto 47.000: seña 20.000 + cobro final 27.000 (cobrar y entregar
+    // registra UN solo cobro por el saldo restante).
+    const cobros = [
+      { fecha: "2026-09-20", monto: 20000 },
+      { fecha: "2026-09-25", monto: 27000 },
+    ];
+    expect(totalCobradoDelMes(cobros, "2026-09")).toBe(47000);
+  });
 });
