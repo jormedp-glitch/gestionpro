@@ -683,12 +683,18 @@ export function NuevoTurnoModal({
             )}
           </div>
 
-          <Input
-            placeholder="Lugar (opcional — ej: Sala 2, Centro Natación)"
-            name="lugar"
-            value={form.lugar}
-            onChange={(e) => setCampo("lugar", e.target.value)}
-          />
+          {/* Lugar: solo aplica al rubro profesor. En peluquería/taller no se
+              muestra; el hidden conserva el valor de un turno editado. */}
+          {rubro === "profesor" ? (
+            <Input
+              placeholder="Lugar (opcional — ej: Sala 2, Centro Natación)"
+              name="lugar"
+              value={form.lugar}
+              onChange={(e) => setCampo("lugar", e.target.value)}
+            />
+          ) : (
+            <input type="hidden" name="lugar" value={form.lugar} />
+          )}
 
           <div>
             <label

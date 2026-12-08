@@ -333,3 +333,40 @@ describe("NuevoTurnoModal (horas pasadas y fechas)", () => {
     expect(fecha).not.toHaveAttribute("min");
   });
 });
+
+describe("NuevoTurnoModal (Lugar por rubro)", () => {
+  it("profesor: muestra el campo con su texto de ejemplo", () => {
+    renderModal();
+
+    expect(screen.getByPlaceholderText(/Lugar \(opcional/)).toBeInTheDocument();
+  });
+
+  it("peluquería: oculta el campo y conserva el valor en un hidden", () => {
+    renderModal({ rubro: "peluqueria" });
+
+    expect(
+      screen.queryByPlaceholderText(/Lugar \(opcional/),
+    ).not.toBeInTheDocument();
+    const hidden = document.querySelector('input[type="hidden"][name="lugar"]');
+    expect(hidden).toBeInTheDocument();
+    expect(hidden).toHaveValue("");
+  });
+
+  it("taller: oculta el campo", () => {
+    renderModal({ rubro: "servicio_tecnico" });
+
+    expect(
+      screen.queryByPlaceholderText(/Lugar \(opcional/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("peluquería en edición conserva el lugar existente en el hidden", () => {
+    renderModal({
+      rubro: "peluqueria",
+      turno: { ...TURNO, lugar: "Sala 3" },
+    });
+
+    const hidden = document.querySelector('input[type="hidden"][name="lugar"]');
+    expect(hidden).toHaveValue("Sala 3");
+  });
+});
