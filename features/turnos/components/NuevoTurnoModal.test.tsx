@@ -209,3 +209,70 @@ describe("NuevoTurnoModal (lugar + recurrencia semanal)", () => {
     );
   });
 });
+
+describe("NuevoTurnoModal (franjas ocupadas)", () => {
+  it("bloquea 14:00 cuando hay turnos con hora HH:MM:SS superpuestos", () => {
+    renderModal({
+      rubro: "peluqueria",
+      turnosExistentes: [
+        {
+          id: "t1",
+          fecha: HOY,
+          hora: "14:00:00",
+          duracion: 15,
+          estado: "confirmado",
+        },
+        {
+          id: "t2",
+          fecha: HOY,
+          hora: "14:00:00",
+          duracion: 20,
+          estado: "confirmado",
+        },
+      ],
+    });
+
+    const catorce = screen.getByRole("button", { name: "14:00" });
+    expect(catorce).toBeDisabled();
+    expect(catorce).toHaveClass("line-through");
+    // Una franja lejos del turno sigue disponible.
+    expect(screen.getByRole("button", { name: "16:00" })).toBeEnabled();
+  });
+
+  it("no bloquea una franja cuando el turno está cancelado", () => {
+    renderModal({
+      rubro: "peluqueria",
+      turnosExistentes: [
+        {
+          id: "t1",
+          fecha: HOY,
+          hora: "15:00:00",
+          duracion: 30,
+          estado: "cancelado",
+        },
+      ],
+    });
+
+    expect(screen.getByRole("button", { name: "15:00" })).toBeEnabled();
+  });
+
+  it("bloquea franjas que se solapan por duración, no solo la hora exacta", () => {
+    renderModal({
+      rubro: "peluqueria",
+      turnosExistentes: [
+        {
+          id: "t1",
+          fecha: HOY,
+          hora: "14:00:00",
+          duracion: 60,
+          estado: "confirmado",
+        },
+      ],
+    });
+
+    // Un turno nuevo de 60 min a las 13:30 se superpone con 14:00-15:00.
+    expect(screen.getByRole("button", { name: "13:30" })).toBeDisabled();
+    // 15:00 arranca justo al terminar el existente: queda libre.
+    expect(screen.getByRole("button", { name: "15:00" })).toBeEnabled();
+  });
+});

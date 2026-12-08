@@ -32,7 +32,7 @@ import {
   MAX_REPETICIONES,
 } from "@/lib/domain/agenda";
 import { ultimoDiaMes } from "@/lib/domain/caja";
-import { formatARS } from "@/lib/domain/formato";
+import { formatARS, formatHora } from "@/lib/domain/formato";
 import { avisoTurnoPorDefecto } from "@/lib/domain/rubros";
 import {
   ETIQUETAS_TIPO_TURNO,
@@ -100,9 +100,13 @@ const HORAS = [
   "20:00",
 ];
 
-/** Convierte HH:MM a minutos desde las 00:00; null si no es una hora válida. */
+/**
+ * Convierte "HH:MM" o "HH:MM:SS" a minutos desde las 00:00; null si no es una
+ * hora válida. La columna `turnos.hora` es `time`: Supabase la devuelve con
+ * segundos, así que hay que aceptarlos o ninguna franja ocupada se detecta.
+ */
 function aMinutos(hora: string): number | null {
-  const match = /^(\d{1,2}):(\d{2})$/.exec(hora);
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(hora.trim());
   if (!match) return null;
   const h = Number(match[1]);
   const m = Number(match[2]);
@@ -194,7 +198,7 @@ export function NuevoTurnoModal({
     duracion: turno?.duracion != null ? String(turno.duracion) : "",
     precio: turno?.precio != null ? String(turno.precio) : "",
     fecha: turno?.fecha ?? fechaInicial,
-    hora: turno?.hora ?? "",
+    hora: turno?.hora ? formatHora(turno.hora) : "",
     notas: turno?.notas ?? valoresIniciales?.notas ?? "",
     lugar: turno?.lugar ?? "",
     // Profesor: 4 semanas por defecto. Otros rubros: turno único.
@@ -268,7 +272,21 @@ export function NuevoTurnoModal({
       });
     }),
   );
-  const horaOcupada = form.hora !== "" && slotsOcupados.has(form.hora);
+  /**
+   * En edición, la franja propia del turno nunca se bloquea: el usuario debe
+   * poder guardar sin cambiar fecha/hora aunque ya haya pasado u otro turno
+   * esté solapado.
+   */
+  function esFranjaPropia(hora: string): boolean {
+    if (!editando || !turno || turno.fecha !== form.fecha) return false;
+    const propia = aMinutos(turno.hora);
+    const actual = aMinutos(hora);
+    return propia !== null && actual !== null && propia === actual;
+  }
+  const horaOcupada =
+    form.hora !== "" &&
+    slotsOcupados.has(form.hora) &&
+    !esFranjaPropia(form.hora);
 
   // Fechas de la serie. Profesor: días elegidos + semanas / fin de mes.
   // Otros rubros: turno puntual (sin repetición).
@@ -291,7 +309,7 @@ export function NuevoTurnoModal({
     (t) =>
       t.id !== turno?.id &&
       t.estado !== "cancelado" &&
-      t.hora === form.hora &&
+      formatHora(t.hora) === formatHora(form.hora) &&
       (fechasSerie.length > 0
         ? fechasSerie.includes(t.fecha)
         : t.fecha === form.fecha),
@@ -675,12 +693,14 @@ export function NuevoTurnoModal({
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
               {HORAS.map((hora) => {
                 const ocupada = slotsOcupados.has(hora);
+                const propia = esFranjaPropia(hora);
+                const deshabilitada = ocupada && !propia;
                 const activa = form.hora === hora;
                 return (
                   <button
                     key={hora}
                     type="button"
-                    disabled={ocupada}
+                    disabled={deshabilitada}
                     aria-pressed={activa}
                     onClick={() => setCampo("hora", hora)}
                     className={cn(
@@ -688,8 +708,8 @@ export function NuevoTurnoModal({
                       activa
                         ? "border-accent bg-accent/15 text-accent-ink"
                         : "border-border text-muted-foreground hover:bg-muted/50",
-                      ocupada &&
-                        "cursor-not-allowed border-border/40 text-muted-foreground/50 line-through",
+                      deshabilitada &&
+                        "cursor-not-allowed border-border/40 bg-muted/40 text-muted-foreground/40 line-through opacity-60 hover:bg-muted/40",
                     )}
                   >
                     {hora}
