@@ -36,6 +36,7 @@ import {
   cambiarEstado,
   cobrarYEntregar,
   entregarEquipo,
+  guardarPresupuesto,
   registrarCobroReparacion,
 } from "./reparaciones";
 
@@ -288,6 +289,150 @@ describe("registrarCobroReparacion · señas y saldo", () => {
     expect(db.consultas("cobros")[1].insert).toHaveBeenCalledWith(
       expect.objectContaining({ monto: 27000 }),
     );
+  });
+});
+
+describe("guardarPresupuesto · guardar vs enviar", () => {
+  const RECIBIDO = {
+    ...EQUIPO,
+    estado: "recibido" as const,
+    presupuesto: null,
+  };
+
+  it("en 'recibido' guarda el presupuesto SIN cambiar el estado ni abrir WhatsApp", async () => {
+    encolarLectura(RECIBIDO, []);
+    db.encolar("equipos", { data: null, error: null }); // update
+    db.encolar("reparaciones_historial", { data: null, error: null });
+
+    const result = await guardarPresupuesto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "15000",
+        modo: "guardar",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.waUrl).toBeUndefined();
+    expect(db.consultas("equipos")[1].update).toHaveBeenCalledWith({
+      presupuesto: 15000,
+    });
+    expect(
+      db.consultas("reparaciones_historial")[0].insert,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        estado_nuevo: "recibido",
+        comentario: "Presupuesto cargado: $15000",
+      }),
+    );
+  });
+
+  it("'enviar' desde 'recibido' (transición inválida) guarda y avisa", async () => {
+    encolarLectura(RECIBIDO, []);
+    db.encolar("equipos", { data: null, error: null });
+    db.encolar("reparaciones_historial", { data: null, error: null });
+
+    const result = await guardarPresupuesto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "15000",
+        modo: "enviar",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.waUrl).toBeUndefined();
+    expect(result.aviso).toMatch(/No se pudo enviar/);
+    expect(db.consultas("equipos")[1].update).toHaveBeenCalledWith({
+      presupuesto: 15000,
+    });
+  });
+
+  it("'enviar' desde 'en_diagnostico' transiciona y arma el WhatsApp", async () => {
+    encolarLectura(
+      { ...EQUIPO, estado: "en_diagnostico", presupuesto: null },
+      [],
+    );
+    db.encolar("equipos", { data: null, error: null });
+    db.encolar("reparaciones_historial", { data: null, error: null });
+
+    const result = await guardarPresupuesto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "15000",
+        modo: "enviar",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.waUrl).toContain("api.whatsapp.com");
+    expect(db.consultas("equipos")[1].update).toHaveBeenCalledWith({
+      presupuesto: 15000,
+      estado: "presupuesto_enviado",
+    });
+    expect(
+      db.consultas("reparaciones_historial")[0].insert,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({ estado_nuevo: "presupuesto_enviado" }),
+    );
+  });
+});
+
+describe("registrarCobroReparacion · cobrar revisión sin presupuesto", () => {
+  const REVISION = {
+    ...EQUIPO,
+    estado: "recibido" as const,
+    presupuesto: null,
+  };
+
+  it("cobra la revisión con monto libre y concepto 'Revisión N° orden'", async () => {
+    encolarLectura(REVISION, []);
+    db.encolar("cobros", { data: null, error: null }); // insert
+
+    const result = await registrarCobroReparacion(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "8000",
+        medio_pago: "efectivo",
+        es_revision: "1",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("cobros")[1].insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        equipo_id: "equipo-1",
+        monto: 8000,
+        concepto: "Revisión N° 0001",
+      }),
+    );
+  });
+
+  it("rechaza la revisión si el equipo ya tiene presupuesto", async () => {
+    encolarLectura({ ...EQUIPO, estado: "recibido", presupuesto: 47000 }, []);
+
+    const result = await registrarCobroReparacion(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "8000",
+        medio_pago: "efectivo",
+        es_revision: "1",
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("revisión");
+    expect(db.consultas("cobros")).toHaveLength(1); // solo el select
   });
 });
 

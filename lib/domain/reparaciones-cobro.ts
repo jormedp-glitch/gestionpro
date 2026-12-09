@@ -81,3 +81,39 @@ export function estadoCobroReparacion({
 export function conceptoReparacion(numeroOrden: string): string {
   return `Reparación N° ${numeroOrden}`;
 }
+
+/**
+ * Estados iniciales en los que un equipo sin presupuesto se puede cobrar como
+ * "revisión" (monto libre). La revisión cuenta como seña: se imputa al equipo
+ * y `calcularSaldoReparacion` la resta si después se carga un presupuesto.
+ */
+export const ESTADOS_REVISION = [
+  "recibido",
+  "en_diagnostico",
+  "sin_reparacion",
+] as const;
+
+/** True si el estado permite cobrar la revisión (equipo sin presupuesto). */
+export function esEstadoRevision(estado: string | null | undefined): boolean {
+  return (
+    estado != null && (ESTADOS_REVISION as readonly string[]).includes(estado)
+  );
+}
+
+/**
+ * True si el equipo no tiene presupuesto (null o $0) y está en un estado donde
+ * se cobra la revisión. Es la condición única para mostrar/habilitar "Cobrar
+ * revisión" y para que las Server Actions acepten ese cobro sin cap de saldo.
+ */
+export function puedeCobrarRevision(
+  presupuesto: number | null | undefined,
+  estado: string | null | undefined,
+): boolean {
+  const total = Number(presupuesto ?? 0);
+  return (presupuesto == null || total <= 0) && esEstadoRevision(estado);
+}
+
+/** Concepto uniforme del cobro de una revisión. */
+export function conceptoRevision(numeroOrden: string): string {
+  return `Revisión N° ${numeroOrden}`;
+}

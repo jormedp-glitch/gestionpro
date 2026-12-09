@@ -36,6 +36,8 @@ import { MEDIOS_PAGO_CARGA } from "@/lib/domain/medios-pago";
 import {
   calcularSaldoReparacion,
   conceptoReparacion,
+  conceptoRevision,
+  puedeCobrarRevision,
   puedeEntregarConSaldo,
 } from "@/lib/domain/reparaciones-cobro";
 import { hoyArgentina } from "@/lib/domain/formato";
@@ -49,7 +51,11 @@ export type CrearReparacionResult = ActionResult & {
   numero_orden?: string;
 };
 
-export type CambiarEstadoResult = ActionResult & { waUrl?: string };
+export type CambiarEstadoResult = ActionResult & {
+  waUrl?: string;
+  /** Aviso no bloqueante (p. ej. se guardó pero no se pudo transicionar). */
+  aviso?: string;
+};
 
 /** Valida que el string sea un estado del dominio (clave de TRANSICIONES). */
 const estadoSchema = z
@@ -97,6 +103,9 @@ const guardarPresupuestoSchema = z.object({
     (valor) => (valor === "" || valor === null ? undefined : valor),
     z.uuid().optional(),
   ),
+  // "guardar" = solo guarda monto/servicio (sin transicionar ni WhatsApp);
+  // "enviar" = flujo histórico (pasa a presupuesto_enviado si es válido).
+  modo: z.enum(["guardar", "enviar"]).optional(),
 });
 
 const agregarRepuestoSchema = z.object({
@@ -126,6 +135,9 @@ const cobroReparacionSchema = z.object({
   equipo_id: z.string().min(1),
   monto: z.coerce.number().positive("Ingresá un monto válido"),
   medio_pago: z.enum(MEDIOS_PAGO_CARGA, "Medio de pago inválido"),
+  // "1" = cobro de la revisión (equipo sin presupuesto en estado inicial):
+  // monto libre y concepto "Revisión N° {orden}".
+  es_revision: z.string().optional(),
 });
 
 const cobrarYEntregarSchema = z.object({
@@ -332,8 +344,13 @@ export async function cambiarEstado(
 }
 
 /**
- * Carga de presupuesto: pasa el equipo a presupuesto_enviado. A5: rechaza
- * desde estados que no permiten esa transición (p. ej. recibido).
+ * Carga de presupuesto con dos modos:
+ * - "guardar": solo guarda monto y servicio, sin cambiar el estado ni abrir
+ *   WhatsApp (p. ej. desde "recibido").
+ * - "enviar": flujo histórico; si el mapa permite la transición pasa a
+ *   presupuesto_enviado y arma el WhatsApp. Si no la permite, guarda igual y
+ *   devuelve un aviso (nunca bloquea el guardado).
+ * Siempre registra el cambio en el historial ("Presupuesto cargado: $X").
  */
 export async function guardarPresupuesto(
   _prev: CambiarEstadoResult,
@@ -350,6 +367,7 @@ export async function guardarPresupuesto(
     equipo_id: equipoId,
     monto,
     servicio_id: servicioId,
+    modo,
   } = parsed.data;
   const negocio = await requireNegocio(slug);
   const supabase = await createClient();
@@ -357,21 +375,22 @@ export async function guardarPresupuesto(
   const equipo = await getEquipoPorId(negocio.id, equipoId);
   if (!equipo) return { ok: false, error: "Reparación no encontrada." };
 
-  if (!puedeTransicionar(equipo.estado, "presupuesto_enviado")) {
-    return {
-      ok: false,
-      error: "El presupuesto no se puede cargar desde este estado.",
-    };
-  }
+  // Se puede guardar el presupuesto sin transicionar desde cualquier estado
+  // (p. ej. "recibido"). La transición a presupuesto_enviado solo ocurre en el
+  // modo "enviar" y si el mapa la permite desde el estado actual.
+  const transiciona = puedeTransicionar(equipo.estado, "presupuesto_enviado");
+  const debeTransicionar = modo !== "guardar" && transiciona;
+  const estadoNuevo = debeTransicionar ? "presupuesto_enviado" : equipo.estado;
 
   const cambios: {
     presupuesto: number;
-    estado: "presupuesto_enviado";
+    estado?: "presupuesto_enviado";
     servicio_id?: string;
-  } = { presupuesto: monto, estado: "presupuesto_enviado" };
+  } = { presupuesto: monto };
   // El servicio se puede asignar/cambiar al cargar el presupuesto. Si no se
   // eligió ninguno, se conserva el actual.
   if (servicioId) cambios.servicio_id = servicioId;
+  if (debeTransicionar) cambios.estado = "presupuesto_enviado";
 
   const { error } = await supabase
     .from("equipos")
@@ -389,7 +408,7 @@ export async function guardarPresupuesto(
       equipo_id: equipoId,
       negocio_id: negocio.id,
       estado_anterior: equipo.estado,
-      estado_nuevo: "presupuesto_enviado",
+      estado_nuevo: estadoNuevo,
       comentario: `Presupuesto cargado: $${monto}`,
       usuario: "técnico",
     });
@@ -399,9 +418,10 @@ export async function guardarPresupuesto(
 
   revalidarReparaciones(slug, equipoId);
 
+  // WhatsApp solo en el envío real (transición a presupuesto_enviado).
   let waUrl: string | undefined;
   const cliente = equipo.clientes;
-  if (cliente?.telefono) {
+  if (debeTransicionar && cliente?.telefono) {
     waUrl = buildWhatsAppLink(
       cliente.telefono,
       mensajePresupuesto(
@@ -412,7 +432,14 @@ export async function guardarPresupuesto(
     );
   }
 
-  return { ok: true, waUrl };
+  // Se pidió enviar pero el estado actual no permite la transición: se guardó
+  // igual y se avisa (sin bloquear).
+  const aviso =
+    modo !== "guardar" && !transiciona
+      ? "Presupuesto guardado. No se pudo enviar: el estado actual no permite pasar a «Presupuesto enviado»."
+      : undefined;
+
+  return { ok: true, waUrl, aviso };
 }
 
 /** Agrega un repuesto a la reparación. */
@@ -522,26 +549,43 @@ export async function registrarCobroReparacion(
     console.error("[registrarCobroReparacion] cobros:", errorCobros.message);
     return { ok: false, error: "No se pudo verificar el saldo." };
   }
-  const { saldo } = calcularSaldoReparacion({
-    presupuesto: equipo.presupuesto,
-    cobros: (cobros ?? []) as { monto: number }[],
-  });
-  if (saldo <= 0) {
-    return { ok: false, error: "No hay saldo pendiente." };
+  const esRevision = input.es_revision === "1";
+  // La revisión (equipo sin presupuesto en estado inicial) es monto libre y
+  // cuenta como seña: se imputa al equipo y luego se descuenta del saldo.
+  if (esRevision) {
+    if (!puedeCobrarRevision(equipo.presupuesto, equipo.estado)) {
+      return {
+        ok: false,
+        error:
+          "La revisión solo se cobra en un equipo sin presupuesto en estado recibido, en diagnóstico o sin reparación.",
+      };
+    }
+  } else {
+    const { saldo } = calcularSaldoReparacion({
+      presupuesto: equipo.presupuesto,
+      cobros: (cobros ?? []) as { monto: number }[],
+    });
+    if (saldo <= 0) {
+      return { ok: false, error: "No hay saldo pendiente." };
+    }
+    if (input.monto > saldo) {
+      return {
+        ok: false,
+        error: `El monto supera el saldo pendiente de $${saldo}.`,
+      };
+    }
   }
-  if (input.monto > saldo) {
-    return {
-      ok: false,
-      error: `El monto supera el saldo pendiente de $${saldo}.`,
-    };
-  }
+
+  const concepto = esRevision
+    ? conceptoRevision(equipo.numero_orden)
+    : conceptoReparacion(equipo.numero_orden);
 
   const { error } = await supabase.from("cobros").insert({
     negocio_id: negocio.id,
     cliente_id: equipo.cliente_id ?? null,
     equipo_id: equipo.id,
     monto: input.monto,
-    concepto: conceptoReparacion(equipo.numero_orden),
+    concepto,
     medio_pago: input.medio_pago,
     fecha: hoyArgentina(),
   });

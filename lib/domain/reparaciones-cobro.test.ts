@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import {
   calcularSaldoReparacion,
   conceptoReparacion,
+  conceptoRevision,
+  esEstadoRevision,
   estadoCobroReparacion,
+  puedeCobrarRevision,
   puedeEntregarConSaldo,
 } from "./reparaciones-cobro";
 
@@ -98,5 +101,45 @@ describe("estadoCobroReparacion", () => {
 describe("conceptoReparacion", () => {
   it("usa el número de orden con el formato pedido", () => {
     expect(conceptoReparacion("0042")).toBe("Reparación N° 0042");
+  });
+});
+
+describe("revisión (equipo sin presupuesto)", () => {
+  it("solo los estados iniciales son estados de revisión", () => {
+    for (const estado of ["recibido", "en_diagnostico", "sin_reparacion"]) {
+      expect(esEstadoRevision(estado)).toBe(true);
+    }
+    for (const estado of [
+      "en_reparacion",
+      "listo_para_retirar",
+      "entregado",
+      null,
+    ]) {
+      expect(esEstadoRevision(estado)).toBe(false);
+    }
+  });
+
+  it("cobra revisión solo sin presupuesto (null o 0) y en estado inicial", () => {
+    expect(puedeCobrarRevision(null, "recibido")).toBe(true);
+    expect(puedeCobrarRevision(0, "en_diagnostico")).toBe(true);
+    expect(puedeCobrarRevision(undefined, "sin_reparacion")).toBe(true);
+    // Con presupuesto ya no es revisión (se cobra contra el saldo).
+    expect(puedeCobrarRevision(15000, "recibido")).toBe(false);
+    // En un estado avanzado tampoco.
+    expect(puedeCobrarRevision(null, "en_reparacion")).toBe(false);
+  });
+
+  it("la revisión se imputa al equipo y descuenta del presupuesto futuro", () => {
+    // Revisión de $8000 cobrada; después se carga un presupuesto de $20000.
+    const { pagado, saldo } = calcularSaldoReparacion({
+      presupuesto: 20000,
+      cobros: [{ monto: 8000 }],
+    });
+    expect(pagado).toBe(8000);
+    expect(saldo).toBe(12000);
+  });
+
+  it("el concepto de la revisión referencia el número de orden", () => {
+    expect(conceptoRevision("0042")).toBe("Revisión N° 0042");
   });
 });

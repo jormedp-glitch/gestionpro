@@ -16,7 +16,10 @@ import {
 } from "@/lib/domain/cuotas";
 import { MEDIOS_PAGO } from "@/lib/domain/medios-pago";
 import { hoyArgentina } from "@/lib/domain/formato";
-import { calcularSaldoReparacion } from "@/lib/domain/reparaciones-cobro";
+import {
+  calcularSaldoReparacion,
+  puedeCobrarRevision,
+} from "@/lib/domain/reparaciones-cobro";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -296,10 +299,14 @@ export async function registrarCobroContexto(
   if (input.equipo_id) {
     const { data: equipo, error: errorEquipo } = await supabase
       .from("equipos")
-      .select("id, presupuesto")
+      .select("id, presupuesto, estado")
       .eq("id", input.equipo_id)
       .eq("negocio_id", negocio.id)
-      .maybeSingle<{ id: string; presupuesto: number | null }>();
+      .maybeSingle<{
+        id: string;
+        presupuesto: number | null;
+        estado: string | null;
+      }>();
     if (errorEquipo || !equipo) {
       return { ok: false, error: "No se encontró el equipo." };
     }
@@ -315,8 +322,12 @@ export async function registrarCobroContexto(
       presupuesto: equipo.presupuesto,
       cobros: (cobrosEquipo ?? []) as { monto: number }[],
     });
-    if (input.monto > saldo) {
-      return { ok: false, error: "El monto supera el saldo pendiente." };
+    // Revisión: equipo sin presupuesto en estado inicial → monto libre (se
+    // imputa al equipo y se descuenta si después se carga un presupuesto).
+    if (!puedeCobrarRevision(equipo.presupuesto, equipo.estado)) {
+      if (input.monto > saldo) {
+        return { ok: false, error: "El monto supera el saldo pendiente." };
+      }
     }
   }
 

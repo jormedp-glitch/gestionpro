@@ -38,6 +38,7 @@ import { etiquetaMedioPago } from "@/lib/domain/medios-pago";
 import {
   calcularSaldoReparacion,
   estadoCobroReparacion,
+  puedeCobrarRevision,
 } from "@/lib/domain/reparaciones-cobro";
 import { mensajeSeguimiento } from "@/lib/domain/mensajes";
 import { linkDeApp } from "@/lib/domain/origen";
@@ -92,6 +93,7 @@ export function DetalleReparacion({
   const [mostrarPresupuesto, setMostrarPresupuesto] = useState(false);
   const [presupuestoState, presupuestoAction, presupuestoPending] =
     useActionState(guardarPresupuesto, { ok: false } as CambiarEstadoResult);
+  const presupuestoManejado = useRef(false);
 
   const [mostrarRepuesto, setMostrarRepuesto] = useState(false);
   const [repuestoState, repuestoAction, repuestoPending] = useActionState(
@@ -99,7 +101,9 @@ export function DetalleReparacion({
     { ok: false } as ActionResult,
   );
 
-  const [cobroModo, setCobroModo] = useState<"cobro" | "entregar" | null>(null);
+  const [cobroModo, setCobroModo] = useState<
+    "cobro" | "entregar" | "revision" | null
+  >(null);
   const [mostrarEntrega, setMostrarEntrega] = useState(false);
   const [confirmarDeuda, setConfirmarDeuda] = useState(false);
   const [comentarioEntrega, setComentarioEntrega] = useState("");
@@ -116,12 +120,24 @@ export function DetalleReparacion({
   // abrir, así el prefill del equipo se calcula fresco en cada apertura.
   const [mostrarAgendar, setMostrarAgendar] = useState(false);
 
-  // WhatsApp del presupuesto al confirmarse la acción (R3/R4).
+  // Presupuesto: si se envió, abre el WhatsApp; si solo se guardó (o no se
+  // pudo transicionar), avisa sin bloquear y cierra el formulario.
   useEffect(() => {
-    if (presupuestoState.ok && presupuestoState.waUrl) {
-      window.open(presupuestoState.waUrl, "_blank");
+    if (!presupuestoState.ok) {
+      presupuestoManejado.current = false;
+      return;
     }
-  }, [presupuestoState]);
+    if (presupuestoManejado.current) return;
+    presupuestoManejado.current = true;
+    if (presupuestoState.waUrl) window.open(presupuestoState.waUrl, "_blank");
+    showToast(
+      presupuestoState.aviso ??
+        (presupuestoState.waUrl
+          ? "Presupuesto enviado ✓"
+          : "Presupuesto guardado ✓"),
+    );
+    setMostrarPresupuesto(false);
+  }, [presupuestoState, showToast]);
 
   // Entrega: al confirmarse, avisa (el diálogo se oculta por `entregadoState`).
   useEffect(() => {
@@ -143,6 +159,8 @@ export function DetalleReparacion({
     pagado,
     saldo,
   });
+  // Equipo sin presupuesto en estado inicial: se puede cobrar la revisión.
+  const puedeRevision = puedeCobrarRevision(equipo.presupuesto, equipo.estado);
   // `cobros` llega ordenado por fecha/created_at desc: el primero es el último.
   const ultimoCobro = cobros[0];
   const totalRepuestos = repuestos.reduce(
@@ -400,10 +418,22 @@ export function DetalleReparacion({
               {equipo.estado === "entregado" ? "💵 Cobrar saldo" : "💵 Cobrar"}
             </button>
           )}
+          {/* Sin presupuesto, en estado inicial: se cobra la revisión (monto
+              libre). Cuenta como seña si después se carga un presupuesto. */}
+          {puedeRevision && (
+            <button
+              type="button"
+              onClick={() => setCobroModo("revision")}
+              className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              💵 Cobrar revisión
+            </button>
+          )}
           {/* El presupuesto se puede cargar/enviar mientras la transición a
               presupuesto_enviado esté permitida. Si ya vino prefillado desde
               el servicio, se muestra igual para poder enviarlo. */}
-          {puedeTransicionar(equipo.estado, "presupuesto_enviado") && (
+          {(equipo.estado === "recibido" ||
+            puedeTransicionar(equipo.estado, "presupuesto_enviado")) && (
             <button
               type="button"
               onClick={() => setMostrarPresupuesto(!mostrarPresupuesto)}
@@ -411,7 +441,7 @@ export function DetalleReparacion({
             >
               {equipo.presupuesto == null
                 ? "+ Cargar presupuesto"
-                : "✏️ Enviar presupuesto"}
+                : "✏️ Editar presupuesto"}
             </button>
           )}
           {puedeTransicionar(equipo.estado, "entregado") &&
@@ -483,10 +513,21 @@ export function DetalleReparacion({
             />
             <button
               type="submit"
+              name="modo"
+              value="guardar"
+              disabled={presupuestoPending}
+              className="rounded-lg border border-border px-4 py-2 text-sm text-foreground transition-colors hover:bg-muted/60 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              {presupuestoPending ? "..." : "Guardar"}
+            </button>
+            <button
+              type="submit"
+              name="modo"
+              value="enviar"
               disabled={presupuestoPending}
               className="rounded-lg bg-yellow-500 px-4 py-2 text-sm text-white transition-colors hover:bg-yellow-600 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              {presupuestoPending ? "..." : "Enviar por WA"}
+              {presupuestoPending ? "..." : "Guardar y enviar por WA"}
             </button>
             <button
               type="button"

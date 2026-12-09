@@ -37,8 +37,11 @@ export function CobrarReparacionModal({
   /** Saldo pendiente actual (presupuesto − cobros); nunca negativo. */
   saldo: number;
   numeroOrden: string;
-  /** "cobro" registra una seña/saldo; "entregar" cobra el saldo y entrega. */
-  modo?: "cobro" | "entregar";
+  /**
+   * "cobro" registra una seña/saldo; "entregar" cobra el saldo y entrega;
+   * "revision" cobra la revisión de un equipo sin presupuesto (monto libre).
+   */
+  modo?: "cobro" | "entregar" | "revision";
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
@@ -51,11 +54,13 @@ export function CobrarReparacionModal({
     { ok: false } as ActionResult,
   );
   const esEntrega = modo === "entregar";
+  const esRevision = modo === "revision";
   const state = esEntrega ? stateEntrega : stateCobro;
   const action = esEntrega ? actionEntrega : actionCobro;
   const pending = esEntrega ? pendingEntrega : pendingCobro;
 
-  const [monto, setMonto] = useState(String(saldo));
+  // Revisión: monto libre (arranca vacío). Cobro/entrega: arranca en el saldo.
+  const [monto, setMonto] = useState(esRevision ? "" : String(saldo));
   const manejado = useRef(false);
 
   useEffect(() => {
@@ -65,33 +70,52 @@ export function CobrarReparacionModal({
     }
     if (manejado.current) return;
     manejado.current = true;
-    onToast(esEntrega ? "Cobrado y entregado ✓" : "Cobro registrado ✓");
+    onToast(
+      esEntrega
+        ? "Cobrado y entregado ✓"
+        : esRevision
+          ? "Revisión cobrada ✓"
+          : "Cobro registrado ✓",
+    );
     onClose();
-  }, [state, esEntrega, onToast, onClose]);
+  }, [state, esEntrega, esRevision, onToast, onClose]);
 
   const valor = Number(monto);
   const montoValido = esEntrega
     ? saldo > 0
-    : Number.isFinite(valor) && valor > 0 && valor <= saldo;
+    : esRevision
+      ? Number.isFinite(valor) && valor > 0
+      : Number.isFinite(valor) && valor > 0 && valor <= saldo;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[85vh] max-w-[420px] overflow-y-auto p-6">
         <DialogTitle className="font-serif text-[1.2rem]">
-          {esEntrega ? "💵 Cobrar y entregar" : "💵 Cobrar reparación"}
+          {esEntrega
+            ? "💵 Cobrar y entregar"
+            : esRevision
+              ? "💵 Cobrar revisión"
+              : "💵 Cobrar reparación"}
         </DialogTitle>
         <p className="text-sm text-muted-foreground">
-          N° {numeroOrden} · Saldo {formatARS(saldo)}
+          {esRevision
+            ? `N° ${numeroOrden} · La revisión cuenta como seña`
+            : `N° ${numeroOrden} · Saldo ${formatARS(saldo)}`}
         </p>
         <form action={action} className="flex flex-col gap-3">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="equipo_id" value={equipoId} />
+          {esRevision && <input type="hidden" name="es_revision" value="1" />}
           <div>
             <label
               htmlFor="cobro-monto"
               className="mb-1 block text-xs uppercase tracking-wider text-muted-foreground"
             >
-              {esEntrega ? "Saldo a cobrar" : "Monto a cobrar"}
+              {esEntrega
+                ? "Saldo a cobrar"
+                : esRevision
+                  ? "Monto de la revisión"
+                  : "Monto a cobrar"}
             </label>
             <Input
               id="cobro-monto"
@@ -99,7 +123,7 @@ export function CobrarReparacionModal({
               name="monto"
               inputMode="decimal"
               min="1"
-              max={saldo}
+              max={esRevision ? undefined : saldo}
               step="0.01"
               aria-label="Monto a cobrar"
               value={monto}
@@ -109,7 +133,9 @@ export function CobrarReparacionModal({
             <p className="mt-1 text-xs text-muted-foreground">
               {esEntrega
                 ? "Se cobra el saldo completo y el equipo pasa a Entregado."
-                : "Por defecto el saldo. Podés cobrar una seña menor."}
+                : esRevision
+                  ? "Cuenta como seña: se descuenta si después cargás un presupuesto."
+                  : "Por defecto el saldo. Podés cobrar una seña menor."}
             </p>
           </div>
           <div>
@@ -157,7 +183,9 @@ export function CobrarReparacionModal({
                 ? "Guardando..."
                 : esEntrega
                   ? "Cobrar y entregar"
-                  : "Cobrar"}
+                  : esRevision
+                    ? "Cobrar revisión"
+                    : "Cobrar"}
             </Button>
           </div>
         </form>

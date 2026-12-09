@@ -310,6 +310,62 @@ describe("DetalleReparacion (botón Cobrar)", () => {
   });
 });
 
+describe("DetalleReparacion (punto 10: presupuesto en recibido)", () => {
+  const RECIBIDO = {
+    ...EQUIPO,
+    estado: "recibido" as const,
+    presupuesto: null,
+  };
+
+  it("en recibido ofrece '+ Cargar presupuesto' con Guardar y Guardar y enviar", async () => {
+    const user = userEvent.setup();
+    renderDetalle(RECIBIDO);
+
+    await user.click(
+      screen.getByRole("button", { name: /\+ Cargar presupuesto/ }),
+    );
+
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Guardar y enviar por WA" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("DetalleReparacion (punto 11: cobrar revisión)", () => {
+  const RECIBIDO = {
+    ...EQUIPO,
+    estado: "recibido" as const,
+    presupuesto: null,
+  };
+
+  it("sin presupuesto en recibido cobra la revisión con monto libre", async () => {
+    const user = userEvent.setup();
+    let enviado: FormData | null = null;
+    vi.mocked(registrarCobroReparacion).mockImplementation(
+      async (_prev: unknown, formData: FormData) => {
+        enviado = formData;
+        return { ok: true };
+      },
+    );
+    renderDetalle(RECIBIDO);
+
+    await user.click(
+      screen.getByRole("button", { name: /💵 Cobrar revisión/ }),
+    );
+
+    const monto = screen.getByLabelText("Monto a cobrar");
+    await user.type(monto, "8000");
+    await user.click(screen.getByRole("button", { name: "Cobrar revisión" }));
+
+    await waitFor(() => expect(registrarCobroReparacion).toHaveBeenCalled());
+    const datos = enviado as FormData | null;
+    expect(datos?.get("es_revision")).toBe("1");
+    expect(datos?.get("monto")).toBe("8000");
+    expect(datos?.get("equipo_id")).toBe("equipo-1");
+  });
+});
+
 describe("DetalleReparacion (flujo de entrega)", () => {
   const LISTO = {
     ...EQUIPO,
