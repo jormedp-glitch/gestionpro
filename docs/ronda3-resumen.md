@@ -72,3 +72,29 @@ plata. Sin ejecutar SQL (ver `docs/ronda3-sql.md`).
    cartel con saldo y alias.
 4. **Peluquería**: cargar un turno para mañana, abrir Turnos y cobros y usar
    "Recordar a todos". Marcar un turno Atendido y usar "Agradecer".
+
+## Pulido 3b/3c (seguimiento y portal)
+
+**Seguimiento del taller**
+
+- Frase destacada arriba según el estado, en lenguaje simple.
+- Barra de 5 pasos (Recibido, Diagnóstico, Reparación, Listo, Entregado) con la
+  fecha de cada paso cumplido tomada del historial; el paso actual resaltado y
+  los futuros en gris.
+- Historial "Paso a paso" con fecha y hora en hora de Argentina, mensajes
+  humanos por evento y del más nuevo al más viejo. No muestra comentarios
+  internos del taller.
+- Preguntas frecuentes (4) en acordeón, con alias/WhatsApp de la config.
+
+**Portal del alumno**
+
+- Frase destacada según la cuota (al día / vence en N días / vencida con alias)
+  y "Hoy tenés clase a las HH:MM" si hay turno confirmado hoy.
+- Barra del período de la cuota (días transcurridos vs. total) verde/amarillo/rojo.
+- Historial de pagos completo (fecha, concepto, monto), del más nuevo al más viejo.
+- Rutina y mediciones con su fecha.
+- Preguntas frecuentes (3) en acordeón, con alias/WhatsApp de la config.
+
+**Datos sin SQL:** la cuenta (vence/cuota/frecuencia) y la clase de hoy se leen
+con el helper server-only token-validado; no requieren cambios de base. Ver
+`docs/ronda3-sql.md`.

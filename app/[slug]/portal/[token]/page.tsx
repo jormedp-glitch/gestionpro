@@ -20,8 +20,12 @@ import { colorSeguro } from "@/lib/domain/config-negocio";
 import {
   esTokenUuid,
   type PortalAlumno as PortalAlumnoData,
+  type PortalCuenta,
 } from "@/features/portal/contrato";
-import { getConfigPublicaPorTokenPortal } from "@/lib/server/negocio-config";
+import {
+  getConfigPublicaPorTokenPortal,
+  getPortalExtraPorToken,
+} from "@/lib/server/negocio-config";
 import { PortalAlumno } from "@/features/portal/components/PortalAlumno";
 import { EmptyState } from "@/lib/ui/empty-state";
 
@@ -97,8 +101,10 @@ export default async function PortalAlumnoPage({
   const portal = data as PortalAlumnoData | null;
   if (!portal) return <NoDisponible />;
 
-  // Config pública validada por el mismo token (degradado si falta la columna).
-  const infoConfig = await getConfigPublicaPorTokenPortal(slug, token);
+  // Datos extra validados por el mismo token: config, cuenta y clase de hoy.
+  // Degradan a null si no están disponibles (sin romper la página).
+  const extra = await getPortalExtraPorToken(slug, token);
+  const cuenta: PortalCuenta | null = portal.cuenta ?? extra?.cuenta ?? null;
 
   // Fecha "hoy" en America/Argentina/Buenos_Aires: se calcula acá y viaja como
   // prop para que el HTML y la hidratación coincidan.
@@ -110,7 +116,9 @@ export default async function PortalAlumnoPage({
       token={token}
       hoy={hoy}
       portal={portal}
-      config={infoConfig?.configPublica ?? null}
+      config={extra?.configPublica ?? null}
+      cuenta={cuenta}
+      claseHoy={extra?.claseHoy ?? null}
     />
   );
 }

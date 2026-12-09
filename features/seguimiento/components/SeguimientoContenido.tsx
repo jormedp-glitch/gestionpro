@@ -23,15 +23,19 @@ import type {
 import { colorSeguro } from "@/lib/domain/config-negocio";
 import {
   ESTADOS,
-  ORDEN_FLUJO,
   decisionAprobacionCliente,
 } from "@/lib/domain/estados-reparacion";
-import type { EstadoReparacion } from "@/lib/domain/estados-reparacion";
+import { preguntasFrecuentesTaller } from "@/lib/domain/faq";
 import { calcularSaldoReparacion } from "@/lib/domain/reparaciones-cobro";
-import { formatARS, formatFechaHora } from "@/lib/domain/formato";
+import {
+  eventosHistorialSeguimiento,
+  fraseEstadoSeguimiento,
+  pasosSeguimiento,
+} from "@/lib/domain/seguimiento";
+import { formatARS, formatFechaHoraArgentina } from "@/lib/domain/formato";
 import { mensajeConsultaTaller } from "@/lib/domain/mensajes";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
-import { Badge } from "@/lib/ui/badge";
+import { Acordeon } from "@/lib/ui/acordeon";
 import { cn } from "@/lib/ui/utils";
 
 export function CargandoReparacion() {
@@ -129,7 +133,6 @@ export function SeguimientoContenido({
   extra: SeguimientoExtra | null;
 }) {
   const estadoInfo = ESTADOS.find((e) => e.valor === equipo.estado);
-  const indexActual = ORDEN_FLUJO.indexOf(equipo.estado as EstadoReparacion);
   const esListo = equipo.estado === "listo_para_retirar";
   const esEntregado = equipo.estado === "entregado";
   const esSinReparacion = equipo.estado === "sin_reparacion";
@@ -144,6 +147,14 @@ export function SeguimientoContenido({
     cobros: extra?.cobros ?? [],
   });
   const mostrarCobro = presupuesto > 0 || pagado > 0;
+
+  const frase = fraseEstadoSeguimiento(equipo.estado, {
+    saldo,
+    fechaEntrega: equipo.fecha_entrega,
+  });
+  const pasos = pasosSeguimiento(equipo.historial, equipo.estado);
+  const eventos = eventosHistorialSeguimiento(equipo.historial);
+  const faq = preguntasFrecuentesTaller(config);
 
   const equipoNombre =
     equipo.categoria + (equipo.marca ? ` ${equipo.marca}` : "");
@@ -190,6 +201,24 @@ export function SeguimientoContenido({
             Seguimiento de reparación
           </p>
         </div>
+
+        {/* FRASE DESTACADA según el estado (lenguaje simple) */}
+        {frase && (
+          <div
+            className={cn(
+              "rounded-2xl px-4 py-3 text-center text-sm font-medium",
+              esListo
+                ? "bg-green-500 text-white"
+                : esSinReparacion
+                  ? "bg-red-100 text-red-700 dark:bg-red-400/15 dark:text-red-300"
+                  : esEntregado
+                    ? "bg-green-100 text-green-800 dark:bg-green-400/15 dark:text-green-200"
+                    : "bg-card",
+            )}
+          >
+            {frase}
+          </div>
+        )}
 
         {/* ESTADO PRINCIPAL */}
         <div
@@ -318,52 +347,48 @@ export function SeguimientoContenido({
           </div>
         )}
 
-        {/* PROGRESO */}
+        {/* PROGRESO: 5 pasos con la fecha de cada paso cumplido */}
         {!esSinReparacion && (
           <div className="rounded-2xl bg-card p-4 shadow-sm">
-            <h3 className="mb-4 text-sm font-semibold text-muted-foreground">
+            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">
               Progreso
             </h3>
-            <div className="space-y-3">
-              {ORDEN_FLUJO.map((val, idx) => {
-                const est = ESTADOS.find((e) => e.valor === val)!;
-                const completado = idx < indexActual || esEntregado;
-                const actual = val === equipo.estado;
-                return (
-                  <div key={val} className="flex items-center gap-3">
-                    <div
-                      className={cn(
-                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold",
-                        completado
-                          ? "bg-green-500 text-white"
-                          : actual
-                            ? "bg-accent text-accent-foreground"
-                            : "bg-muted text-muted-foreground",
-                      )}
-                    >
-                      {completado ? "✓" : actual ? "●" : "○"}
-                    </div>
-                    <span
-                      aria-current={actual ? "step" : undefined}
-                      className={cn(
-                        "text-sm",
-                        actual
-                          ? "font-bold text-accent-ink"
-                          : completado
-                            ? "text-green-700 dark:text-green-400"
-                            : "text-muted-foreground",
-                      )}
-                    >
-                      {est.etiqueta}
-                    </span>
-                    {actual && (
-                      <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs text-accent-ink">
-                        Actual
-                      </span>
+            <div className="grid grid-cols-5 gap-1">
+              {pasos.map((paso, indice) => (
+                <div
+                  key={paso.key}
+                  className="flex flex-col items-center text-center"
+                >
+                  <div
+                    aria-current={paso.actual ? "step" : undefined}
+                    className={cn(
+                      "flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold",
+                      paso.cumplido
+                        ? "bg-green-500 text-white"
+                        : paso.actual
+                          ? "bg-accent text-accent-foreground"
+                          : "bg-muted text-muted-foreground",
                     )}
+                  >
+                    {paso.cumplido ? "✓" : indice + 1}
                   </div>
-                );
-              })}
+                  <span
+                    className={cn(
+                      "mt-1 text-[0.65rem] leading-tight",
+                      paso.actual
+                        ? "font-bold text-accent-ink"
+                        : paso.cumplido
+                          ? "text-green-700 dark:text-green-400"
+                          : "text-muted-foreground",
+                    )}
+                  >
+                    {paso.label}
+                  </span>
+                  <span className="mt-0.5 text-[0.55rem] whitespace-nowrap text-muted-foreground">
+                    {paso.fecha ?? ""}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -380,7 +405,7 @@ export function SeguimientoContenido({
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Ingreso</span>
-              <span>{formatFechaHora(equipo.fecha_ingreso)}</span>
+              <span>{formatFechaHoraArgentina(equipo.fecha_ingreso)}</span>
             </div>
             {equipo.fecha_estimada_entrega && !esEntregado && (
               <div className="flex justify-between">
@@ -391,7 +416,7 @@ export function SeguimientoContenido({
             {equipo.fecha_entrega && (
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Entregado el</span>
-                <span>{formatFechaHora(equipo.fecha_entrega)}</span>
+                <span>{formatFechaHoraArgentina(equipo.fecha_entrega)}</span>
               </div>
             )}
             <div className="border-t border-border/60 pt-2">
@@ -403,42 +428,36 @@ export function SeguimientoContenido({
           </div>
         </div>
 
-        {/* HISTORIAL */}
-        {equipo.historial.length > 0 && (
+        {/* HISTORIAL "Paso a paso": mensajes humanos, nuevo → viejo, sin
+            comentarios internos del taller. */}
+        {eventos.length > 0 && (
           <div className="rounded-2xl bg-card p-4 shadow-sm">
             <h3 className="mb-3 text-sm font-semibold text-muted-foreground">
-              Historial de actualizaciones
+              Paso a paso
             </h3>
             <div className="space-y-3">
-              {[...equipo.historial].reverse().map((h) => {
-                const est = ESTADOS.find((e) => e.valor === h.estado_nuevo);
-                return (
-                  <div key={h.fecha + h.estado_nuevo} className="flex gap-3">
-                    <div className="flex flex-col items-center">
-                      <div className="mt-1.5 size-2 shrink-0 rounded-full bg-accent"></div>
-                      <div className="mt-1 w-0.5 flex-1 bg-border/60"></div>
-                    </div>
-                    <div className="flex-1 pb-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge className={cn("border-transparent", est?.color)}>
-                          {est?.etiqueta}
-                        </Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {formatFechaHora(h.fecha)}
-                        </span>
-                      </div>
-                      {h.comentario && (
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          {h.comentario}
-                        </p>
-                      )}
-                    </div>
+              {eventos.map((evento) => (
+                <div
+                  key={evento.fecha + evento.estado_nuevo}
+                  className="flex gap-3"
+                >
+                  <div className="flex flex-col items-center">
+                    <div className="mt-1.5 size-2 shrink-0 rounded-full bg-accent"></div>
+                    <div className="mt-1 w-0.5 flex-1 bg-border/60"></div>
                   </div>
-                );
-              })}
+                  <div className="flex-1 pb-2">
+                    <p className="m-0 text-sm">{evento.mensaje}</p>
+                    <span className="text-xs text-muted-foreground">
+                      {formatFechaHoraArgentina(evento.fecha)}
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}
+
+        <Acordeon items={faq} titulo="Preguntas frecuentes" />
 
         <div className="pb-8 text-center">
           <p className="text-xs text-muted-foreground">

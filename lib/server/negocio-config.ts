@@ -25,6 +25,7 @@ import {
   puedeTransicionar,
 } from "@/lib/domain/estados-reparacion";
 import type { EstadoReparacion } from "@/lib/domain/estados-reparacion";
+import { hoyArgentina } from "@/lib/domain/formato";
 
 /** Cliente service-role (server-only). No se exporta. */
 function admin() {
@@ -126,6 +127,96 @@ export async function getConfigPublicaPorTokenPortal(
       negocioId: fila.id,
       nombre: fila.nombre,
       configPublica: getConfigPublica(config),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface PortalCuentaToken {
+  vence: string | null;
+  cuota: number | null;
+  frecuencia_unidad: string | null;
+  frecuencia_intervalo: number | null;
+}
+
+export interface PortalExtra {
+  configPublica: ConfigNegocio | null;
+  negocioNombre: string;
+  cuenta: PortalCuentaToken | null;
+  claseHoy: { hora: string } | null;
+}
+
+/**
+ * Datos extra del portal del alumno validados por token + slug: cuenta
+ * (vence/cuota/frecuencia) y la clase de hoy si existe. Se leen con el cliente
+ * service-role para no depender de una extensión del RPC (sin SQL nuevo); el
+ * token y el slug se validan antes de devolver nada.
+ */
+export async function getPortalExtraPorToken(
+  slug: string,
+  token: string,
+): Promise<PortalExtra | null> {
+  try {
+    const supabase = admin();
+    const { data: alumno, error: errorAlumno } = await supabase
+      .from("gym_alumnos")
+      .select("negocio_id, cliente_id")
+      .eq("portal_token", token)
+      .maybeSingle();
+    if (errorAlumno || !alumno) return null;
+    const filaAlumno = alumno as { negocio_id: string; cliente_id: string };
+
+    const { data: negocio, error: errorNegocio } = await supabase
+      .from("negocios")
+      .select("id, nombre, slug")
+      .eq("id", filaAlumno.negocio_id)
+      .maybeSingle();
+    if (errorNegocio || !negocio) return null;
+    const filaNegocio = negocio as { id: string; nombre: string; slug: string };
+    if (filaNegocio.slug !== slug) return null;
+
+    const config = await getConfigNegocioPorId(filaNegocio.id);
+
+    const { data: cliente } = await supabase
+      .from("clientes")
+      .select("vence, cuota, frecuencia_unidad, frecuencia_intervalo")
+      .eq("id", filaAlumno.cliente_id)
+      .eq("negocio_id", filaNegocio.id)
+      .maybeSingle();
+    const filaCliente = cliente as {
+      vence: string | null;
+      cuota: number | null;
+      frecuencia_unidad: string | null;
+      frecuencia_intervalo: number | null;
+    } | null;
+    const cuenta: PortalCuentaToken | null = filaCliente
+      ? {
+          vence: filaCliente.vence ?? null,
+          cuota: filaCliente.cuota ?? null,
+          frecuencia_unidad: filaCliente.frecuencia_unidad ?? null,
+          frecuencia_intervalo: filaCliente.frecuencia_intervalo ?? null,
+        }
+      : null;
+
+    const hoy = hoyArgentina();
+    const { data: turno } = await supabase
+      .from("turnos")
+      .select("hora")
+      .eq("negocio_id", filaNegocio.id)
+      .eq("cliente_id", filaAlumno.cliente_id)
+      .eq("fecha", hoy)
+      .eq("estado", "confirmado")
+      .order("hora", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    const claseHoy = turno ? { hora: (turno as { hora: string }).hora } : null;
+
+    return {
+      configPublica: getConfigPublica(config),
+      negocioNombre: filaNegocio.nombre,
+      cuenta,
+      claseHoy,
     };
   } catch {
     return null;

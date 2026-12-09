@@ -76,6 +76,8 @@ export interface PortalPago {
 export interface PortalCuenta {
   cuota: number | null;
   vence: string | null;
+  frecuencia_unidad?: string | null;
+  frecuencia_intervalo?: number | null;
 }
 
 /** Payload del RPC de lectura; token desconocido → `null` (sin oráculo). */
@@ -89,6 +91,33 @@ export interface PortalAlumno {
   pagos: PortalPago[];
   /** Solo presente cuando la RPC ya devuelve vence/cuota. */
   cuenta?: PortalCuenta | null;
+}
+
+/**
+ * Frase destacada del portal según la situación de la cuota. Null cuando no
+ * hay vencimiento (no se muestra frase). El alias se suma solo si vencida.
+ */
+export function fraseCuotaPortal(
+  cuenta: PortalCuenta | null | undefined,
+  hoy: string,
+  alias?: string | null,
+): string | null {
+  if (!cuenta?.vence) return null;
+  const fecha = formatFecha(cuenta.vence);
+  // `vence - hoy`: positivo = faltan días, negativo = vencida.
+  const dias = diasEntreFechas(hoy, cuenta.vence);
+  if (dias < 0) {
+    const atraso = Math.abs(dias);
+    const base = `Tu cuota venció hace ${atraso} ${atraso === 1 ? "día" : "días"}.`;
+    return alias?.trim()
+      ? `${base} Podés pagar con este alias: ${alias.trim()}.`
+      : base;
+  }
+  if (dias === 0) return `Tu cuota vence hoy (${fecha}).`;
+  if (dias <= 7) {
+    return `Tu cuota vence en ${dias} ${dias === 1 ? "día" : "días"} (${fecha}).`;
+  }
+  return `Estás al día. Tu cuota vence el ${fecha}.`;
 }
 
 /**

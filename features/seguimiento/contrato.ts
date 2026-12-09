@@ -4,6 +4,8 @@
 // `obtener_seguimiento_publico`, migración 0002). Sin Next ni Supabase para
 // poder testearse y compartirse entre el page server y el componente.
 
+import type { ConfigNegocio } from "@/lib/domain/config-negocio";
+
 export interface HistorialPublico {
   estado_nuevo: string;
   fecha: string;
@@ -29,13 +31,7 @@ export interface SeguimientoPublico {
 
 /** Datos extra token-validados (server-only): cobros + config pública. */
 export interface SeguimientoExtra {
-  configPublica: {
-    whatsapp: string;
-    alias: string;
-    titular: string;
-    logoUrl: string;
-    color: string;
-  } | null;
+  configPublica: ConfigNegocio | null;
   negocioNombre: string;
   estado: string;
   cobros: Array<{ monto: number }>;

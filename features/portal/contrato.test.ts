@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   completadoPortalSchema,
   esTokenUuid,
+  fraseCuotaPortal,
   resumenCuotaPortal,
   tokenPortalSchema,
 } from "./contrato";
@@ -111,5 +112,44 @@ describe("tokenPortalSchema", () => {
     expect(
       tokenPortalSchema.safeParse({ slug: "taller-x", token: "1234" }).success,
     ).toBe(false);
+  });
+});
+
+describe("fraseCuotaPortal", () => {
+  const HOY = "2026-10-01";
+
+  it("sin vencimiento no muestra frase", () => {
+    expect(fraseCuotaPortal(null, HOY)).toBeNull();
+    expect(fraseCuotaPortal({ cuota: 1, vence: null }, HOY)).toBeNull();
+  });
+
+  it("al día (faltan más de 7 días)", () => {
+    expect(fraseCuotaPortal({ cuota: 15000, vence: "2026-10-20" }, HOY)).toBe(
+      "Estás al día. Tu cuota vence el 20/10/2026.",
+    );
+  });
+
+  it("vence en 7 días o menos", () => {
+    expect(fraseCuotaPortal({ cuota: 15000, vence: "2026-10-05" }, HOY)).toBe(
+      "Tu cuota vence en 4 días (05/10/2026).",
+    );
+    expect(fraseCuotaPortal({ cuota: 15000, vence: "2026-10-01" }, HOY)).toBe(
+      "Tu cuota vence hoy (01/10/2026).",
+    );
+  });
+
+  it("vencida incluye alias si existe", () => {
+    expect(
+      fraseCuotaPortal(
+        { cuota: 15000, vence: "2026-09-29" },
+        HOY,
+        "mi.negocio.mp",
+      ),
+    ).toBe(
+      "Tu cuota venció hace 2 días. Podés pagar con este alias: mi.negocio.mp.",
+    );
+    expect(fraseCuotaPortal({ cuota: 15000, vence: "2026-09-30" }, HOY)).toBe(
+      "Tu cuota venció hace 1 día.",
+    );
   });
 });

@@ -23,17 +23,22 @@ import {
   type PortalActionResult,
 } from "@/features/portal/actions/portal";
 import {
+  fraseCuotaPortal,
   resumenCuotaPortal,
   type PortalActividad,
   type PortalAlumno as PortalAlumnoData,
   type PortalCompletado,
+  type PortalCuenta,
   type PortalProgreso,
 } from "@/features/portal/contrato";
 import { categoriaImc, imc, type CategoriaImc } from "@/lib/domain/imc";
 import { colorSeguro, type ConfigNegocio } from "@/lib/domain/config-negocio";
-import { formatARS, formatFecha } from "@/lib/domain/formato";
+import { progresoCuota, type FrecuenciaUnidad } from "@/lib/domain/cuotas";
+import { preguntasFrecuentesPortal } from "@/lib/domain/faq";
+import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import { mensajeConsultarProfe } from "@/lib/domain/mensajes";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
+import { Acordeon } from "@/lib/ui/acordeon";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -252,6 +257,8 @@ export function PortalAlumno({
   hoy,
   portal,
   config,
+  cuenta,
+  claseHoy,
 }: {
   slug: string;
   token: string;
@@ -259,6 +266,10 @@ export function PortalAlumno({
   portal: PortalAlumnoData;
   /** Config pública del negocio (null = queda oculta, degradado). */
   config: ConfigNegocio | null;
+  /** Cuota/vencimiento del alumno (null = no se muestra el bloque). */
+  cuenta: PortalCuenta | null;
+  /** Clase confirmada de hoy, si existe. */
+  claseHoy: { hora: string } | null;
 }) {
   const completadosHoy = new Set(
     portal.completados
@@ -278,14 +289,24 @@ export function PortalAlumno({
       ? imc(ultimaMedicion.peso, portal.alumno.altura_cm)
       : null;
 
-  // R13: estado de cuenta con el último pago y el total acumulado.
-  const ultimoPago = portal.pagos[0];
+  // R13: estado de cuenta con el total acumulado (y el historial abajo).
   const totalPagado = portal.pagos.reduce(
     (total, pago) => total + Number(pago.monto),
     0,
   );
-  // Cuota y vencimiento: solo si la RPC ya los devuelve (protegido).
-  const cuotaInfo = resumenCuotaPortal(portal.cuenta, hoy);
+  // Cuota y vencimiento: solo si hay datos (protegido / degradado).
+  const cuotaInfo = resumenCuotaPortal(cuenta, hoy);
+  const fraseCuota = fraseCuotaPortal(cuenta, hoy, config?.alias);
+  const progreso =
+    cuenta?.vence != null
+      ? progresoCuota({
+          vence: cuenta.vence,
+          hoy,
+          unidad: (cuenta.frecuencia_unidad ?? "mes") as FrecuenciaUnidad,
+          intervalo: cuenta.frecuencia_intervalo ?? 1,
+        })
+      : null;
+  const faq = preguntasFrecuentesPortal(config);
 
   const asignacion = portal.asignacion;
   const color = colorSeguro(config);
@@ -351,6 +372,28 @@ export function PortalAlumno({
             </a>
           )}
         </div>
+
+        {/* FRASE DESTACADA: situación de la cuota + clase de hoy (si existe) */}
+        {(fraseCuota || claseHoy) && (
+          <div className="rounded-2xl bg-card p-4 text-center shadow-sm">
+            {fraseCuota && (
+              <p
+                className={
+                  cuotaInfo?.vencida
+                    ? "m-0 text-sm font-medium text-amber-700 dark:text-amber-400"
+                    : "m-0 text-sm font-medium"
+                }
+              >
+                {fraseCuota}
+              </p>
+            )}
+            {claseHoy && (
+              <p className="m-0 mt-1 text-sm text-accent-ink">
+                🗓️ Hoy tenés clase a las {formatHora(claseHoy.hora)}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* PLAN (R13): sesiones con actividades ordenadas */}
         <Card className="overflow-hidden p-0">
@@ -533,20 +576,59 @@ export function PortalAlumno({
                       : `${cuotaInfo.etiqueta} ${cuotaInfo.fecha}`}
                   </span>
                 </div>
+                {progreso && (
+                  <div className="pt-1">
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>Período de la cuota</span>
+                      <span>
+                        {progreso.diasTranscurridos}/{progreso.diasPeriodo} días
+                      </span>
+                    </div>
+                    <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className={
+                          progreso.estado === "vencida"
+                            ? "h-2 bg-red-500"
+                            : progreso.estado === "cerca"
+                              ? "h-2 bg-amber-500"
+                              : "h-2 bg-emerald-500"
+                        }
+                        style={{ width: `${progreso.porcentaje}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
               </>
             )}
-            <div className="flex justify-between gap-3">
-              <span className="text-muted-foreground">Último pago</span>
-              <span>
-                {ultimoPago
-                  ? `${formatARS(ultimoPago.monto)} · ${formatFecha(ultimoPago.fecha)}`
-                  : "—"}
-              </span>
-            </div>
             <div className="flex justify-between gap-3">
               <span className="text-muted-foreground">Total pagado</span>
               <span className="font-medium">{formatARS(totalPagado)}</span>
             </div>
+            {portal.pagos.length > 0 && (
+              <div className="mt-2 border-t border-border/60 pt-2">
+                <p className="m-0 mb-1 text-xs text-muted-foreground">
+                  Historial de pagos
+                </p>
+                <div className="divide-y divide-border/60">
+                  {portal.pagos.map((pago) => (
+                    <div
+                      key={pago.id}
+                      className="flex items-baseline justify-between gap-3 py-1.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="m-0 text-sm font-medium">
+                          {formatARS(pago.monto)}
+                        </p>
+                        <p className="m-0 text-xs text-muted-foreground">
+                          {formatFecha(pago.fecha)}
+                          {pago.concepto ? ` · ${pago.concepto}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {config?.alias && (
               <div className="mt-3 rounded-lg border border-border/60 bg-muted/30 p-3">
                 <p className="m-0 text-xs text-muted-foreground">
@@ -567,6 +649,8 @@ export function PortalAlumno({
             )}
           </div>
         </Card>
+
+        <Acordeon items={faq} titulo="Preguntas frecuentes" />
 
         <p className="pb-2 text-center text-xs text-muted-foreground">
           Tu profe administra tu plan; esta página muestra tu progreso.

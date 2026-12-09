@@ -94,3 +94,26 @@ export function formatFechaHora(iso: string): string {
     minute: "2-digit",
   });
 }
+
+/**
+ * Fecha y hora de un timestamp ISO en America/Argentina/Buenos_Aires como
+ * "dd/mm/aaaa HH:MM". Las páginas públicas (seguimiento) no deben depender del
+ * huso del navegador ni del server. Un valor inválido devuelve "".
+ */
+export function formatFechaHoraArgentina(iso: string): string {
+  if (!iso) return "";
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return "";
+  const partes = new Intl.DateTimeFormat("es-AR", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(fecha);
+  const get = (tipo: string) =>
+    partes.find((parte) => parte.type === tipo)?.value ?? "";
+  return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
+}

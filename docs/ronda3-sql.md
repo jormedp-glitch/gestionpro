@@ -30,20 +30,28 @@ por eso no se usa el cliente anónimo para `config`.
 
 ---
 
-## 2) Portal del alumno — próxima clase/turno
+## 2) Portal del alumno — cuenta y clase de hoy (ya resueltas sin SQL)
 
-La RPC `obtener_portal_alumno` **no** devuelve hoy la próxima clase/turno del
-alumno, así que el portal **no la muestra** (no inventamos nada). Si la querés,
-la propuesta es extender la RPC para agregar `proxima_clase` para el
-`cliente_id` del token (o, si el alumno tiene turnos por `cliente_id`, el
-próximo turno confirmado con `fecha >= current_date`).
+La RPC `obtener_portal_alumno` no devuelve `vence`/`cuota` ni los turnos del
+alumno. En la Ronda 3b/3c el portal los obtiene con el helper **server-only**
+`getPortalExtraPorToken` (`lib/server/negocio-config.ts`), que valida el
+`portal_token` + slug y lee con el service-role:
 
-Esquema propuesto (ajustar al modelo real; mantener `security definer`,
-`set search_path = public` y validación por `portal_token`):
+- `cuenta`: `vence`, `cuota`, `frecuencia_unidad`, `frecuencia_intervalo`
+  (para la frase destacada y la barra del período).
+- `claseHoy`: primer turno confirmado de hoy del alumno (hora).
+
+Por eso **no hace falta SQL** para la frase de cuota, la barra ni "Hoy tenés
+clase". Si el dato no existe, el bloque se oculta.
+
+### Opcional — próxima clase futura
+
+Si más adelante querés mostrar la **próxima** clase (no solo la de hoy) dentro
+del payload de la RPC, la propuesta es agregar `proxima_clase` a
+`obtener_portal_alumno` (mantener `security definer`, `set search_path = public`
+y validación por `portal_token`):
 
 ```sql
--- Fragmento a integrar en obtener_portal_alumno: busca el próximo turno
--- confirmado del alumno (por cliente del token) a partir de hoy.
 'proxima_clase', (
   select jsonb_build_object('fecha', t.fecha, 'hora', t.hora, 'servicio', t.servicio)
     from public.turnos t
@@ -55,9 +63,6 @@ Esquema propuesto (ajustar al modelo real; mantener `security definer`,
    limit 1
 )
 ```
-
-Cuando la RPC lo devuelva, el frontend lo puede mostrar con el mismo criterio
-de degradación que usa el resto de los bloques opcionales.
 
 ---
 

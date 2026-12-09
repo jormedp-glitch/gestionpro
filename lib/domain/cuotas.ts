@@ -126,3 +126,105 @@ export function proximoVencimiento(
 ): string {
   return proximoVencimientoPorFrecuencia(vence, hoy, "mes", 1);
 }
+
+/** Resta `meses` meses a una fecha en días UTC, con clamp de fin de mes. */
+function restarMeses(dias: number, meses: number): number {
+  const fecha = new Date(dias * MS_POR_DIA);
+  const anio = fecha.getUTCFullYear();
+  const mes = fecha.getUTCMonth();
+  const dia = fecha.getUTCDate();
+  const destino = new Date(Date.UTC(anio, mes - meses, 1));
+  const ultimoDia = new Date(
+    Date.UTC(destino.getUTCFullYear(), destino.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  return (
+    Date.UTC(
+      destino.getUTCFullYear(),
+      destino.getUTCMonth(),
+      Math.min(dia, ultimoDia),
+    ) / MS_POR_DIA
+  );
+}
+
+/** Resta `anios` años a una fecha en días UTC, con clamp (29/02 → 28/02). */
+function restarAnios(dias: number, anios: number): number {
+  const fecha = new Date(dias * MS_POR_DIA);
+  const anio = fecha.getUTCFullYear() - anios;
+  const mes = fecha.getUTCMonth();
+  const dia = fecha.getUTCDate();
+  const ultimoDia = new Date(Date.UTC(anio, mes + 1, 0)).getUTCDate();
+  return Date.UTC(anio, mes, Math.min(dia, ultimoDia)) / MS_POR_DIA;
+}
+
+/**
+ * Inicio del período de la cuota que termina en `vence`, según la frecuencia
+ * (un mes antes para "mes" 1, etc.). null si `vence` no es una fecha real.
+ */
+export function inicioPeriodoCuota(
+  vence: string,
+  unidad: FrecuenciaUnidad = "mes",
+  intervalo = 1,
+): string | null {
+  const diasVence = aDiasUTC(vence);
+  if (diasVence === null) return null;
+  const paso = Math.max(1, Math.trunc(intervalo) || 1);
+  if (unidad === "dia") return aFechaISO(diasVence - paso);
+  if (unidad === "semana") return aFechaISO(diasVence - paso * 7);
+  if (unidad === "anio") return aFechaISO(restarAnios(diasVence, paso));
+  return aFechaISO(restarMeses(diasVence, paso));
+}
+
+export interface ProgresoCuota {
+  /** 0..100 del período transcurrido. */
+  porcentaje: number;
+  estado: "al_dia" | "cerca" | "vencida";
+  /** Días que faltan para el vence (negativo si ya venció). */
+  diasRestantes: number;
+  diasTranscurridos: number;
+  diasPeriodo: number;
+}
+
+/**
+ * Progreso del período de una cuota (para la barra del portal): días
+ * transcurridos vs. días del período hasta el vencimiento. Verde al día,
+ * amarillo a ≤7 días y rojo si venció. null sin vence válido.
+ */
+export function progresoCuota({
+  vence,
+  hoy,
+  unidad = "mes",
+  intervalo = 1,
+}: {
+  vence: string | null | undefined;
+  hoy: string;
+  unidad?: FrecuenciaUnidad;
+  intervalo?: number;
+}): ProgresoCuota | null {
+  if (!vence) return null;
+  const inicio = inicioPeriodoCuota(vence, unidad, intervalo);
+  const diasVence = aDiasUTC(vence);
+  const diasHoy = aDiasUTC(hoy);
+  const diasInicio = inicio === null ? null : aDiasUTC(inicio);
+  if (diasVence === null || diasHoy === null || diasInicio === null)
+    return null;
+
+  const diasPeriodo = Math.max(1, diasVence - diasInicio);
+  const diasRestantes = diasVence - diasHoy;
+  const transcurridos = Math.min(
+    Math.max(diasHoy - diasInicio, 0),
+    diasPeriodo,
+  );
+  const porcentaje = Math.min(
+    100,
+    Math.max(0, Math.round((transcurridos / diasPeriodo) * 100)),
+  );
+  const estado: ProgresoCuota["estado"] =
+    diasRestantes < 0 ? "vencida" : diasRestantes <= 7 ? "cerca" : "al_dia";
+  return {
+    porcentaje,
+    estado,
+    diasRestantes,
+    diasTranscurridos: transcurridos,
+    diasPeriodo,
+  };
+}
