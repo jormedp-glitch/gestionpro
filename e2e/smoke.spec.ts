@@ -94,6 +94,13 @@ test.describe("Smoke flujos clave (REQ-E2E-2)", () => {
       .fill(`Cliente ${Date.now()}`);
     await page.locator('input[name="telefono"]').fill("11 5555 5555");
     await page.locator('input[name="servicio"]').fill("Smoke e2e");
+    // Fecha futura: si el modal queda en "hoy", las franjas de la mañana ya
+    // pasaron cuando CI corre a la tarde (hora Argentina) y el botón 10:00 está
+    // deshabilitado. +7 días es futuro en cualquier huso y mismo día de semana.
+    const fechaFutura = new Date(Date.now() + 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    await page.locator('input[name="fecha"]').fill(fechaFutura);
     // El modal nuevo usa botones de franjas horarias (ya no un combobox).
     await page.getByRole("button", { name: "10:00", exact: true }).click();
     await page.getByRole("button", { name: "Guardar" }).click();
