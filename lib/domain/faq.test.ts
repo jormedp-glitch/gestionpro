@@ -14,6 +14,7 @@ const CONFIG: ConfigNegocio = {
   logoUrl: "",
   color: "",
   direccion: "",
+  portadaUrl: "",
 };
 
 describe("preguntasFrecuentesTaller", () => {

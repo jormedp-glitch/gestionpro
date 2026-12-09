@@ -6,15 +6,15 @@
 // formularios disparan las Server Actions (el navegador nunca toca Supabase:
 // el acceso anónimo pasa solo por los RPC security definer, R15). Sin shell
 // ni sesión: es la pantalla pública del alumno. Los errores se muestran junto
-// a cada control (no hay toast: el resultado tiene que quedar visible en la
-// pantalla del alumno).
+// a cada control.
 //
-// `hoy` lo calcula el page (UTC, patrón del repo) y viaja como prop para que
-// el HTML del server y la hidratación coincidan.
+// Ronda 4 (solo aspecto): sistema de color por negocio, hero con branding,
+// tarjetas blancas, videos de la rutina en modal de YouTube y botón fijo
+// "Hablar con mi profe". La lógica y los textos de negocio no cambian.
 
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, type CSSProperties } from "react";
 import Image from "next/image";
 import {
   avanzarSesionPortal,
@@ -31,17 +31,22 @@ import {
   type PortalCuenta,
   type PortalProgreso,
 } from "@/features/portal/contrato";
-import { categoriaImc, imc, type CategoriaImc } from "@/lib/domain/imc";
-import { colorSeguro, type ConfigNegocio } from "@/lib/domain/config-negocio";
+import {
+  aclararHex,
+  colorMarca,
+  colorTextoSobre,
+  oscurecerHex,
+} from "@/lib/domain/color";
+import type { ConfigNegocio } from "@/lib/domain/config-negocio";
 import { progresoCuota, type FrecuenciaUnidad } from "@/lib/domain/cuotas";
 import { preguntasFrecuentesPortal } from "@/lib/domain/faq";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
+import { categoriaImc, imc, type CategoriaImc } from "@/lib/domain/imc";
 import { mensajeConsultarProfe } from "@/lib/domain/mensajes";
+import { youtubeEmbedUrl, youtubeId } from "@/lib/domain/video";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Acordeon } from "@/lib/ui/acordeon";
-import { Badge } from "@/lib/ui/badge";
-import { Button } from "@/lib/ui/button";
-import { Card } from "@/lib/ui/card";
+import { IconoPesa, IconoPlay, IconoWhatsApp } from "@/lib/ui/iconos";
 
 /** Máximo de nombres de actividad visibles por día (mismo criterio que R8). */
 const MAX_NOMBRES = 4;
@@ -96,7 +101,7 @@ function DiasEntrenados({
 }) {
   if (completados.length === 0) {
     return (
-      <p className="m-0 text-xs text-muted-foreground">
+      <p className="m-0 text-sm text-neutral-600">
         Sin días entrenados registrados
       </p>
     );
@@ -117,17 +122,19 @@ function DiasEntrenados({
         return (
           <div
             key={fecha}
-            className="border-b border-border/60 py-2 text-xs last:border-b-0"
+            className="border-b border-black/5 py-2.5 text-xs last:border-b-0"
           >
             <div className="flex items-center justify-between gap-3">
-              <span className="font-medium">{formatFecha(fecha)}</span>
-              <span className="text-muted-foreground">
+              <span className="font-semibold text-neutral-900">
+                {formatFecha(fecha)}
+              </span>
+              <span className="text-neutral-500">
                 {fila.length === 1
                   ? "1 actividad"
                   : `${fila.length} actividades`}
               </span>
             </div>
-            <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-muted-foreground">
+            <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-neutral-500">
               {visibles.map((completado) => (
                 <span key={completado.rutina_ejercicio_id}>
                   {nombrePorActividad.get(completado.rutina_ejercicio_id) ??
@@ -161,7 +168,7 @@ function BotonCopiar({ texto }: { texto: string }) {
     <button
       type="button"
       onClick={copiar}
-      className="shrink-0 cursor-pointer rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-accent-ink"
+      className="min-h-11 shrink-0 cursor-pointer rounded-full border border-black/10 px-4 text-sm font-semibold text-[var(--marca)] transition-colors hover:bg-black/[0.03] focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none"
     >
       {copiado ? "Copiado ✓" : "Copiar"}
     </button>
@@ -172,18 +179,13 @@ function BotonCopiar({ texto }: { texto: string }) {
 function ErrorAccion({ error }: { error?: string }) {
   if (!error) return null;
   return (
-    <p role="alert" className="m-0 text-right text-xs text-destructive">
+    <p role="alert" className="m-0 text-right text-xs text-red-600">
       {error}
     </p>
   );
 }
 
-/**
- * Toggle "hecha hoy" de una actividad (AD-5). El RPC es idempotente en ambos
- * sentidos; el estado `completada` sale de los completados de la fecha. React
- * 19 actualiza la acción del `useActionState` cuando cambia entre renders, así
- * que el mismo componente sirve para marcar y desmarcar.
- */
+/** Toggle "hecha hoy" de una actividad (AD-5). */
 function ToggleActividad({
   slug,
   token,
@@ -213,21 +215,23 @@ function ToggleActividad({
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="rutina_ejercicio_id" value={actividadId} />
       <input type="hidden" name="fecha" value={fecha} />
-      <Button
+      <button
         type="submit"
-        size="sm"
-        variant={completada ? "secondary" : "accent"}
         disabled={pending}
-        className="rounded-[10px]"
+        className={`min-h-11 min-w-11 cursor-pointer rounded-full px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-50 ${
+          completada
+            ? "bg-neutral-100 text-neutral-700"
+            : "bg-[var(--marca)] text-[var(--texto-marca)]"
+        }`}
       >
         {pending ? "..." : completada ? "Deshacer" : "Hecha hoy"}
-      </Button>
+      </button>
       <ErrorAccion error={state.error} />
     </form>
   );
 }
 
-/** Botón "Avanzar sesión" (R6): el tope del plan llega como error y se avisa. */
+/** Botón "Avanzar sesión" (R6): el tope del plan llega como error. */
 function AvanzarSesionBoton({ slug, token }: { slug: string; token: string }) {
   const [state, formAction, pending] = useActionState(avanzarSesionPortal, {
     ok: false,
@@ -237,15 +241,13 @@ function AvanzarSesionBoton({ slug, token }: { slug: string; token: string }) {
     <form action={formAction} className="flex flex-col items-end gap-1">
       <input type="hidden" name="slug" value={slug} />
       <input type="hidden" name="token" value={token} />
-      <Button
+      <button
         type="submit"
-        variant="accent"
-        size="sm"
         disabled={pending}
-        className="rounded-[10px] font-bold"
+        className="min-h-11 cursor-pointer rounded-full bg-[var(--marca)] px-4 text-sm font-semibold text-[var(--texto-marca)] transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-50"
       >
         {pending ? "Avanzando..." : "Avanzar sesión"}
-      </Button>
+      </button>
       <ErrorAccion error={state.error} />
     </form>
   );
@@ -271,6 +273,10 @@ export function PortalAlumno({
   /** Clase confirmada de hoy, si existe. */
   claseHoy: { hora: string } | null;
 }) {
+  const [video, setVideo] = useState<{ id: string; titulo: string } | null>(
+    null,
+  );
+
   const completadosHoy = new Set(
     portal.completados
       .filter((completado) => completado.fecha === hoy)
@@ -282,19 +288,17 @@ export function PortalAlumno({
       .map((actividad) => [actividad.id, actividad.nombre]),
   );
 
-  // R7: la última medición es la primera fila (`progreso` viene fecha desc).
   const ultimaMedicion = portal.progreso[0];
   const valorImc =
     ultimaMedicion && portal.alumno.altura_cm != null
       ? imc(ultimaMedicion.peso, portal.alumno.altura_cm)
       : null;
 
-  // R13: estado de cuenta con el total acumulado (y el historial abajo).
   const totalPagado = portal.pagos.reduce(
     (total, pago) => total + Number(pago.monto),
     0,
   );
-  // Cuota y vencimiento: solo si hay datos (protegido / degradado).
+
   const cuotaInfo = resumenCuotaPortal(cuenta, hoy);
   const fraseCuota = fraseCuotaPortal(cuenta, hoy, config?.alias);
   const progreso =
@@ -309,7 +313,6 @@ export function PortalAlumno({
   const faq = preguntasFrecuentesPortal(config);
 
   const asignacion = portal.asignacion;
-  const color = colorSeguro(config);
   const whatsappUrl =
     config?.whatsapp && config.whatsapp.trim()
       ? buildWhatsAppLink(
@@ -318,96 +321,249 @@ export function PortalAlumno({
         )
       : null;
 
-  return (
-    <div className="min-h-screen bg-muted/40 p-4">
-      <div className="mx-auto max-w-lg space-y-4 pb-10">
-        {/* HEADER con branding del negocio (logo + color de config) */}
-        <div
-          className={`rounded-2xl px-4 pt-6 pb-4 text-center ${color ? "text-white" : ""}`}
-          style={color ? { backgroundColor: color } : undefined}
-        >
-          {config?.logoUrl ? (
-            <Image
-              src={config.logoUrl}
-              alt=""
-              width={56}
-              height={56}
-              unoptimized
-              className="mx-auto mb-2 h-14 w-14 rounded-full bg-white object-contain p-1"
-            />
-          ) : (
-            <div className="mb-1 text-3xl">🏋️</div>
-          )}
-          <h1 className="text-xl font-bold">{portal.negocio.nombre}</h1>
-          <p
-            className={
-              color ? "text-sm text-white/80" : "text-sm text-muted-foreground"
-            }
-          >
-            Portal del alumno
-          </p>
-          <p className="mt-2 font-medium">{portal.alumno.nombre}</p>
-          <p
-            className={
-              color ? "text-xs text-white/80" : "text-xs text-muted-foreground"
-            }
-          >
-            {portal.alumno.objetivo ?? "—"}
-            {valorImc != null
-              ? ` · IMC ${valorImc} (${ETIQUETA_CATEGORIA[categoriaImc(valorImc)]})`
-              : ""}
-          </p>
-          {whatsappUrl && (
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noreferrer"
-              className={`mt-3 inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium no-underline ${
-                color
-                  ? "bg-white/20 text-white"
-                  : "bg-accent text-accent-foreground"
-              }`}
-            >
-              💬 Hablar con mi profe
-            </a>
-          )}
-        </div>
+  // Sistema de color por negocio (variables CSS en el contenedor).
+  const marca = colorMarca(config?.color);
+  const hero = oscurecerHex(marca, 0.6);
+  const marcaClara = aclararHex(marca, 0.88);
+  const textoMarca = colorTextoSobre(marca);
+  const textoHero = colorTextoSobre(hero);
+  const vars = {
+    "--marca": marca,
+    "--marca-clara": marcaClara,
+    "--hero": hero,
+    "--texto-marca": textoMarca,
+    "--texto-hero": textoHero,
+  } as unknown as CSSProperties;
 
-        {/* FRASE DESTACADA: situación de la cuota + clase de hoy (si existe) */}
-        {(fraseCuota || claseHoy) && (
-          <div className="rounded-2xl bg-card p-4 text-center shadow-sm">
-            {fraseCuota && (
-              <p
-                className={
-                  cuotaInfo?.vencida
-                    ? "m-0 text-sm font-medium text-amber-700 dark:text-amber-400"
-                    : "m-0 text-sm font-medium"
-                }
+  // Estado corto del hero + datos secundarios (sin cambiar los textos de
+  // negocio: `fraseCuota` sigue siendo la frase completa para lectores).
+  const diasRestantes = progreso?.diasRestantes ?? null;
+  let estadoTitulo = portal.alumno.nombre;
+  let estadoPill: { texto: string; tono: "ok" | "warn" | "bad" } | null = null;
+  let venceTexto: string | null = null;
+  let faltaTexto: string | null = null;
+  if (cuotaInfo && diasRestantes !== null) {
+    const dias = Math.abs(diasRestantes);
+    if (diasRestantes < 0) {
+      estadoTitulo = `Tu cuota venció hace ${dias} ${dias === 1 ? "día" : "días"}`;
+      estadoPill = { texto: "Vencida", tono: "bad" };
+      venceTexto = `Venció el ${cuotaInfo.fecha}`;
+      faltaTexto = `Atrasada ${dias} ${dias === 1 ? "día" : "días"}`;
+    } else if (diasRestantes === 0) {
+      estadoTitulo = "Tu cuota vence hoy";
+      estadoPill = { texto: "Vence hoy", tono: "warn" };
+      venceTexto = `Vence el ${cuotaInfo.fecha}`;
+      faltaTexto = "Vence hoy";
+    } else if (diasRestantes <= 7) {
+      estadoTitulo = `Tu cuota vence en ${dias} ${dias === 1 ? "día" : "días"}`;
+      estadoPill = { texto: "Por vencer", tono: "warn" };
+      venceTexto = `Vence el ${cuotaInfo.fecha}`;
+      faltaTexto = `Faltan ${dias} ${dias === 1 ? "día" : "días"}`;
+    } else {
+      estadoTitulo = "Estás al día";
+      estadoPill = { texto: "Al día", tono: "ok" };
+      venceTexto = `Vence el ${cuotaInfo.fecha}`;
+      faltaTexto = `Faltan ${dias} ${dias === 1 ? "día" : "días"}`;
+    }
+  }
+
+  const pillTono =
+    estadoPill?.tono === "ok"
+      ? "bg-emerald-300 text-emerald-950"
+      : estadoPill?.tono === "warn"
+        ? "bg-amber-300 text-amber-950"
+        : "bg-red-300 text-red-950";
+
+  const actividades = (asignacion?.sesiones ?? []).flatMap(
+    (sesion) => sesion.actividades,
+  );
+  const actividadesConVideo = actividades.filter((a) => a.url_video);
+
+  return (
+    <div className="min-h-screen bg-[#F5F5F7] text-neutral-900" style={vars}>
+      <div
+        className={`mx-auto max-w-lg space-y-4 px-4 py-4 ${whatsappUrl ? "pb-28" : "pb-10"}`}
+      >
+        {/* HERO */}
+        <section
+          className="overflow-hidden rounded-2xl"
+          style={{ backgroundColor: "var(--hero)", color: "var(--texto-hero)" }}
+        >
+          <div
+            className="relative h-[120px] w-full"
+            style={{ backgroundColor: "var(--marca-clara)" }}
+          >
+            {config?.portadaUrl ? (
+              <Image
+                src={config.portadaUrl}
+                alt=""
+                fill
+                unoptimized
+                className="object-cover"
+                sizes="(max-width: 512px) 100vw, 512px"
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center">
+                <IconoPesa
+                  className="size-14"
+                  style={{ color: "var(--marca)" }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="p-4">
+            <div className="flex items-center gap-2">
+              {config?.logoUrl && (
+                <Image
+                  src={config.logoUrl}
+                  alt=""
+                  width={32}
+                  height={32}
+                  unoptimized
+                  className="size-8 rounded-full bg-white object-contain p-0.5"
+                />
+              )}
+              <span className="inline-flex min-h-8 items-center rounded-full bg-white/15 px-3 text-xs font-semibold">
+                {portal.negocio.nombre}
+              </span>
+            </div>
+
+            {estadoPill && (
+              <span
+                className={`mt-3 inline-flex min-h-7 items-center rounded-full px-2.5 text-xs font-semibold ${pillTono}`}
               >
-                {fraseCuota}
+                {estadoPill.texto}
+              </span>
+            )}
+
+            <p className="mt-2 text-sm opacity-80">
+              {portal.alumno.nombre}
+              {portal.alumno.objetivo ? ` · ${portal.alumno.objetivo}` : ""}
+              {valorImc != null
+                ? ` · IMC ${valorImc} (${ETIQUETA_CATEGORIA[categoriaImc(valorImc)]})`
+                : ""}
+            </p>
+
+            <h1
+              className="mt-1 text-2xl leading-tight font-medium"
+              aria-label={fraseCuota ?? undefined}
+            >
+              {estadoTitulo}
+            </h1>
+
+            {claseHoy && (
+              <p className="mt-1 text-sm opacity-90">
+                Hoy tenés clase a las {formatHora(claseHoy.hora)}
               </p>
             )}
-            {claseHoy && (
-              <p className="m-0 mt-1 text-sm text-accent-ink">
-                🗓️ Hoy tenés clase a las {formatHora(claseHoy.hora)}
+
+            {(venceTexto || faltaTexto) && (
+              <div className="mt-3 flex items-center justify-between gap-2 text-xs opacity-90">
+                <span>{venceTexto}</span>
+                <span>{faltaTexto}</span>
+              </div>
+            )}
+
+            {progreso && (
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/25">
+                <div
+                  className="h-2 rounded-full bg-white/90"
+                  style={{ width: `${progreso.porcentaje}%` }}
+                />
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* ALIAS / CBU */}
+        {config?.alias && (
+          <div className="rounded-2xl border border-black/5 bg-white p-4">
+            <p className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+              Para transferir
+            </p>
+            <div className="mt-1 flex items-center justify-between gap-3">
+              <span className="font-mono text-sm font-semibold break-all text-neutral-900">
+                {config.alias}
+              </span>
+              <BotonCopiar texto={config.alias} />
+            </div>
+            {config.titular && (
+              <p className="m-0 mt-1 text-xs text-neutral-500">
+                Titular: {config.titular}
               </p>
             )}
           </div>
         )}
 
-        {/* PLAN (R13): sesiones con actividades ordenadas */}
-        <Card className="overflow-hidden p-0">
-          <div className="px-4 py-3.5">
-            <h2 className="m-0 font-serif text-[1.15rem]">Mi plan</h2>
+        {/* VIDEOS DE LA RUTINA */}
+        {actividadesConVideo.length > 0 && (
+          <div className="rounded-2xl border border-black/5 bg-white p-4">
+            <h2 className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+              Videos de la rutina
+            </h2>
+            <div className="-mx-1 mt-2 overflow-x-auto pb-1">
+              <div className="flex gap-3 px-1">
+                {actividadesConVideo.map((actividad) => {
+                  const vid = youtubeId(actividad.url_video);
+                  if (!vid) {
+                    return (
+                      <a
+                        key={actividad.id}
+                        href={actividad.url_video ?? "#"}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex h-24 w-40 shrink-0 flex-col justify-end rounded-xl p-3 text-left focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none"
+                        style={{ backgroundColor: "var(--marca-clara)" }}
+                      >
+                        <span className="text-xs font-semibold text-neutral-800">
+                          {actividad.nombre} · Ver video
+                        </span>
+                      </a>
+                    );
+                  }
+                  return (
+                    <button
+                      key={actividad.id}
+                      type="button"
+                      onClick={() =>
+                        setVideo({ id: vid, titulo: actividad.nombre })
+                      }
+                      className="relative flex h-24 w-40 shrink-0 flex-col justify-end rounded-xl p-3 text-left focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none"
+                      style={{ backgroundColor: "var(--marca-clara)" }}
+                    >
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                        <span className="flex size-11 items-center justify-center rounded-full bg-white shadow-sm">
+                          <IconoPlay className="size-5 text-neutral-900" />
+                        </span>
+                      </span>
+                      <span className="relative text-xs font-semibold text-neutral-800">
+                        {actividad.nombre}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* PLAN */}
+        <div className="rounded-2xl border border-black/5 bg-white p-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+              Mi plan
+            </h2>
             {asignacion && (
-              <p className="m-0 mt-1 text-xs text-muted-foreground">
+              <span className="text-right text-xs text-neutral-500">
                 {asignacion.rutina.nombre} · Desde{" "}
                 {formatFecha(asignacion.fecha_inicio)}
-              </p>
+              </span>
             )}
           </div>
+
           {asignacion ? (
-            <>
+            <div className="mt-2 space-y-2">
               {asignacion.sesiones.map((sesion) => {
                 const actual =
                   sesion.numero_sesion === asignacion.sesion_actual;
@@ -416,48 +572,46 @@ export function PortalAlumno({
                 return (
                   <div
                     key={sesion.numero_sesion}
-                    className="border-t border-border/60"
+                    className="rounded-xl border border-black/5 bg-neutral-50 p-3"
                   >
-                    <div className="flex items-center gap-2 px-4 py-2.5">
-                      <span className="text-sm font-medium">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-neutral-900">
                         Sesión {sesion.numero_sesion}
                       </span>
-                      {actual && <Badge variant="accent">Actual</Badge>}
-                      {completada && <Badge variant="secondary">Hecha</Badge>}
+                      {actual && (
+                        <span className="rounded-full bg-[var(--marca)] px-2 py-0.5 text-[0.65rem] font-semibold text-[var(--texto-marca)]">
+                          Actual
+                        </span>
+                      )}
+                      {completada && (
+                        <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[0.65rem] font-semibold text-neutral-600">
+                          Hecha
+                        </span>
+                      )}
                     </div>
                     {sesion.actividades.length === 0 ? (
-                      <p className="m-0 px-4 pb-3 text-xs text-muted-foreground">
+                      <p className="m-0 mt-2 text-xs text-neutral-500">
                         Sin actividades cargadas.
                       </p>
                     ) : (
-                      <ul className="m-0 list-none space-y-2 px-4 pb-3">
+                      <ul className="m-0 mt-2 list-none space-y-2 p-0">
                         {sesion.actividades.map((actividad) => (
                           <li
                             key={actividad.id}
-                            className="rounded-xl border border-border/60 p-3"
+                            className="rounded-lg border border-black/5 bg-white p-3"
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
-                                <p className="m-0 text-sm font-medium">
+                                <p className="m-0 text-sm font-medium text-neutral-900">
                                   {actividad.nombre}
                                 </p>
-                                <p className="m-0 mt-0.5 text-xs text-muted-foreground">
+                                <p className="m-0 mt-0.5 text-xs text-neutral-500">
                                   {detalleActividad(actividad)}
                                 </p>
                                 {actividad.notas && (
-                                  <p className="m-0 mt-1 text-xs text-muted-foreground">
+                                  <p className="m-0 mt-1 text-xs text-neutral-500">
                                     {actividad.notas}
                                   </p>
-                                )}
-                                {actividad.url_video && (
-                                  <a
-                                    href={actividad.url_video}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="mt-1 inline-block text-xs text-accent-ink underline"
-                                  >
-                                    ▶ Ver video
-                                  </a>
                                 )}
                               </div>
                               <ToggleActividad
@@ -475,33 +629,32 @@ export function PortalAlumno({
                   </div>
                 );
               })}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 px-4 py-3.5">
-                <p className="m-0 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/5 pt-3">
+                <p className="m-0 text-xs text-neutral-500">
                   Sesión {asignacion.sesion_actual} de{" "}
                   {asignacion.sesiones_total}
                 </p>
                 <AvanzarSesionBoton slug={slug} token={token} />
               </div>
-            </>
+            </div>
           ) : (
-            <p className="m-0 px-4 pb-4 text-sm text-muted-foreground">
+            <p className="m-0 mt-2 text-sm text-neutral-600">
               Todavía no tenés una rutina asignada.
             </p>
           )}
-        </Card>
+        </div>
 
-        {/* PROGRESO (R13) */}
-        <Card className="overflow-hidden p-0">
-          <h2 className="m-0 px-4 py-3.5 font-serif text-[1.15rem]">
-            📈 Progreso
+        {/* PROGRESO / MEDICIONES */}
+        <div className="rounded-2xl border border-black/5 bg-white p-4">
+          <h2 className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+            Progreso
           </h2>
           {portal.progreso.length === 0 ? (
-            <p className="m-0 px-4 pb-4 text-sm text-muted-foreground">
+            <p className="m-0 mt-2 text-sm text-neutral-600">
               Sin mediciones registradas
             </p>
           ) : (
-            /* En pantallas angostas la fila scrollea en horizontal. */
-            <div className="overflow-x-auto">
+            <div className="mt-2 space-y-2">
               {portal.progreso.map((medicion) => {
                 const imcFila =
                   portal.alumno.altura_cm != null
@@ -510,152 +663,139 @@ export function PortalAlumno({
                 return (
                   <div
                     key={medicion.id}
-                    className="grid min-w-[420px] grid-cols-[auto_auto_1fr] items-center gap-2 border-t border-border/60 px-4 py-3"
+                    className="rounded-xl border border-black/5 bg-neutral-50 p-3"
                   >
-                    <div className="whitespace-nowrap text-sm font-medium">
-                      {formatFecha(medicion.fecha)}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-sm font-semibold text-neutral-900">
+                        {formatFecha(medicion.fecha)}
+                      </span>
+                      <span className="text-sm text-neutral-700">
+                        {medicion.peso} kg
+                      </span>
                     </div>
-                    <div className="whitespace-nowrap text-sm">
-                      {medicion.peso} kg
-                    </div>
-                    <div className="min-w-0 truncate text-xs text-muted-foreground">
+                    <p className="m-0 mt-1 text-xs text-neutral-500">
                       {medidasDe(medicion)}
                       {imcFila != null ? ` · IMC ${imcFila}` : ""}
-                    </div>
+                    </p>
                   </div>
                 );
               })}
             </div>
           )}
-        </Card>
+        </div>
 
-        {/* DÍAS ENTRENADOS (R8) */}
-        <Card className="p-4">
-          <h2 className="m-0 font-serif text-[1.15rem]">📅 Días entrenados</h2>
+        {/* DÍAS ENTRENADOS */}
+        <div className="rounded-2xl border border-black/5 bg-white p-4">
+          <h2 className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+            Días entrenados
+          </h2>
           <div className="mt-2">
             <DiasEntrenados
               completados={portal.completados}
               nombrePorActividad={nombrePorActividad}
             />
           </div>
-        </Card>
+        </div>
 
-        {/* ESTADO DE CUENTA (R13) */}
-        <Card className="p-4">
-          <h2 className="m-0 font-serif text-[1.15rem]">💳 Estado de cuenta</h2>
-          <div className="mt-2 space-y-1 text-sm">
-            {cuotaInfo && (
-              <>
-                <div className="flex justify-between gap-3">
-                  <span className="text-muted-foreground">Cuota</span>
-                  <span className="font-medium">
-                    {formatARS(cuotaInfo.cuota)}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={
-                      cuotaInfo.vencida
-                        ? "rounded-full bg-amber-400/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400"
-                        : "rounded-full bg-emerald-400/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
-                    }
-                  >
-                    {cuotaInfo.vencida ? "Vencida" : "Al día"}
-                  </span>
-                  <span
-                    className={
-                      cuotaInfo.vencida
-                        ? "text-sm font-medium text-amber-700 dark:text-amber-400"
-                        : "text-sm text-muted-foreground"
-                    }
-                  >
-                    {cuotaInfo.vencida
-                      ? `Vencida hace ${cuotaInfo.diasVencida} ${
-                          cuotaInfo.diasVencida === 1 ? "día" : "días"
-                        }`
-                      : `${cuotaInfo.etiqueta} ${cuotaInfo.fecha}`}
-                  </span>
-                </div>
-                {progreso && (
-                  <div className="pt-1">
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Período de la cuota</span>
-                      <span>
-                        {progreso.diasTranscurridos}/{progreso.diasPeriodo} días
-                      </span>
-                    </div>
-                    <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-muted">
-                      <div
-                        className={
-                          progreso.estado === "vencida"
-                            ? "h-2 bg-red-500"
-                            : progreso.estado === "cerca"
-                              ? "h-2 bg-amber-500"
-                              : "h-2 bg-emerald-500"
-                        }
-                        style={{ width: `${progreso.porcentaje}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-            <div className="flex justify-between gap-3">
-              <span className="text-muted-foreground">Total pagado</span>
-              <span className="font-medium">{formatARS(totalPagado)}</span>
-            </div>
-            {portal.pagos.length > 0 && (
-              <div className="mt-2 border-t border-border/60 pt-2">
-                <p className="m-0 mb-1 text-xs text-muted-foreground">
-                  Historial de pagos
-                </p>
-                <div className="divide-y divide-border/60">
-                  {portal.pagos.map((pago) => (
-                    <div
-                      key={pago.id}
-                      className="flex items-baseline justify-between gap-3 py-1.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="m-0 text-sm font-medium">
-                          {formatARS(pago.monto)}
-                        </p>
-                        <p className="m-0 text-xs text-muted-foreground">
-                          {formatFecha(pago.fecha)}
-                          {pago.concepto ? ` · ${pago.concepto}` : ""}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            {config?.alias && (
-              <div className="mt-3 rounded-lg border border-border/60 bg-muted/30 p-3">
-                <p className="m-0 text-xs text-muted-foreground">
-                  Para transferir (alias/CBU)
-                </p>
-                <div className="mt-1 flex items-center justify-between gap-2">
-                  <span className="break-all font-mono text-sm font-medium">
-                    {config.alias}
-                  </span>
-                  <BotonCopiar texto={config.alias} />
-                </div>
-                {config.titular && (
-                  <p className="m-0 mt-1 text-xs text-muted-foreground">
-                    Titular: {config.titular}
-                  </p>
-                )}
-              </div>
-            )}
+        {/* ESTADO DE CUENTA / PAGOS */}
+        <div className="rounded-2xl border border-black/5 bg-white p-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+              Pagos
+            </h2>
+            <span className="text-sm font-semibold text-neutral-900">
+              {formatARS(totalPagado)}
+            </span>
           </div>
-        </Card>
+          {cuotaInfo && (
+            <p className="m-0 mt-1 text-xs text-neutral-500">
+              Cuota: {formatARS(cuotaInfo.cuota)}
+            </p>
+          )}
+          {portal.pagos.length === 0 ? (
+            <p className="m-0 mt-2 text-sm text-neutral-600">
+              Todavía no hay pagos registrados.
+            </p>
+          ) : (
+            <div className="mt-1 divide-y divide-black/5">
+              {portal.pagos.map((pago) => (
+                <div
+                  key={pago.id}
+                  className="flex items-baseline justify-between gap-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="m-0 text-sm font-semibold text-neutral-900">
+                      {formatARS(pago.monto)}
+                    </p>
+                    <p className="m-0 text-xs text-neutral-500">
+                      {formatFecha(pago.fecha)}
+                      {pago.concepto ? ` · ${pago.concepto}` : ""}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         <Acordeon items={faq} titulo="Preguntas frecuentes" />
 
-        <p className="pb-2 text-center text-xs text-muted-foreground">
+        <p className="pb-2 text-center text-xs text-neutral-500">
           Tu profe administra tu plan; esta página muestra tu progreso.
         </p>
       </div>
+
+      {/* BOTÓN FIJO "HABLAR CON MI PROFE" */}
+      {whatsappUrl && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-black/5 bg-[#F5F5F7]/95 px-4 py-3 backdrop-blur">
+          <div className="mx-auto max-w-lg">
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-[var(--marca)] px-4 text-sm font-semibold text-[var(--texto-marca)] no-underline transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none"
+            >
+              <IconoWhatsApp className="size-5" />
+              Hablar con mi profe
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE VIDEO (YouTube sin cookies) */}
+      {video && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={video.titulo}
+          onClick={() => setVideo(null)}
+        >
+          <div
+            className="w-full max-w-md"
+            onClick={(evento) => evento.stopPropagation()}
+          >
+            <div className="aspect-video w-full overflow-hidden rounded-xl bg-black">
+              <iframe
+                src={youtubeEmbedUrl(video.id)}
+                title={video.titulo}
+                className="h-full w-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
+            <div className="mt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setVideo(null)}
+                className="min-h-11 cursor-pointer rounded-full bg-white px-4 text-sm font-semibold text-neutral-900"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

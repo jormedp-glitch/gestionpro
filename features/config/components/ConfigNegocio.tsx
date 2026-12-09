@@ -66,6 +66,7 @@ export function ConfigNegocio({
       logoUrl: "",
       color: "",
       direccion: "",
+      portadaUrl: "",
     },
   );
   const manejado = useRef(false);
@@ -180,6 +181,20 @@ export function ConfigNegocio({
               placeholder="https://..."
               value={form.logoUrl}
               onChange={(e) => setCampo("logoUrl", e.target.value)}
+            />
+          </Campo>
+
+          <Campo
+            etiqueta="Imagen de portada (URL)"
+            htmlFor="config-portada"
+            ayuda="Opcional. Se muestra como cabecera del portal. Debe ser https://."
+          >
+            <Input
+              id="config-portada"
+              name="portadaUrl"
+              placeholder="https://..."
+              value={form.portadaUrl}
+              onChange={(e) => setCampo("portadaUrl", e.target.value)}
             />
           </Campo>
 

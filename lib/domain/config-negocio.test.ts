@@ -20,6 +20,7 @@ const VACIA = {
   logoUrl: "",
   color: "",
   direccion: "",
+  portadaUrl: "",
 };
 
 const VALIDA = {
@@ -29,6 +30,7 @@ const VALIDA = {
   logoUrl: "https://cdn.example.com/logo.png",
   color: "#A78BFA",
   direccion: "San Martín 123",
+  portadaUrl: "https://cdn.example.com/portada.jpg",
 };
 
 describe("configNegocioSchema", () => {
@@ -72,6 +74,27 @@ describe("configNegocioSchema", () => {
         logoUrl: "javascript:alert(1)",
       }).success,
     ).toBe(false);
+  });
+
+  it("rechaza una portada que no es https", () => {
+    expect(
+      configNegocioSchema.safeParse({
+        ...VALIDA,
+        portadaUrl: "http://example.com/x.jpg",
+      }).success,
+    ).toBe(false);
+    expect(
+      configNegocioSchema.safeParse({
+        ...VALIDA,
+        portadaUrl: "javascript:alert(1)",
+      }).success,
+    ).toBe(false);
+    expect(
+      configNegocioSchema.safeParse({
+        ...VALIDA,
+        portadaUrl: "https://example.com/x.jpg",
+      }).success,
+    ).toBe(true);
   });
 });
 
@@ -120,6 +143,7 @@ describe("getConfigPublica / normalizarConfigNegocio", () => {
       logoUrl: "https://cdn.example.com/logo.png",
       color: "#a78bfa",
       direccion: "San Martín 123",
+      portadaUrl: "https://cdn.example.com/portada.jpg",
     });
   });
 

@@ -26,6 +26,8 @@ export interface ConfigNegocio {
   color: string;
   /** Dirección física del negocio (opcional; se usa en recordatorios). */
   direccion: string;
+  /** Imagen de portada del hero público (solo URL https, opcional). */
+  portadaUrl: string;
 }
 
 /** Configuración sin datos (negocio que nunca cargó nada). */
@@ -36,6 +38,7 @@ export const CONFIG_NEGOCIO_DEFAULT: ConfigNegocio = {
   logoUrl: "",
   color: "",
   direccion: "",
+  portadaUrl: "",
 };
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -66,6 +69,7 @@ export const configNegocioSchema = z
     logoUrl: z.string().trim().max(500).default(""),
     color: z.string().trim().max(9).default(""),
     direccion: z.string().trim().max(160).default(""),
+    portadaUrl: z.string().trim().max(500).default(""),
   })
   .superRefine((valor, ctx) => {
     if (valor.whatsapp && telefonoIncompleto(valor.whatsapp)) {
@@ -96,6 +100,13 @@ export const configNegocioSchema = z
         message: "El logo debe ser una URL http(s).",
       });
     }
+    if (valor.portadaUrl && !/^https:\/\/\S+$/i.test(valor.portadaUrl)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["portadaUrl"],
+        message: "La portada debe ser una URL https.",
+      });
+    }
   });
 
 /** Normaliza cualquier entrada a la forma canónica (trims, color minúscula). */
@@ -109,6 +120,7 @@ export function normalizarConfigNegocio(
     logoUrl: (entrada?.logoUrl ?? "").trim(),
     color: (entrada?.color ?? "").trim().toLowerCase(),
     direccion: (entrada?.direccion ?? "").trim(),
+    portadaUrl: (entrada?.portadaUrl ?? "").trim(),
   };
 }
 
