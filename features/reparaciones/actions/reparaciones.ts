@@ -375,6 +375,16 @@ export async function guardarPresupuesto(
   const equipo = await getEquipoPorId(negocio.id, equipoId);
   if (!equipo) return { ok: false, error: "Reparación no encontrada." };
 
+  // Un equipo entregado o sin reparación es terminal: su presupuesto ya no se
+  // modifica. Se valida acá, antes de escribir nada (ni update ni historial).
+  if (equipo.estado === "entregado" || equipo.estado === "sin_reparacion") {
+    return {
+      ok: false,
+      error:
+        "No se puede modificar el presupuesto de un equipo entregado o sin reparación.",
+    };
+  }
+
   // Se puede guardar el presupuesto sin transicionar desde cualquier estado
   // (p. ej. "recibido"). La transición a presupuesto_enviado solo ocurre en el
   // modo "enviar" y si el mapa la permite desde el estado actual.

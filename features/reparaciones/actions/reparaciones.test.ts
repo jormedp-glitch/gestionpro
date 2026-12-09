@@ -292,6 +292,77 @@ describe("registrarCobroReparacion · señas y saldo", () => {
   });
 });
 
+describe("guardarPresupuesto · estados terminales", () => {
+  const ERROR =
+    "No se puede modificar el presupuesto de un equipo entregado o sin reparación.";
+
+  it("rechaza modificar el presupuesto de un equipo entregado sin escribir nada", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("equipos", {
+      data: { ...EQUIPO, estado: "entregado" },
+      error: null,
+    });
+
+    const result = await guardarPresupuesto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "15000",
+        modo: "guardar",
+      }),
+    );
+
+    expect(result).toEqual({ ok: false, error: ERROR });
+    // Solo la lectura del equipo: no hubo update ni historial.
+    expect(db.consultas("equipos")).toHaveLength(1);
+    expect(db.consultas("reparaciones_historial")).toHaveLength(0);
+  });
+
+  it("rechaza modificar el presupuesto de un equipo sin reparación sin escribir nada", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("equipos", {
+      data: { ...EQUIPO, estado: "sin_reparacion" },
+      error: null,
+    });
+
+    const result = await guardarPresupuesto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "15000",
+        modo: "guardar",
+      }),
+    );
+
+    expect(result).toEqual({ ok: false, error: ERROR });
+    expect(db.consultas("equipos")).toHaveLength(1);
+    expect(db.consultas("reparaciones_historial")).toHaveLength(0);
+  });
+
+  it("recibido sí permite guardar el presupuesto", async () => {
+    encolarLectura({ ...EQUIPO, estado: "recibido", presupuesto: null }, []);
+    db.encolar("equipos", { data: null, error: null });
+    db.encolar("reparaciones_historial", { data: null, error: null });
+
+    const result = await guardarPresupuesto(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        monto: "15000",
+        modo: "guardar",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("equipos")[1].update).toHaveBeenCalledWith({
+      presupuesto: 15000,
+    });
+  });
+});
+
 describe("guardarPresupuesto · guardar vs enviar", () => {
   const RECIBIDO = {
     ...EQUIPO,
