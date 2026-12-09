@@ -6,6 +6,7 @@
 // Supabase para que sea testeable en vitest.
 
 import { z } from "zod";
+import { formatFecha } from "@/lib/domain/formato";
 
 // --- Contrato de lectura (obtener_portal_alumno) ---------------------------
 
@@ -65,6 +66,17 @@ export interface PortalPago {
   medio_pago: string;
 }
 
+/**
+ * Estado de cuenta del alumno (cuota y vencimiento). Opcional a propósito: la
+ * RPC `obtener_portal_alumno` histórica NO lo devuelve todavía (ver
+ * docs/ronda2-sql.md). El frontend lo muestra solo si viene; si falta, no se
+ * rompe ni inventa datos.
+ */
+export interface PortalCuenta {
+  cuota: number | null;
+  vence: string | null;
+}
+
 /** Payload del RPC de lectura; token desconocido → `null` (sin oráculo). */
 export interface PortalAlumno {
   alumno: { nombre: string; objetivo: string | null; altura_cm: number | null };
@@ -74,6 +86,27 @@ export interface PortalAlumno {
   completados: PortalCompletado[];
   progreso: PortalProgreso[];
   pagos: PortalPago[];
+  /** Solo presente cuando la RPC ya devuelve vence/cuota. */
+  cuenta?: PortalCuenta | null;
+}
+
+/**
+ * Resumen de la cuota para el portal: null si no hay `vence` (datos viejos).
+ * `vencida` compara strings YYYY-MM-DD contra `hoy` (vencimiento anterior a
+ * hoy). La etiqueta y la fecha ya vienen listas para renderizar.
+ */
+export function resumenCuotaPortal(
+  cuenta: PortalCuenta | null | undefined,
+  hoy: string,
+): { vencida: boolean; etiqueta: string; fecha: string; cuota: number } | null {
+  if (!cuenta?.vence) return null;
+  const vencida = cuenta.vence < hoy;
+  return {
+    vencida,
+    etiqueta: vencida ? "Tu cuota venció el" : "Tu cuota vence el",
+    fecha: formatFecha(cuenta.vence),
+    cuota: Number(cuenta.cuota ?? 0),
+  };
 }
 
 /** Retorno de los mutadores: `no_disponible` | `plan_completo` | ok. */

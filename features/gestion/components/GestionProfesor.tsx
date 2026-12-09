@@ -53,6 +53,12 @@ const ETIQUETA_ESTADO: Record<string, { texto: string; clase: string }> = {
     texto: "Vencido",
     clase: "bg-red-400/15 text-red-600 dark:text-red-400",
   },
+  // Un alumno sin vence NO puede figurar "Al día": no se le puede atribuir
+  // una cuota vigente.
+  sin_vencimiento: {
+    texto: "Sin vencimiento",
+    clase: "bg-muted text-muted-foreground",
+  },
 };
 
 const UNIDAD_FRECUENCIA: Record<string, string> = {
@@ -115,11 +121,24 @@ export function GestionProfesor({
     alumnos.map((a) => [a.cliente_id, a.cliente?.nombre ?? "Alumno"]),
   );
   const ultimosCobros = cobros.slice(0, 5);
+  // Un alumno sin `vence` tiene su propio estado (gris), no "Al día".
   const estadoDe = (a: GymAlumno) =>
-    estadoPorVencimiento(a.cliente?.vence ?? null, hoy);
+    a.cliente?.vence
+      ? estadoPorVencimiento(a.cliente.vence, hoy)
+      : ("sin_vencimiento" as const);
   const conteos = { activo: 0, vence_pronto: 0, vencido: 0 };
-  for (const alumno of alumnos) conteos[estadoDe(alumno)] += 1;
-  const prioridad = { vencido: 0, vence_pronto: 1, activo: 2 };
+  for (const alumno of alumnos) {
+    const estado = estadoDe(alumno);
+    // Sin vencimiento no suma en ningún contador "Al día / Vence / Vencido".
+    if (estado !== "sin_vencimiento") conteos[estado] += 1;
+  }
+  // Orden: vencidos, vence pronto, al día y, al final, sin vencimiento.
+  const prioridad = {
+    vencido: 0,
+    vence_pronto: 1,
+    activo: 2,
+    sin_vencimiento: 3,
+  };
   const texto = busqueda.trim().toLowerCase();
   const alumnosFiltrados = alumnos
     .filter((a) => {
@@ -284,7 +303,7 @@ export function GestionProfesor({
               {alumnosFiltrados.map((alumno) => {
                 const cliente = alumno.cliente;
                 const nombre = cliente?.nombre ?? "Sin nombre";
-                const estado = estadoPorVencimiento(cliente?.vence, hoy);
+                const estado = estadoDe(alumno);
                 const info = ETIQUETA_ESTADO[estado];
                 const asignacion = asignacionPorCliente.get(alumno.cliente_id);
                 const rutina =

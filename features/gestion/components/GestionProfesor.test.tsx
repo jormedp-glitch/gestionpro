@@ -183,6 +183,25 @@ describe("GestionProfesor", () => {
     await waitFor(() => expect(registrarCobro).toHaveBeenCalled());
   });
 
+  it("mientras el aviso 'ya pagó' está visible no existe el botón Guardar", async () => {
+    const user = userEvent.setup();
+    renderModulo();
+
+    await user.click(cobrarDe("Ana"));
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+
+    expect(
+      screen.getByText(/ya pagó y vence el 10\/10\/2026/),
+    ).toBeInTheDocument();
+    // El pie del modal se oculta: solo quedan los botones del aviso.
+    expect(
+      screen.queryByRole("button", { name: "Guardar" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Cobrar igual" }),
+    ).toBeInTheDocument();
+  });
+
   it("abre el alta de alumno desde el header", async () => {
     const user = userEvent.setup();
     renderModulo();
@@ -316,6 +335,30 @@ describe("GestionProfesor", () => {
 
     expect(screen.getByText("Beto")).toBeInTheDocument();
     expect(screen.queryByText("Ana")).not.toBeInTheDocument();
+  });
+
+  it("un alumno sin vencimiento usa badge gris, no suma Al día y va al final", () => {
+    const sinVence: GymAlumno = {
+      ...ALUMNOS[0],
+      cliente_id: "c-sin",
+      cliente: { ...ALUMNOS[0].cliente!, nombre: "Sin Vence", vence: null },
+    };
+    renderModulo([ALUMNOS[0], sinVence]);
+
+    // Solo Ana (al día) suma en el contador; el sin vencimiento no.
+    expect(
+      within(screen.getByRole("button", { name: /Al día/ })).getByText("1"),
+    ).toBeInTheDocument();
+    // Badge gris "Sin vencimiento" visible (badge + texto de la fila).
+    expect(
+      screen.getAllByText("Sin vencimiento").length,
+    ).toBeGreaterThanOrEqual(1);
+    // Orden: el alumno al día aparece antes que el sin vencimiento.
+    const ana = screen.getByText("Ana");
+    const sin = screen.getByText("Sin Vence");
+    expect(
+      ana.compareDocumentPosition(sin) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("ordena vencidos primero y al día después", () => {

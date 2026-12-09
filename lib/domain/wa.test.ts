@@ -4,7 +4,12 @@
 // normalización de teléfono argentino y deep link con texto codificado.
 
 import { describe, it, expect } from "vitest";
-import { buildWhatsAppLink, normalizarTelefono } from "./wa";
+import {
+  buildWhatsAppLink,
+  digitosTelefono,
+  normalizarTelefono,
+  telefonoIncompleto,
+} from "./wa";
 
 describe("normalizarTelefono", () => {
   it.each([
@@ -15,6 +20,25 @@ describe("normalizarTelefono", () => {
     ["", "54"], // vacío → queda el prefijo
   ])("normalizarTelefono(%j) → %s", (entrada, esperado) => {
     expect(normalizarTelefono(entrada)).toBe(esperado);
+  });
+});
+
+describe("telefonoIncompleto", () => {
+  it("un teléfono vacío o solo espacios no es incompleto", () => {
+    expect(telefonoIncompleto("")).toBe(false);
+    expect(telefonoIncompleto("   ")).toBe(false);
+  });
+
+  it("10 o más dígitos se considera completo (ignora espacios, guiones y +)", () => {
+    expect(telefonoIncompleto("11 5555-1234")).toBe(false);
+    expect(telefonoIncompleto("+54 9 11 5555-1234")).toBe(false);
+  });
+
+  it("con valor y menos de 10 dígitos avisa que está incompleto", () => {
+    expect(telefonoIncompleto("123456789")).toBe(true);
+    expect(telefonoIncompleto("11 555")).toBe(true);
+    expect(telefonoIncompleto("+54")).toBe(true);
+    expect(digitosTelefono("11 5555-1234")).toBe(10);
   });
 });
 

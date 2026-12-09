@@ -26,3 +26,18 @@ export function normalizarTelefono(tel: string): string {
 export function buildWhatsAppLink(tel: string, msg: string): string {
   return `https://api.whatsapp.com/send/?phone=${normalizarTelefono(tel)}&text=${encodeURIComponent(msg)}`;
 }
+
+/** Cantidad de dígitos de un teléfono (ignora espacios, guiones, +, etc.). */
+export function digitosTelefono(tel: string): number {
+  return (tel.match(/\d/g) ?? []).length;
+}
+
+/**
+ * True si el teléfono tiene valor pero parece incompleto (menos de 10 dígitos,
+ * contando solo los números). Sirve para avisar que el WhatsApp puede no
+ * llegar; NO bloquea el guardado. Vacío o solo espacios no es "incompleto".
+ */
+export function telefonoIncompleto(tel: string): boolean {
+  if (!tel.trim()) return false;
+  return digitosTelefono(tel) < 10;
+}

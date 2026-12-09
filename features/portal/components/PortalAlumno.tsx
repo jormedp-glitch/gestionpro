@@ -21,11 +21,12 @@ import {
   marcarCompletadoPortal,
   type PortalActionResult,
 } from "@/features/portal/actions/portal";
-import type {
-  PortalActividad,
-  PortalAlumno as PortalAlumnoData,
-  PortalCompletado,
-  PortalProgreso,
+import {
+  resumenCuotaPortal,
+  type PortalActividad,
+  type PortalAlumno as PortalAlumnoData,
+  type PortalCompletado,
+  type PortalProgreso,
 } from "@/features/portal/contrato";
 import { categoriaImc, imc, type CategoriaImc } from "@/lib/domain/imc";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
@@ -251,6 +252,8 @@ export function PortalAlumno({
     (total, pago) => total + Number(pago.monto),
     0,
   );
+  // Cuota y vencimiento: solo si la RPC ya los devuelve (protegido).
+  const cuotaInfo = resumenCuotaPortal(portal.cuenta, hoy);
 
   const asignacion = portal.asignacion;
 
@@ -420,6 +423,25 @@ export function PortalAlumno({
         <Card className="p-4">
           <h2 className="m-0 font-serif text-[1.15rem]">💳 Estado de cuenta</h2>
           <div className="mt-2 space-y-1 text-sm">
+            {cuotaInfo && (
+              <>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Cuota</span>
+                  <span className="font-medium">
+                    {formatARS(cuotaInfo.cuota)}
+                  </span>
+                </div>
+                <p
+                  className={
+                    cuotaInfo.vencida
+                      ? "m-0 font-medium text-amber-700 dark:text-amber-400"
+                      : "m-0 text-muted-foreground"
+                  }
+                >
+                  {cuotaInfo.etiqueta} {cuotaInfo.fecha}
+                </p>
+              </>
+            )}
             <div className="flex justify-between gap-3">
               <span className="text-muted-foreground">Último pago</span>
               <span>

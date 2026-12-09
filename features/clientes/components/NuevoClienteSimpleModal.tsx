@@ -18,6 +18,7 @@ import {
   DialogTitle,
 } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
+import { telefonoIncompleto } from "@/lib/domain/wa";
 
 interface FormularioClienteSimple {
   nombre: string;
@@ -62,6 +63,9 @@ export function NuevoClienteSimpleModal({
     onClose();
   }, [state, onToast, onClose]);
 
+  // Aviso no bloqueante: el teléfono parece incompleto.
+  const telIncompleto = telefonoIncompleto(form.telefono);
+
   return (
     <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
       <DialogContent className="max-w-[440px] p-7">
@@ -82,13 +86,23 @@ export function NuevoClienteSimpleModal({
             value={form.nombre}
             onChange={(e) => setCampo("nombre", e.target.value)}
           />
-          <Input
-            placeholder="Teléfono (WhatsApp)"
-            aria-label="Teléfono del cliente"
-            name="telefono"
-            value={form.telefono}
-            onChange={(e) => setCampo("telefono", e.target.value)}
-          />
+          <div className="flex flex-col gap-1">
+            <Input
+              placeholder="Teléfono (WhatsApp)"
+              aria-label="Teléfono del cliente"
+              name="telefono"
+              value={form.telefono}
+              onChange={(e) => setCampo("telefono", e.target.value)}
+            />
+            {telIncompleto && (
+              <p
+                role="status"
+                className="m-0 text-xs text-amber-700 dark:text-amber-400"
+              >
+                Revisá el número: parece incompleto, el WhatsApp puede no llegar
+              </p>
+            )}
+          </div>
           <Input
             type="email"
             placeholder="Email (opcional)"

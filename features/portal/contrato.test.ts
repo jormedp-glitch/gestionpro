@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   completadoPortalSchema,
   esTokenUuid,
+  resumenCuotaPortal,
   tokenPortalSchema,
 } from "./contrato";
 
@@ -56,6 +57,44 @@ describe("completadoPortalSchema", () => {
     ["sin slug", { ...valido, slug: "" }],
   ])("rechaza %s", (_caso, entrada) => {
     expect(completadoPortalSchema.safeParse(entrada).success).toBe(false);
+  });
+});
+
+describe("resumenCuotaPortal", () => {
+  const HOY = "2026-10-01";
+
+  it("sin datos de cuenta devuelve null (no inventa nada)", () => {
+    expect(resumenCuotaPortal(null, HOY)).toBeNull();
+    expect(resumenCuotaPortal(undefined, HOY)).toBeNull();
+    expect(resumenCuotaPortal({ cuota: 15000, vence: null }, HOY)).toBeNull();
+  });
+
+  it("vence futuro: 'Tu cuota vence el DD/MM' con la cuota", () => {
+    expect(
+      resumenCuotaPortal({ cuota: 15000, vence: "2026-10-10" }, HOY),
+    ).toEqual({
+      vencida: false,
+      etiqueta: "Tu cuota vence el",
+      fecha: "10/10/2026",
+      cuota: 15000,
+    });
+  });
+
+  it("vence pasado: 'Tu cuota venció el DD/MM' marcada como vencida", () => {
+    expect(
+      resumenCuotaPortal({ cuota: 12000, vence: "2026-09-30" }, HOY),
+    ).toEqual({
+      vencida: true,
+      etiqueta: "Tu cuota venció el",
+      fecha: "30/09/2026",
+      cuota: 12000,
+    });
+  });
+
+  it("vence hoy no está vencida todavía", () => {
+    expect(resumenCuotaPortal({ cuota: 0, vence: HOY }, HOY)?.vencida).toBe(
+      false,
+    );
   });
 });
 

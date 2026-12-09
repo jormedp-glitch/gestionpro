@@ -250,25 +250,30 @@ export function RegistrarCobroModal(props: CobroProps) {
             </div>
           )}
 
-          <div className="mt-5 flex justify-end gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={pending}
-              className="rounded-[10px]"
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              variant="accent"
-              disabled={pending || (pagoAlumno && !alumnoId)}
-              className="rounded-[10px] font-bold"
-            >
-              {pending ? "Guardando..." : "Guardar"}
-            </Button>
-          </div>
+          {/* Mientras el aviso "ya pagó" está visible, el pie del modal se
+              oculta: la decisión se toma con "Cobrar igual" / "Cancelar" del
+              aviso. Al cancelar el aviso vuelve el formulario con sus botones. */}
+          {!mostrarAviso && (
+            <div className="mt-5 flex justify-end gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onClose}
+                disabled={pending}
+                className="rounded-[10px]"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                variant="accent"
+                disabled={pending || (pagoAlumno && !alumnoId)}
+                className="rounded-[10px] font-bold"
+              >
+                {pending ? "Guardando..." : "Guardar"}
+              </Button>
+            </div>
+          )}
         </form>
       </DialogContent>
     </Dialog>

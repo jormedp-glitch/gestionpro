@@ -9,7 +9,13 @@
 
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   actualizarAlumno,
   agregarAlumno,
@@ -18,6 +24,7 @@ import {
 import { categoriaImc, imc, type CategoriaImc } from "@/lib/domain/imc";
 import { proximoVencimientoPorFrecuencia } from "@/lib/domain/cuotas";
 import { hoyArgentina } from "@/lib/domain/formato";
+import { telefonoIncompleto } from "@/lib/domain/wa";
 import { Button } from "@/lib/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
@@ -36,6 +43,29 @@ interface FormularioAlumno {
   notas: string;
   altura_cm: string;
   fecha_nac: string;
+}
+
+/** Campo con etiqueta visible arriba y asociación htmlFor/id (accesibilidad). */
+function Campo({
+  etiqueta,
+  htmlFor,
+  children,
+}: {
+  etiqueta: string;
+  htmlFor: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label
+        htmlFor={htmlFor}
+        className="text-xs font-medium text-muted-foreground"
+      >
+        {etiqueta}
+      </label>
+      {children}
+    </div>
+  );
 }
 
 /** Etiqueta en español de la categoría OMS del IMC (R7). */
@@ -106,6 +136,10 @@ export function AlumnoModal({
   const valorImc =
     ultimoPesoKg != null ? imc(ultimoPesoKg, Number(form.altura_cm)) : null;
 
+  // Aviso no bloqueante: el teléfono parece incompleto y el WhatsApp puede
+  // no llegar. El guardado sigue disponible.
+  const telIncompleto = telefonoIncompleto(form.telefono);
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-[480px] p-7">
@@ -117,107 +151,152 @@ export function AlumnoModal({
           {esEdicion && alumno && (
             <input type="hidden" name="cliente_id" value={alumno.cliente_id} />
           )}
-          <Input
-            placeholder="Nombre"
-            name="nombre"
-            required
-            value={form.nombre}
-            onChange={(e) => setCampo("nombre", e.target.value)}
-          />
-          <Input
-            placeholder="Teléfono (WhatsApp)"
-            name="telefono"
-            value={form.telefono}
-            onChange={(e) => setCampo("telefono", e.target.value)}
-          />
-          <Input
-            placeholder="Email"
-            name="email"
-            value={form.email}
-            onChange={(e) => setCampo("email", e.target.value)}
-          />
+          <Campo etiqueta="Nombre" htmlFor="alumno-nombre">
+            <Input
+              id="alumno-nombre"
+              placeholder="Nombre"
+              name="nombre"
+              required
+              value={form.nombre}
+              onChange={(e) => setCampo("nombre", e.target.value)}
+            />
+          </Campo>
+          <Campo etiqueta="Teléfono (WhatsApp)" htmlFor="alumno-telefono">
+            <Input
+              id="alumno-telefono"
+              placeholder="Teléfono (WhatsApp)"
+              name="telefono"
+              value={form.telefono}
+              onChange={(e) => setCampo("telefono", e.target.value)}
+            />
+            {telIncompleto && (
+              <p className="m-0 text-xs text-amber-700 dark:text-amber-400">
+                Revisá el número: parece incompleto, el WhatsApp puede no llegar
+              </p>
+            )}
+          </Campo>
+          <Campo etiqueta="Email" htmlFor="alumno-email">
+            <Input
+              id="alumno-email"
+              placeholder="Email"
+              name="email"
+              value={form.email}
+              onChange={(e) => setCampo("email", e.target.value)}
+            />
+          </Campo>
           <div className="grid grid-cols-2 gap-2">
-            <Input
-              placeholder="Plan (ej: Mensual)"
-              name="plan"
-              value={form.plan}
-              onChange={(e) => setCampo("plan", e.target.value)}
-            />
-            <Input
-              type="number"
-              placeholder="Cuota mensual $"
-              inputMode="decimal"
-              name="cuota"
-              value={form.cuota}
-              onChange={(e) =>
-                setCampo("cuota", e.target.value.replace(",", "."))
-              }
-            />
+            <Campo etiqueta="Plan" htmlFor="alumno-plan">
+              <Input
+                id="alumno-plan"
+                placeholder="Plan (ej: Mensual)"
+                name="plan"
+                value={form.plan}
+                onChange={(e) => setCampo("plan", e.target.value)}
+              />
+            </Campo>
+            <Campo etiqueta="Cuota $" htmlFor="alumno-cuota">
+              <Input
+                id="alumno-cuota"
+                type="number"
+                placeholder="Cuota mensual $"
+                inputMode="decimal"
+                name="cuota"
+                value={form.cuota}
+                onChange={(e) =>
+                  setCampo("cuota", e.target.value.replace(",", "."))
+                }
+              />
+            </Campo>
           </div>
-          <div className="grid grid-cols-[1fr_auto] gap-2">
-            <select
-              name="frecuencia_unidad"
-              aria-label="Unidad de frecuencia"
-              value={form.frecuencia_unidad}
-              onChange={(e) => setCampo("frecuencia_unidad", e.target.value)}
-              className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="alumno-frecuencia"
+              className="text-xs font-medium text-muted-foreground"
             >
-              <option value="dia">Cada día</option>
-              <option value="semana">Cada semana</option>
-              <option value="mes">Cada mes</option>
-              <option value="anio">Cada año</option>
-            </select>
-            <Input
-              type="number"
-              name="frecuencia_intervalo"
-              min={1}
-              aria-label="Cantidad de frecuencia"
-              value={form.frecuencia_intervalo}
-              onChange={(e) => setCampo("frecuencia_intervalo", e.target.value)}
-              className="w-24"
-            />
+              Frecuencia de cobro
+            </label>
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <select
+                id="alumno-frecuencia"
+                name="frecuencia_unidad"
+                aria-label="Unidad de frecuencia"
+                value={form.frecuencia_unidad}
+                onChange={(e) => setCampo("frecuencia_unidad", e.target.value)}
+                className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="dia">Cada día</option>
+                <option value="semana">Cada semana</option>
+                <option value="mes">Cada mes</option>
+                <option value="anio">Cada año</option>
+              </select>
+              <Input
+                type="number"
+                name="frecuencia_intervalo"
+                min={1}
+                aria-label="Cantidad de frecuencia"
+                value={form.frecuencia_intervalo}
+                onChange={(e) =>
+                  setCampo("frecuencia_intervalo", e.target.value)
+                }
+                className="w-24"
+              />
+            </div>
           </div>
-          <Input
-            type="date"
-            aria-label="Vencimiento inicial"
-            name="vence"
-            value={form.vence}
-            onChange={(e) => setCampo("vence", e.target.value)}
-          />
+          <Campo etiqueta="Vencimiento" htmlFor="alumno-vence">
+            <Input
+              id="alumno-vence"
+              type="date"
+              aria-label="Vencimiento inicial"
+              name="vence"
+              value={form.vence}
+              onChange={(e) => setCampo("vence", e.target.value)}
+            />
+          </Campo>
           <p className="m-0 text-xs text-muted-foreground">
             Plan y cuota precargan el cobro del alumno. Por defecto vence hoy +
             1 período.
           </p>
-          <Input
-            placeholder="Objetivo (ej: bajar de peso)"
-            name="objetivo"
-            value={form.objetivo}
-            onChange={(e) => setCampo("objetivo", e.target.value)}
-          />
-          <Input
-            placeholder="Notas"
-            name="notas"
-            value={form.notas}
-            onChange={(e) => setCampo("notas", e.target.value)}
-          />
-          <Input
-            placeholder="Altura (cm)"
-            name="altura_cm"
-            inputMode="decimal"
-            value={form.altura_cm}
-            // Teclados móviles ofrecen coma decimal: se normaliza a punto para
-            // no romper la vista previa del IMC ni la validación del server.
-            onChange={(e) =>
-              setCampo("altura_cm", e.target.value.replace(",", "."))
-            }
-          />
-          <Input
-            type="date"
-            aria-label="Fecha de nacimiento"
-            name="fecha_nac"
-            value={form.fecha_nac}
-            onChange={(e) => setCampo("fecha_nac", e.target.value)}
-          />
+          <Campo etiqueta="Objetivo" htmlFor="alumno-objetivo">
+            <Input
+              id="alumno-objetivo"
+              placeholder="Objetivo (ej: bajar de peso)"
+              name="objetivo"
+              value={form.objetivo}
+              onChange={(e) => setCampo("objetivo", e.target.value)}
+            />
+          </Campo>
+          <Campo etiqueta="Notas" htmlFor="alumno-notas">
+            <Input
+              id="alumno-notas"
+              placeholder="Notas"
+              name="notas"
+              value={form.notas}
+              onChange={(e) => setCampo("notas", e.target.value)}
+            />
+          </Campo>
+          <Campo etiqueta="Altura (cm)" htmlFor="alumno-altura">
+            <Input
+              id="alumno-altura"
+              placeholder="Altura (cm)"
+              name="altura_cm"
+              inputMode="decimal"
+              value={form.altura_cm}
+              // Teclados móviles ofrecen coma decimal: se normaliza a punto para
+              // no romper la vista previa del IMC ni la validación del server.
+              onChange={(e) =>
+                setCampo("altura_cm", e.target.value.replace(",", "."))
+              }
+            />
+          </Campo>
+          <Campo etiqueta="Fecha de nacimiento" htmlFor="alumno-fecha-nac">
+            <Input
+              id="alumno-fecha-nac"
+              type="date"
+              name="fecha_nac"
+              value={form.fecha_nac}
+              onChange={(e) => setCampo("fecha_nac", e.target.value)}
+            />
+          </Campo>
 
           <p className="m-0 text-sm text-muted-foreground">
             {valorImc != null

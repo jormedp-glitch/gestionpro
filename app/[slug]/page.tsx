@@ -119,9 +119,13 @@ export default async function NegocioPage({
   const gastosMes = gastos
     .filter((g) => g.fecha?.startsWith(mesActual))
     .reduce((s, g) => s + Number(g.monto || 0), 0);
-  const turnosHoy = turnos.filter((t) => t.fecha === hoy);
+  // Un turno cancelado o no asistido no cuenta ni se lista como próximo.
+  const turnosVigentes = turnos.filter(
+    (t) => t.estado !== "cancelado" && t.estado !== "no_asistio",
+  );
+  const turnosHoy = turnosVigentes.filter((t) => t.fecha === hoy);
   // Issue #187: ventana de planificación semanal del dashboard (hoy + 6).
-  const turnosSemana = proximosTurnos(turnos, hoy, 7);
+  const turnosSemana = proximosTurnos(turnosVigentes, hoy, 7);
 
   return (
     <NegocioShell
