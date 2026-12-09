@@ -1,0 +1,35 @@
+// app/[slug]/configuracion/page.tsx
+//
+// Configuración pública del negocio (solo owner): WhatsApp, alias/CBU,
+// titular, logo y color. Resuelve negocio + membresía, exige owner y lee
+// `negocios.config` (server-only). Si la columna no existe todavía, la
+// pantalla carga vacía y el guardado explica el SQL pendiente.
+
+import { requireOwner } from "@/lib/auth/dal";
+import { requireNegocio } from "@/lib/server/negocio";
+import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
+import { ConfigNegocio } from "@/features/config/components/ConfigNegocio";
+import { getConfigNegocioPorId } from "@/lib/server/negocio-config";
+
+export default async function ConfiguracionPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const negocio = await requireNegocio(slug);
+  await requireOwner(negocio.id);
+  const config = await getConfigNegocioPorId(negocio.id);
+
+  return (
+    <>
+      <NegocioHeader
+        slug={slug}
+        negocio={negocio}
+        esOwner
+        activa="configuracion"
+      />
+      <ConfigNegocio slug={slug} config={config} />
+    </>
+  );
+}

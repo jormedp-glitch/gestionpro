@@ -22,6 +22,7 @@ import {
   getRutinasDeNegocio,
 } from "@/features/gym/data/gym";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
+import { getConfigNegocioPorId } from "@/lib/server/negocio-config";
 import { GestionPeluqueria } from "@/features/gestion/components/GestionPeluqueria";
 import { GestionProfesor } from "@/features/gestion/components/GestionProfesor";
 
@@ -69,6 +70,11 @@ export default async function GestionPage({
     esGymCore ? getProgresoDeNegocio(negocio.id) : Promise.resolve([]),
   ]);
 
+  // Config pública para los recordatorios de peluquería (dirección, etc.).
+  const configPeluqueria = esPeluqueria
+    ? await getConfigNegocioPorId(negocio.id)
+    : null;
+
   const user = await getSessionUser();
   const esOwner = user ? await isOwner(user.id, negocio.id) : false;
 
@@ -94,6 +100,7 @@ export default async function GestionPage({
           cobros={cobros}
           hoy={hoy}
           ahora={ahora}
+          configPublica={configPeluqueria}
         />
       ) : (
         <GestionProfesor

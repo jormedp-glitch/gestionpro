@@ -137,3 +137,29 @@ export function puedeTransicionar(
 ): boolean {
   return TRANSICIONES[from]?.includes(to) ?? false;
 }
+
+export type DecisionAprobacionCliente =
+  "aprobar" | "ya_aprobado" | "no_disponible";
+
+/**
+ * Qué debe hacer el botón "Aprobar presupuesto" del seguimiento público según
+ * el estado actual (validado en el servidor):
+ * - `presupuesto_enviado` → aprobar (transición a `aprobado`).
+ * - `aprobado` o posterior → ya está aprobado (idempotente: doble clic no
+ *   duplica historial ni cambia nada).
+ * - cualquier otro estado → no disponible (el estado cambió; error amable).
+ */
+export function decisionAprobacionCliente(
+  estado: string | null | undefined,
+): DecisionAprobacionCliente {
+  if (estado === "presupuesto_enviado") return "aprobar";
+  if (
+    estado === "aprobado" ||
+    estado === "en_reparacion" ||
+    estado === "listo_para_retirar" ||
+    estado === "entregado"
+  ) {
+    return "ya_aprobado";
+  }
+  return "no_disponible";
+}

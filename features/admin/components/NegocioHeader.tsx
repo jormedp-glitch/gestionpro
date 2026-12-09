@@ -37,7 +37,8 @@ export type Vista =
   | "gastos";
 
 /** Sección marcada como activa: vista del shell o ruta con guard server. */
-export type SeccionNav = Vista | "gestion" | "reparaciones" | "usuarios";
+export type SeccionNav =
+  Vista | "gestion" | "reparaciones" | "usuarios" | "configuracion";
 
 /** Clases de tab activa/inactiva (idénticas a las del shell original). */
 function estiloTab(activo: boolean) {
@@ -133,12 +134,20 @@ export function NegocioHeader({
         {tabVista("gastos", "💸 Caja")}
         {/* R6 (D3): el link a /usuarios solo lo ve el owner. */}
         {esOwner && (
-          <a
-            href={"/" + slug + "/usuarios"}
-            className={cn(estiloTab(activa === "usuarios"), estiloLink)}
-          >
-            👥 Usuarios
-          </a>
+          <>
+            <a
+              href={"/" + slug + "/usuarios"}
+              className={cn(estiloTab(activa === "usuarios"), estiloLink)}
+            >
+              👥 Usuarios
+            </a>
+            <a
+              href={"/" + slug + "/configuracion"}
+              className={cn(estiloTab(activa === "configuracion"), estiloLink)}
+            >
+              ⚙️ Config
+            </a>
+          </>
         )}
       </nav>
       <form action={logout}>

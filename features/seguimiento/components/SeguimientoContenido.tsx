@@ -1,62 +1,38 @@
 // features/seguimiento/components/SeguimientoContenido.tsx
 //
-// Seguimiento PÚBLICO de una reparación (client component, R11). Extraído
-// verbatim del page `app/[slug]/seguimiento/[orden]/page.tsx` con las
-// invariantes D-11 intactas:
-//   - el token es la CAPACIDAD de acceso; [orden] es solo informativo;
-//   - solo se consulta el RPC `obtener_seguimiento_publico` (allowlist de la
-//     migración 0002 — SIN CAMBIOS en columnas devueltas);
-//   - token ausente o con formato no-UUID → enlace vencido, sin datos.
-// No se construyen deep links de WhatsApp: la página pública solo renderiza
-// los datos de la allowlist.
-//
-// Único cambio de fuente: ESTADOS y ORDEN_FLUJO vienen de lib/domain (R1).
-// ORDEN_FLUJO de 8 pasos corrige el bug indexActual=-1 para
-// esperando_aprobacion/aprobado (antes no aparecían en el progreso).
-// Migrado a tokens/primitivas (fase5-ui P7): cero clases de paleta cruda
-// (neutros → tokens), EmptyState en el estado sin datos
-// (enlace vencido, REQ-FS-2 seguimiento), estado → primitiva Badge.
+// Seguimiento PÚBLICO de una reparación (client presentacional, R11). Recibe
+// los datos ya validados por el page server:
+//   - `equipo`: allowlist de `obtener_seguimiento_publico` (token = capacidad);
+//   - `extra`: cobros + config pública, validados por el mismo token en el
+//     servidor (service-role, sin SQL nuevo).
+// No lee Supabase desde el navegador. La aprobación del presupuesto es una
+// Server Action que revalida todo en el servidor y es idempotente.
 
 "use client";
 
-import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { supabase } from "@/lib/supabase/client";
-import { ESTADOS, ORDEN_FLUJO } from "@/lib/domain/estados-reparacion";
+import { useActionState, useState } from "react";
+import Image from "next/image";
+import {
+  aprobarPresupuestoWeb,
+  type AprobarPresupuestoResult,
+} from "@/features/seguimiento/actions/seguimiento";
+import type {
+  SeguimientoExtra,
+  SeguimientoPublico,
+} from "@/features/seguimiento/contrato";
+import { colorSeguro } from "@/lib/domain/config-negocio";
+import {
+  ESTADOS,
+  ORDEN_FLUJO,
+  decisionAprobacionCliente,
+} from "@/lib/domain/estados-reparacion";
 import type { EstadoReparacion } from "@/lib/domain/estados-reparacion";
-import { formatFechaHora } from "@/lib/domain/formato";
+import { calcularSaldoReparacion } from "@/lib/domain/reparaciones-cobro";
+import { formatARS, formatFechaHora } from "@/lib/domain/formato";
+import { mensajeConsultaTaller } from "@/lib/domain/mensajes";
+import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Badge } from "@/lib/ui/badge";
-import { EmptyState } from "@/lib/ui/empty-state";
 import { cn } from "@/lib/ui/utils";
-
-// D-11: el token es la capacidad de acceso; [orden] es solo informativo.
-// Formato UUID canónico; cualquier otro valor cae directo a enlace vencido.
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-interface HistorialPublico {
-  estado_nuevo: string;
-  fecha: string;
-  comentario: string | null;
-}
-
-// Contrato de la allowlist de obtener_seguimiento_publico (spec, Domain 3).
-interface SeguimientoPublico {
-  estado: string;
-  numero_orden: string;
-  categoria: string;
-  marca: string | null;
-  modelo: string | null;
-  problema_reportado: string;
-  fecha_ingreso: string;
-  fecha_estimada_entrega: string | null;
-  fecha_entrega: string | null;
-  presupuesto: number | null;
-  precio_final: number | null;
-  cliente_nombre: string | null;
-  negocio_nombre: string | null;
-  historial: HistorialPublico[];
-}
 
 export function CargandoReparacion() {
   return (
@@ -69,79 +45,148 @@ export function CargandoReparacion() {
   );
 }
 
-export function SeguimientoContenido() {
-  const searchParams = useSearchParams();
-  const token = searchParams.get("token");
-
-  const [equipo, setEquipo] = useState<SeguimientoPublico | null>(null);
-  const [cargando, setCargando] = useState(true);
-  const [enlaceVencido, setEnlaceVencido] = useState(false);
-
-  useEffect(() => {
-    let activo = true;
-
-    async function cargarDatos() {
-      // D-11 (sin gracia): sin token o con formato inválido → enlace vencido.
-      if (!token || !UUID_REGEX.test(token)) {
-        setEnlaceVencido(true);
-        setCargando(false);
-        return;
-      }
-
-      const { data } = await supabase.rpc("obtener_seguimiento_publico", {
-        p_token: token,
-      });
-      if (!activo) return;
-
-      const fila = (Array.isArray(data) ? data[0] : data) as
-        SeguimientoPublico | undefined;
-
-      if (!fila) {
-        // Token desconocido o revocado → enlace vencido, sin datos.
-        setEnlaceVencido(true);
-      } else {
-        setEquipo(fila);
-      }
-      setCargando(false);
+function BotonCopiar({ texto }: { texto: string }) {
+  const [copiado, setCopiado] = useState(false);
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      // sin clipboard
     }
+  }
+  return (
+    <button
+      type="button"
+      onClick={copiar}
+      className="shrink-0 cursor-pointer rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-accent-ink"
+    >
+      {copiado ? "Copiado ✓" : "Copiar"}
+    </button>
+  );
+}
 
-    cargarDatos();
-    return () => {
-      activo = false;
-    };
-  }, [token]);
+/** Botón "Aprobar presupuesto" (solo visible en presupuesto_enviado). */
+function AprobarPresupuesto({
+  slug,
+  orden,
+  token,
+}: {
+  slug: string;
+  orden: string;
+  token: string;
+}) {
+  const [state, formAction, pending] = useActionState(aprobarPresupuestoWeb, {
+    ok: false,
+  } as AprobarPresupuestoResult);
 
-  if (cargando) return <CargandoReparacion />;
+  return (
+    <form action={formAction} className="mt-3">
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="orden" value={orden} />
+      <input type="hidden" name="token" value={token} />
+      {state.ok && (
+        <p className="m-0 mb-2 text-sm font-medium text-green-700 dark:text-green-400">
+          {state.yaAprobado
+            ? "El presupuesto ya estaba aprobado ✓"
+            : "¡Presupuesto aprobado! Gracias."}
+        </p>
+      )}
+      {!state.ok && state.error && (
+        <p
+          role="alert"
+          className="m-0 mb-2 text-sm text-red-600 dark:text-red-400"
+        >
+          {state.error}
+        </p>
+      )}
+      {!state.ok && (
+        <button
+          type="submit"
+          disabled={pending}
+          className="w-full cursor-pointer rounded-xl bg-green-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-green-700 disabled:opacity-50"
+        >
+          {pending ? "Aprobando..." : "✓ Aprobar presupuesto"}
+        </button>
+      )}
+    </form>
+  );
+}
 
-  if (enlaceVencido)
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
-        <EmptyState
-          className="w-full max-w-sm"
-          title="🔗 Enlace no válido"
-          description="Este enlace de seguimiento no es válido o ya no está disponible. Solicite uno nuevo en el taller."
-        />
-      </div>
-    );
-
-  if (!equipo) return null;
-
+export function SeguimientoContenido({
+  slug,
+  orden,
+  token,
+  equipo,
+  extra,
+}: {
+  slug: string;
+  orden: string;
+  token: string;
+  equipo: SeguimientoPublico;
+  /** Cobros + config pública (token-validados). Null = datos extra no disponibles. */
+  extra: SeguimientoExtra | null;
+}) {
   const estadoInfo = ESTADOS.find((e) => e.valor === equipo.estado);
   const indexActual = ORDEN_FLUJO.indexOf(equipo.estado as EstadoReparacion);
   const esListo = equipo.estado === "listo_para_retirar";
   const esEntregado = equipo.estado === "entregado";
   const esSinReparacion = equipo.estado === "sin_reparacion";
 
+  const config = extra?.configPublica ?? null;
+  const color = colorSeguro(config);
+  const decision = decisionAprobacionCliente(equipo.estado);
+
+  // Solo lectura: el saldo se calcula con la regla única del dominio.
+  const { presupuesto, pagado, saldo } = calcularSaldoReparacion({
+    presupuesto: equipo.presupuesto,
+    cobros: extra?.cobros ?? [],
+  });
+  const mostrarCobro = presupuesto > 0 || pagado > 0;
+
+  const equipoNombre =
+    equipo.categoria + (equipo.marca ? ` ${equipo.marca}` : "");
+  const consultaUrl = config?.whatsapp?.trim()
+    ? buildWhatsAppLink(
+        config.whatsapp,
+        mensajeConsultaTaller(equipo.numero_orden, equipoNombre),
+      )
+    : null;
+
   return (
     <div className="min-h-screen bg-muted/40 p-4">
       <div className="mx-auto max-w-lg space-y-4">
-        {/* HEADER */}
-        <div className="pt-6 pb-2 text-center">
-          <div className="mb-1 text-3xl">🔧</div>
+        {/* HEADER con branding del negocio */}
+        <div
+          className={cn(
+            "rounded-2xl px-4 pt-6 pb-4 text-center",
+            color && "text-white",
+          )}
+          style={color ? { backgroundColor: color } : undefined}
+        >
+          {config?.logoUrl ? (
+            <Image
+              src={config.logoUrl}
+              alt=""
+              width={56}
+              height={56}
+              unoptimized
+              className="mx-auto mb-2 h-14 w-14 rounded-full bg-white object-contain p-1"
+            />
+          ) : (
+            <div className="mb-1 text-3xl">🔧</div>
+          )}
           <h1 className="text-xl font-bold">
-            {equipo.negocio_nombre || "Servicio Técnico"}
+            {equipo.negocio_nombre ||
+              extra?.negocioNombre ||
+              "Servicio Técnico"}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p
+            className={
+              color ? "text-sm text-white/80" : "text-sm text-muted-foreground"
+            }
+          >
             Seguimiento de reparación
           </p>
         </div>
@@ -181,16 +226,36 @@ export function SeguimientoContenido() {
             {equipo.marca ? " · " + equipo.marca : ""}
             {equipo.modelo ? " " + equipo.modelo : ""}
           </p>
+
+          {/* LISTO PARA RETIRAR: saldo a pagar + alias para transferir. */}
           {esListo && (
-            <div className="mt-4 rounded-xl bg-card/20 p-3">
-              <p className="font-semibold text-white">
+            <div className="mt-4 rounded-xl bg-white/15 p-3 text-left">
+              <p className="m-0 font-semibold text-white">
                 Su equipo está listo para retirar.
               </p>
-              {equipo.precio_final && (
-                <p className="mt-1 text-sm text-green-100">
-                  Total a abonar: $
-                  {Number(equipo.precio_final).toLocaleString("es-AR")}
+              {mostrarCobro && (
+                <p className="mt-1 text-sm text-green-50">
+                  Saldo a pagar:{" "}
+                  <span className="font-bold">{formatARS(saldo)}</span>
                 </p>
+              )}
+              {saldo > 0 && config?.alias && (
+                <div className="mt-2 rounded-lg bg-white/15 p-2">
+                  <p className="m-0 text-xs text-green-50">
+                    Transferí a este alias/CBU:
+                  </p>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <span className="break-all font-mono text-sm font-bold text-white">
+                      {config.alias}
+                    </span>
+                    <BotonCopiar texto={config.alias} />
+                  </div>
+                  {config.titular && (
+                    <p className="m-0 mt-1 text-xs text-green-50">
+                      Titular: {config.titular}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -202,7 +267,56 @@ export function SeguimientoContenido() {
               </p>
             </div>
           )}
+
+          {/* Aprobar presupuesto (solo presupuesto_enviado). */}
+          {decision === "aprobar" && (
+            <div className="mt-4 rounded-xl bg-card p-3 text-left">
+              <p className="m-0 text-sm font-medium">
+                Presupuesto: {formatARS(presupuesto)}
+              </p>
+              <p className="m-0 mt-1 text-xs text-muted-foreground">
+                ¿Aprobás el presupuesto para que arranquemos con la reparación?
+              </p>
+              <AprobarPresupuesto slug={slug} orden={orden} token={token} />
+            </div>
+          )}
+
+          {consultaUrl && (
+            <a
+              href={consultaUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 inline-flex items-center gap-1 rounded-lg border border-current/30 px-3 py-1.5 text-sm font-medium no-underline"
+            >
+              💬 Tengo una consulta
+            </a>
+          )}
         </div>
+
+        {/* PRESUPUESTO / SEÑA / SALDO (solo lectura) */}
+        {mostrarCobro && (
+          <div className="rounded-2xl bg-card p-4 shadow-sm">
+            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">
+              Presupuesto y pagos
+            </h3>
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Presupuesto</span>
+                <span className="font-medium">{formatARS(presupuesto)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Seña pagada</span>
+                <span className="font-medium text-green-700 dark:text-green-400">
+                  {formatARS(pagado)}
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-border/60 pt-2">
+                <span className="text-muted-foreground">Saldo</span>
+                <span className="font-bold">{formatARS(saldo)}</span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* PROGRESO */}
         {!esSinReparacion && (

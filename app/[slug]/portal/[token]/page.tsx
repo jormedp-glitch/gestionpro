@@ -7,13 +7,21 @@
 // server (rol anon): la página NO lee tablas ni usa el cliente browser (R15).
 // Token con formato inválido o desconocido → el MISMO estado neutral "no
 // disponible", sin distinguir un caso del otro (sin oráculo).
+//
+// Ronda 3: la config pública (WhatsApp, alias/CBU, logo, color) sale de
+// `getConfigPublicaPorTokenPortal`, que valida el token y el slug antes de
+// devolver nada. Si `negocios.config` no existe todavía, devuelve null y las
+// pantallas muestran el portal sin esos bloques (degradado).
 
+import type { Metadata, Viewport } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { hoyArgentina } from "@/lib/domain/formato";
+import { colorSeguro } from "@/lib/domain/config-negocio";
 import {
   esTokenUuid,
   type PortalAlumno as PortalAlumnoData,
 } from "@/features/portal/contrato";
+import { getConfigPublicaPorTokenPortal } from "@/lib/server/negocio-config";
 import { PortalAlumno } from "@/features/portal/components/PortalAlumno";
 import { EmptyState } from "@/lib/ui/empty-state";
 
@@ -28,6 +36,45 @@ function NoDisponible() {
       />
     </div>
   );
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string; token: string }>;
+}): Promise<Metadata> {
+  const { slug, token } = await params;
+  const info = esTokenUuid(token)
+    ? await getConfigPublicaPorTokenPortal(slug, token)
+    : null;
+  const nombre = info?.nombre ?? "Portal del alumno";
+  const base = `/${slug}/portal/${token}`;
+  return {
+    title: nombre,
+    description: "Tu plan, tu progreso y tu cuota.",
+    manifest: `${base}/manifest.webmanifest`,
+    appleWebApp: { capable: true, statusBarStyle: "default", title: nombre },
+    icons: {
+      icon: [
+        { url: `${base}/icon/192`, sizes: "192x192", type: "image/png" },
+        { url: `${base}/icon/512`, sizes: "512x512", type: "image/png" },
+      ],
+      apple: [{ url: `${base}/icon/192`, sizes: "192x192" }],
+    },
+  };
+}
+
+export async function generateViewport({
+  params,
+}: {
+  params: Promise<{ slug: string; token: string }>;
+}): Promise<Viewport> {
+  const { slug, token } = await params;
+  const info = esTokenUuid(token)
+    ? await getConfigPublicaPorTokenPortal(slug, token)
+    : null;
+  const color = colorSeguro(info?.configPublica) ?? "#A78BFA";
+  return { themeColor: color };
 }
 
 export default async function PortalAlumnoPage({
@@ -50,9 +97,20 @@ export default async function PortalAlumnoPage({
   const portal = data as PortalAlumnoData | null;
   if (!portal) return <NoDisponible />;
 
+  // Config pública validada por el mismo token (degradado si falta la columna).
+  const infoConfig = await getConfigPublicaPorTokenPortal(slug, token);
+
   // Fecha "hoy" en America/Argentina/Buenos_Aires: se calcula acá y viaja como
   // prop para que el HTML y la hidratación coincidan.
   const hoy = hoyArgentina();
 
-  return <PortalAlumno slug={slug} token={token} hoy={hoy} portal={portal} />;
+  return (
+    <PortalAlumno
+      slug={slug}
+      token={token}
+      hoy={hoy}
+      portal={portal}
+      config={infoConfig?.configPublica ?? null}
+    />
+  );
 }

@@ -14,7 +14,8 @@
 
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
+import Image from "next/image";
 import {
   avanzarSesionPortal,
   desmarcarCompletadoPortal,
@@ -29,7 +30,10 @@ import {
   type PortalProgreso,
 } from "@/features/portal/contrato";
 import { categoriaImc, imc, type CategoriaImc } from "@/lib/domain/imc";
+import { colorSeguro, type ConfigNegocio } from "@/lib/domain/config-negocio";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
+import { mensajeConsultarProfe } from "@/lib/domain/mensajes";
+import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -134,6 +138,31 @@ function DiasEntrenados({
   );
 }
 
+/** Botón "Copiar" con confirmación visual (alias/CBU del negocio). */
+function BotonCopiar({ texto }: { texto: string }) {
+  const [copiado, setCopiado] = useState(false);
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      // Sin permisos de clipboard: no rompemos la pantalla.
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={copiar}
+      className="shrink-0 cursor-pointer rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-accent-ink"
+    >
+      {copiado ? "Copiado ✓" : "Copiar"}
+    </button>
+  );
+}
+
 /** Mensaje de error de una Server Action del portal, visible junto al control. */
 function ErrorAccion({ error }: { error?: string }) {
   if (!error) return null;
@@ -222,11 +251,14 @@ export function PortalAlumno({
   token,
   hoy,
   portal,
+  config,
 }: {
   slug: string;
   token: string;
   hoy: string;
   portal: PortalAlumnoData;
+  /** Config pública del negocio (null = queda oculta, degradado). */
+  config: ConfigNegocio | null;
 }) {
   const completadosHoy = new Set(
     portal.completados
@@ -256,22 +288,68 @@ export function PortalAlumno({
   const cuotaInfo = resumenCuotaPortal(portal.cuenta, hoy);
 
   const asignacion = portal.asignacion;
+  const color = colorSeguro(config);
+  const whatsappUrl =
+    config?.whatsapp && config.whatsapp.trim()
+      ? buildWhatsAppLink(
+          config.whatsapp,
+          mensajeConsultarProfe(portal.alumno.nombre, portal.negocio.nombre),
+        )
+      : null;
 
   return (
     <div className="min-h-screen bg-muted/40 p-4">
       <div className="mx-auto max-w-lg space-y-4 pb-10">
-        {/* HEADER */}
-        <div className="pt-6 pb-2 text-center">
-          <div className="mb-1 text-3xl">🏋️</div>
+        {/* HEADER con branding del negocio (logo + color de config) */}
+        <div
+          className={`rounded-2xl px-4 pt-6 pb-4 text-center ${color ? "text-white" : ""}`}
+          style={color ? { backgroundColor: color } : undefined}
+        >
+          {config?.logoUrl ? (
+            <Image
+              src={config.logoUrl}
+              alt=""
+              width={56}
+              height={56}
+              unoptimized
+              className="mx-auto mb-2 h-14 w-14 rounded-full bg-white object-contain p-1"
+            />
+          ) : (
+            <div className="mb-1 text-3xl">🏋️</div>
+          )}
           <h1 className="text-xl font-bold">{portal.negocio.nombre}</h1>
-          <p className="text-sm text-muted-foreground">Portal del alumno</p>
+          <p
+            className={
+              color ? "text-sm text-white/80" : "text-sm text-muted-foreground"
+            }
+          >
+            Portal del alumno
+          </p>
           <p className="mt-2 font-medium">{portal.alumno.nombre}</p>
-          <p className="text-xs text-muted-foreground">
+          <p
+            className={
+              color ? "text-xs text-white/80" : "text-xs text-muted-foreground"
+            }
+          >
             {portal.alumno.objetivo ?? "—"}
             {valorImc != null
               ? ` · IMC ${valorImc} (${ETIQUETA_CATEGORIA[categoriaImc(valorImc)]})`
               : ""}
           </p>
+          {whatsappUrl && (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noreferrer"
+              className={`mt-3 inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium no-underline ${
+                color
+                  ? "bg-white/20 text-white"
+                  : "bg-accent text-accent-foreground"
+              }`}
+            >
+              💬 Hablar con mi profe
+            </a>
+          )}
         </div>
 
         {/* PLAN (R13): sesiones con actividades ordenadas */}
@@ -431,15 +509,30 @@ export function PortalAlumno({
                     {formatARS(cuotaInfo.cuota)}
                   </span>
                 </div>
-                <p
-                  className={
-                    cuotaInfo.vencida
-                      ? "m-0 font-medium text-amber-700 dark:text-amber-400"
-                      : "m-0 text-muted-foreground"
-                  }
-                >
-                  {cuotaInfo.etiqueta} {cuotaInfo.fecha}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={
+                      cuotaInfo.vencida
+                        ? "rounded-full bg-amber-400/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400"
+                        : "rounded-full bg-emerald-400/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                    }
+                  >
+                    {cuotaInfo.vencida ? "Vencida" : "Al día"}
+                  </span>
+                  <span
+                    className={
+                      cuotaInfo.vencida
+                        ? "text-sm font-medium text-amber-700 dark:text-amber-400"
+                        : "text-sm text-muted-foreground"
+                    }
+                  >
+                    {cuotaInfo.vencida
+                      ? `Vencida hace ${cuotaInfo.diasVencida} ${
+                          cuotaInfo.diasVencida === 1 ? "día" : "días"
+                        }`
+                      : `${cuotaInfo.etiqueta} ${cuotaInfo.fecha}`}
+                  </span>
+                </div>
               </>
             )}
             <div className="flex justify-between gap-3">
@@ -454,6 +547,24 @@ export function PortalAlumno({
               <span className="text-muted-foreground">Total pagado</span>
               <span className="font-medium">{formatARS(totalPagado)}</span>
             </div>
+            {config?.alias && (
+              <div className="mt-3 rounded-lg border border-border/60 bg-muted/30 p-3">
+                <p className="m-0 text-xs text-muted-foreground">
+                  Para transferir (alias/CBU)
+                </p>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <span className="break-all font-mono text-sm font-medium">
+                    {config.alias}
+                  </span>
+                  <BotonCopiar texto={config.alias} />
+                </div>
+                {config.titular && (
+                  <p className="m-0 mt-1 text-xs text-muted-foreground">
+                    Titular: {config.titular}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </Card>
 

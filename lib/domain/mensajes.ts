@@ -149,3 +149,39 @@ export function mensajeReactivacion(negocio: string, cliente: string): string {
 export function mensajePortal(nombre: string, link: string): string {
   return `Hola ${nombre} 👋 Te dejo tu link del portal: ${link}\n\nAhí ves tu plan, marcás lo que hiciste y ves tu progreso. ¡Cualquier duda me escribís!`;
 }
+
+/**
+ * Recordatorio de turno para MAÑANA (peluquería): nombre, hora, servicio y,
+ * si el negocio cargó dirección en la config, la incluye.
+ */
+export function mensajeRecordatorioTurnoManana(
+  cliente: string,
+  hora: string,
+  servicio: string,
+  negocio: string,
+  direccion?: string | null,
+): string {
+  const donde = direccion?.trim() ? ` Dirección: ${direccion.trim()}.` : "";
+  return `Hola ${cliente} 🌟 Te recordamos tu turno de ${servicio} mañana a las ${hora}hs en *${negocio}*.${donde} ¡Te esperamos!`;
+}
+
+/** Agradecimiento post-atención (peluquería): texto corto y cálido. */
+export function mensajeAgradecimiento(
+  negocio: string,
+  cliente: string,
+): string {
+  return `Hola ${cliente} 💛 ¡Gracias por tu visita a *${negocio}*! Te esperamos pronto.`;
+}
+
+/**
+ * Consulta del cliente sobre su reparación (seguimiento público): el cliente
+ * abre WhatsApp del taller con este texto prellenado.
+ */
+export function mensajeConsultaTaller(orden: string, equipo: string): string {
+  return `Hola 👋 Tengo una consulta sobre mi reparación N° ${orden} (${equipo}).`;
+}
+
+/** El alumno abre WhatsApp del profe/negocio desde el portal. */
+export function mensajeConsultarProfe(alumno: string, negocio: string): string {
+  return `Hola ${negocio} 👋 Soy ${alumno}, te escribo desde el portal del alumno.`;
+}

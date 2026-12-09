@@ -7,8 +7,12 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  mensajeAgradecimiento,
   mensajeAprobado,
   mensajeCobro,
+  mensajeConsultaTaller,
+  mensajeConsultarProfe,
+  mensajeRecordatorioTurnoManana,
   mensajeDemora,
   mensajePortal,
   mensajeIngreso,
@@ -142,5 +146,52 @@ describe("mensajes de turnos y cobro (5 eventos)", () => {
     expect(msg).toContain("Hola Ana");
     expect(msg).toContain("venció el 01/09/2026");
     expect(msg).toMatch(WRAPPER_MONTO);
+  });
+});
+
+describe("mensajes de Ronda 3 (público y peluquería)", () => {
+  it("mensajeRecordatorioTurnoManana incluye nombre, hora, servicio y negocio", () => {
+    const msg = mensajeRecordatorioTurnoManana(
+      "Ana",
+      "10:00",
+      "Corte",
+      "Peluquería X",
+    );
+    expect(msg).toContain("Hola Ana");
+    expect(msg).toContain("mañana a las 10:00hs");
+    expect(msg).toContain("Corte");
+    expect(msg).toContain("*Peluquería X*");
+    expect(msg).not.toContain("Dirección:");
+  });
+
+  it("mensajeRecordatorioTurnoManana agrega la dirección si viene en config", () => {
+    const msg = mensajeRecordatorioTurnoManana(
+      "Ana",
+      "10:00",
+      "Corte",
+      "Peluquería X",
+      "San Martín 123",
+    );
+    expect(msg).toContain("Dirección: San Martín 123.");
+  });
+
+  it("mensajeAgradecimiento es corto y menciona negocio y cliente", () => {
+    const msg = mensajeAgradecimiento("Peluquería X", "Ana");
+    expect(msg).toContain("Gracias por tu visita");
+    expect(msg).toContain("*Peluquería X*");
+    expect(msg).toContain("Ana");
+  });
+
+  it("mensajeConsultaTaller menciona la orden y el equipo", () => {
+    const msg = mensajeConsultaTaller("0042", "Notebook Lenovo");
+    expect(msg).toContain("consulta");
+    expect(msg).toContain("N° 0042");
+    expect(msg).toContain("Notebook Lenovo");
+  });
+
+  it("mensajeConsultarProfe incluye alumno y negocio", () => {
+    const msg = mensajeConsultarProfe("Ana", "Gym El Oso");
+    expect(msg).toContain("Soy Ana");
+    expect(msg).toContain("Gym El Oso");
   });
 });

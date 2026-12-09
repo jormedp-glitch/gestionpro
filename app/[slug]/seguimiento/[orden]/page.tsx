@@ -1,21 +1,66 @@
 // app/[slug]/seguimiento/[orden]/page.tsx
 //
 // Seguimiento PÚBLICO de una reparación (R11): [orden] es solo informativo,
-// el acceso lo otorga el token (?token=..., D-11). El contenido vive en
-// features/seguimiento/components/SeguimientoContenido (useSearchParams
-// dentro de Suspense — patrón requerido por Next para prerender estático).
-// No se tocan migraciones ni el allowlist del RPC.
+// el acceso lo otorga el token (?token=..., D-11). Ahora es un Server
+// Component:
+//   1. valida el formato del token (sin viaje a la base si es inválido);
+//   2. pide la allowlist pública al RPC `obtener_seguimiento_publico`;
+//   3. pide cobros + config pública con el helper token-validado server-only
+//      (degradado a null si no está disponible).
+// El render (branding, aprobación, saldo) vive en SeguimientoContenido.
 
-import { Suspense } from "react";
-import {
-  CargandoReparacion,
-  SeguimientoContenido,
-} from "@/features/seguimiento/components/SeguimientoContenido";
+import { createClient } from "@/lib/supabase/server";
+import { esTokenUuid } from "@/features/portal/contrato";
+import { getDatosSeguimientoPorToken } from "@/lib/server/negocio-config";
+import { SeguimientoContenido } from "@/features/seguimiento/components/SeguimientoContenido";
+import type { SeguimientoPublico } from "@/features/seguimiento/contrato";
+import { EmptyState } from "@/lib/ui/empty-state";
 
-export default function SeguimientoPage() {
+function EnlaceVencido() {
   return (
-    <Suspense fallback={<CargandoReparacion />}>
-      <SeguimientoContenido />
-    </Suspense>
+    <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
+      <EmptyState
+        className="w-full max-w-sm"
+        title="🔗 Enlace no válido"
+        description="Este enlace de seguimiento no es válido o ya no está disponible. Solicitá uno nuevo en el taller."
+      />
+    </div>
+  );
+}
+
+export default async function SeguimientoPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string; orden: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const { slug, orden } = await params;
+  const sp = await searchParams;
+  const token = typeof sp.token === "string" ? sp.token : "";
+
+  if (!esTokenUuid(token)) return <EnlaceVencido />;
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("obtener_seguimiento_publico", {
+    p_token: token,
+  });
+  if (error) console.error("[seguimiento] rpc:", error.message);
+
+  const fila = (Array.isArray(data) ? data[0] : data) as
+    SeguimientoPublico | undefined;
+  if (!fila) return <EnlaceVencido />;
+
+  // Cobros + config pública validados por el mismo token (degradado si falta).
+  const extra = await getDatosSeguimientoPorToken(slug, orden, token);
+
+  return (
+    <SeguimientoContenido
+      slug={slug}
+      orden={orden}
+      token={token}
+      equipo={fila}
+      extra={extra}
+    />
   );
 }

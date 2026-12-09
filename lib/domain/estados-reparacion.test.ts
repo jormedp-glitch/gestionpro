@@ -10,6 +10,7 @@ import {
   ESTADOS_CONTADORES,
   ORDEN_FLUJO,
   TRANSICIONES,
+  decisionAprobacionCliente,
   puedeTransicionar,
   siguientesEstados,
 } from "./estados-reparacion";
@@ -114,5 +115,35 @@ describe("constantes de flujo", () => {
     const valores = ESTADOS.map((e) => e.valor);
     expect(new Set(valores).size).toBe(9);
     expect(valores).toEqual([...ESTADOS_UNION]);
+  });
+});
+
+describe("decisionAprobacionCliente (aprobaci�n web idempotente)", () => {
+  it("solo permite aprobar desde presupuesto_enviado", () => {
+    expect(decisionAprobacionCliente("presupuesto_enviado")).toBe("aprobar");
+  });
+
+  it("un estado ya aprobado o posterior es idempotente (no duplica)", () => {
+    for (const estado of [
+      "aprobado",
+      "en_reparacion",
+      "listo_para_retirar",
+      "entregado",
+    ]) {
+      expect(decisionAprobacionCliente(estado)).toBe("ya_aprobado");
+    }
+  });
+
+  it("otros estados no permiten aprobar desde la web", () => {
+    for (const estado of [
+      "recibido",
+      "en_diagnostico",
+      "esperando_aprobacion",
+      "sin_reparacion",
+      null,
+      "raro",
+    ]) {
+      expect(decisionAprobacionCliente(estado)).toBe("no_disponible");
+    }
   });
 });

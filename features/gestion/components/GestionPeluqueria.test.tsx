@@ -115,6 +115,7 @@ function renderModulo(turnos: Turno[] = TURNOS, cobros: Cobro[] = COBROS) {
       cobros={cobros}
       hoy={HOY}
       ahora="20:00"
+      configPublica={null}
     />,
   );
 }

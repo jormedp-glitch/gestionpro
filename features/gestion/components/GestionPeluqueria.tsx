@@ -21,11 +21,17 @@ import { RegistrarCobroContextoModal } from "@/features/cobros/components/Regist
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import type { Cobro } from "@/features/cobros/data/cobros";
-import { diasDeLaSemana } from "@/lib/domain/agenda";
+import { diasDeLaSemana, sumarDias } from "@/lib/domain/agenda";
+import type { ConfigNegocio } from "@/lib/domain/config-negocio";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import { etiquetaMedioPago } from "@/lib/domain/medios-pago";
+import {
+  mensajeAgradecimiento,
+  mensajeRecordatorioTurnoManana,
+} from "@/lib/domain/mensajes";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
 import { etiquetaEstadoTurno, sinCerrar } from "@/lib/domain/turnos";
+import { buildWhatsAppLink, telefonoIncompleto } from "@/lib/domain/wa";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -127,6 +133,7 @@ export function GestionPeluqueria({
   cobros,
   hoy,
   ahora,
+  configPublica,
 }: {
   slug: string;
   negocioNombre: string;
@@ -137,6 +144,8 @@ export function GestionPeluqueria({
   hoy: string;
   /** Hora actual en hora argentina (HH:MM) para detectar turnos sin cerrar. */
   ahora: string;
+  /** Config pública del negocio (dirección para recordatorios). */
+  configPublica: ConfigNegocio | null;
 }) {
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [busqueda, setBusqueda] = useState("");
@@ -196,6 +205,52 @@ export function GestionPeluqueria({
   // "Sin cerrar" son turnos confirmados ya vencidos que nadie resolvió: la
   // plata se escapaba de "Por cobrar". También ignora el período.
   const turnosSinCerrar = turnos.filter((t) => sinCerrar(t, hoy, ahora));
+
+  // Recordatorios de mañana: turnos confirmados para el día siguiente.
+  const manana = sumarDias(hoy, 1);
+  const telefonoDe = (t: Turno): string =>
+    (
+      t.telefono?.trim() ||
+      clientes.find((c) => c.id === t.cliente_id)?.telefono ||
+      ""
+    ).trim();
+  const recordatoriosManana = turnos
+    .filter((t) => t.fecha === manana && t.estado === "confirmado")
+    .sort((a, b) => a.hora.localeCompare(b.hora));
+
+  function waRecordatorio(t: Turno): string | null {
+    const tel = telefonoDe(t);
+    if (!tel || telefonoIncompleto(tel)) return null;
+    return buildWhatsAppLink(
+      tel,
+      mensajeRecordatorioTurnoManana(
+        t.cliente_nombre || "cliente",
+        formatHora(t.hora),
+        t.servicio,
+        negocioNombre,
+        configPublica?.direccion,
+      ),
+    );
+  }
+
+  function recordarATodos() {
+    for (const t of recordatoriosManana) {
+      const url = waRecordatorio(t);
+      if (url) window.open(url, "_blank");
+    }
+  }
+
+  function agradecer(t: Turno) {
+    const tel = telefonoDe(t);
+    if (!tel || telefonoIncompleto(tel)) return;
+    window.open(
+      buildWhatsAppLink(
+        tel,
+        mensajeAgradecimiento(negocioNombre, t.cliente_nombre || "cliente"),
+      ),
+      "_blank",
+    );
+  }
 
   const texto = busqueda.trim().toLowerCase();
   // Cuando el filtro es "Por cobrar" o "Sin cerrar" se ignora el período.
@@ -297,6 +352,79 @@ export function GestionPeluqueria({
           />
         </div>
       )}
+
+      <Card className="mb-4 p-4">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h2 className="m-0 font-serif text-[1.15rem]">
+            🔔 Recordatorios de mañana
+          </h2>
+          {recordatoriosManana.some((t) => waRecordatorio(t) !== null) && (
+            <button
+              type="button"
+              onClick={recordarATodos}
+              className="shrink-0 cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
+            >
+              Recordar a todos
+            </button>
+          )}
+        </div>
+        <p className="m-0 mb-3 text-xs text-muted-foreground">
+          {formatFecha(manana)}
+        </p>
+        {recordatoriosManana.length === 0 ? (
+          <p className="m-0 text-sm text-muted-foreground">
+            No hay turnos confirmados para mañana.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {recordatoriosManana.map((t) => {
+              const tel = telefonoDe(t);
+              const url = waRecordatorio(t);
+              return (
+                <div
+                  key={t.id}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2 text-sm last:border-0 last:pb-0"
+                >
+                  <div className="min-w-0">
+                    <span className="mr-2 font-bold text-accent-ink">
+                      {formatHora(t.hora)}
+                    </span>
+                    <span className="font-medium">
+                      {t.cliente_nombre || "Cliente"}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · {t.servicio}
+                    </span>
+                  </div>
+                  {!tel ? (
+                    <span className="text-xs text-muted-foreground">
+                      Sin teléfono
+                    </span>
+                  ) : telefonoIncompleto(tel) ? (
+                    <span className="text-xs text-amber-700 dark:text-amber-400">
+                      Revisá el teléfono: parece incompleto
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => url && window.open(url, "_blank")}
+                      className="shrink-0 cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
+                    >
+                      📲 Recordar
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {configPublica?.direccion && (
+          <p className="m-0 mt-2 text-[0.7rem] text-muted-foreground">
+            📍 El recordatorio incluye la dirección: {configPublica.direccion}
+          </p>
+        )}
+      </Card>
 
       <div className="mb-3 flex flex-wrap gap-1 rounded-xl border border-border p-1">
         {(
@@ -410,6 +538,7 @@ export function GestionPeluqueria({
             const etiqueta = cobrado
               ? "Cobrado"
               : etiquetaEstadoTurno(turno.estado);
+            const telCliente = telefonoDe(turno);
             return (
               <Card
                 key={turno.id}
@@ -511,6 +640,19 @@ export function GestionPeluqueria({
                         </Button>
                       </>
                     )}
+                    {/* Agradecimiento post-atención: en todo turno atendido,
+                        aunque ya esté cobrado. */}
+                    {turno.estado === "completado" &&
+                      telCliente &&
+                      !telefonoIncompleto(telCliente) && (
+                        <button
+                          type="button"
+                          onClick={() => agradecer(turno)}
+                          className="cursor-pointer rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs"
+                        >
+                          💌 Agradecer
+                        </button>
+                      )}
                   </div>
                 </div>
               </Card>

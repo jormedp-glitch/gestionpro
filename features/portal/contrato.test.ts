@@ -69,32 +69,34 @@ describe("resumenCuotaPortal", () => {
     expect(resumenCuotaPortal({ cuota: 15000, vence: null }, HOY)).toBeNull();
   });
 
-  it("vence futuro: 'Tu cuota vence el DD/MM' con la cuota", () => {
+  it("vence futuro: al día y 'Tu cuota vence el DD/MM' con la cuota", () => {
     expect(
       resumenCuotaPortal({ cuota: 15000, vence: "2026-10-10" }, HOY),
     ).toEqual({
       vencida: false,
+      diasVencida: 0,
       etiqueta: "Tu cuota vence el",
       fecha: "10/10/2026",
       cuota: 15000,
     });
   });
 
-  it("vence pasado: 'Tu cuota venció el DD/MM' marcada como vencida", () => {
+  it("vence pasado: vencida con la cantidad de días de atraso", () => {
     expect(
       resumenCuotaPortal({ cuota: 12000, vence: "2026-09-30" }, HOY),
     ).toEqual({
       vencida: true,
-      etiqueta: "Tu cuota venció el",
+      diasVencida: 1,
+      etiqueta: "Tu cuota vence el",
       fecha: "30/09/2026",
       cuota: 12000,
     });
   });
 
   it("vence hoy no está vencida todavía", () => {
-    expect(resumenCuotaPortal({ cuota: 0, vence: HOY }, HOY)?.vencida).toBe(
-      false,
-    );
+    const resumen = resumenCuotaPortal({ cuota: 0, vence: HOY }, HOY);
+    expect(resumen?.vencida).toBe(false);
+    expect(resumen?.diasVencida).toBe(0);
   });
 });
 

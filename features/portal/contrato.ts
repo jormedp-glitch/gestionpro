@@ -6,6 +6,7 @@
 // Supabase para que sea testeable en vitest.
 
 import { z } from "zod";
+import { diasEntreFechas } from "@/lib/domain/agenda";
 import { formatFecha } from "@/lib/domain/formato";
 
 // --- Contrato de lectura (obtener_portal_alumno) ---------------------------
@@ -98,12 +99,22 @@ export interface PortalAlumno {
 export function resumenCuotaPortal(
   cuenta: PortalCuenta | null | undefined,
   hoy: string,
-): { vencida: boolean; etiqueta: string; fecha: string; cuota: number } | null {
+): {
+  vencida: boolean;
+  /** Días de atraso (0 si no está vencida). */
+  diasVencida: number;
+  etiqueta: string;
+  fecha: string;
+  cuota: number;
+} | null {
   if (!cuenta?.vence) return null;
-  const vencida = cuenta.vence < hoy;
+  // `hoy - vence`: positivo = pasaron días desde el vencimiento.
+  const diasVencida = diasEntreFechas(cuenta.vence, hoy);
+  const vencida = diasVencida > 0;
   return {
     vencida,
-    etiqueta: vencida ? "Tu cuota venció el" : "Tu cuota vence el",
+    diasVencida: vencida ? diasVencida : 0,
+    etiqueta: "Tu cuota vence el",
     fecha: formatFecha(cuenta.vence),
     cuota: Number(cuenta.cuota ?? 0),
   };

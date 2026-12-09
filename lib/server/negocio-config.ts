@@ -1,0 +1,321 @@
+// lib/server/negocio-config.ts
+//
+// Acceso server-only a `negocios.config` (JSONB) y a los datos públicos que
+// necesitan el portal y el seguimiento. Usa el cliente service-role porque:
+// - RLS permite SELECT de `negocios` solo a miembros (las páginas públicas no
+//   tienen sesión) y NO tiene policy de UPDATE.
+// - Las funciones de lectura pública SIEMPRE validan primero el token de
+//   capacidad (portal_token del alumno / acceso_token del equipo) y que el
+//   slug coincida con el negocio del token: nunca exponen datos de otro
+//   negocio. Es la misma garantía que los RPC security-definer, sin ejecutar
+//   SQL nuevo.
+//
+// Si la columna `negocios.config` no existe todavía, todas las funciones
+// degradan a null / error amable; ver docs/ronda3-sql.md.
+
+import "server-only";
+import { createClient } from "@supabase/supabase-js";
+import {
+  normalizarConfigNegocio,
+  getConfigPublica,
+  type ConfigNegocio,
+} from "@/lib/domain/config-negocio";
+import {
+  decisionAprobacionCliente,
+  puedeTransicionar,
+} from "@/lib/domain/estados-reparacion";
+import type { EstadoReparacion } from "@/lib/domain/estados-reparacion";
+
+/** Cliente service-role (server-only). No se exporta. */
+function admin() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } },
+  );
+}
+
+/** Normaliza el JSONB crudo a ConfigNegocio (tolera null / columnas ausentes). */
+function normalizarCrudo(crudo: unknown): ConfigNegocio {
+  if (!crudo || typeof crudo !== "object") {
+    return normalizarConfigNegocio(null);
+  }
+  return normalizarConfigNegocio(crudo as Partial<ConfigNegocio>);
+}
+
+/** Configuración del negocio para la pantalla de administración. */
+export async function getConfigNegocioPorId(
+  negocioId: string,
+): Promise<ConfigNegocio | null> {
+  try {
+    const { data, error } = await admin()
+      .from("negocios")
+      .select("config")
+      .eq("id", negocioId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return normalizarCrudo((data as { config?: unknown }).config);
+  } catch {
+    return null;
+  }
+}
+
+/** Guarda la configuración (valida el llamador con requireOwner antes). */
+export async function guardarConfigNegocio(
+  negocioId: string,
+  config: ConfigNegocio,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { error } = await admin()
+      .from("negocios")
+      .update({ config: normalizarConfigNegocio(config) })
+      .eq("id", negocioId);
+    if (error) {
+      console.error("[guardarConfigNegocio]", error.message);
+      return {
+        ok: false,
+        error:
+          "No se pudo guardar la configuración. Falta aplicar el SQL de docs/ronda3-sql.md.",
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error:
+        "No se pudo guardar la configuración. Falta aplicar el SQL de docs/ronda3-sql.md.",
+    };
+  }
+}
+
+export interface NegocioConConfig {
+  negocioId: string;
+  nombre: string;
+  configPublica: ConfigNegocio | null;
+}
+
+/**
+ * Config pública del negocio dueño del token del portal. Valida
+ * `portal_token` y que el slug coincida con el negocio. Null si no hay match.
+ */
+export async function getConfigPublicaPorTokenPortal(
+  slug: string,
+  token: string,
+): Promise<NegocioConConfig | null> {
+  try {
+    const supabase = admin();
+    const { data: alumno, error: errorAlumno } = await supabase
+      .from("gym_alumnos")
+      .select("negocio_id")
+      .eq("portal_token", token)
+      .maybeSingle();
+    if (errorAlumno || !alumno) return null;
+
+    const { data: negocio, error: errorNegocio } = await supabase
+      .from("negocios")
+      .select("id, nombre, slug")
+      .eq("id", (alumno as { negocio_id: string }).negocio_id)
+      .maybeSingle();
+    if (errorNegocio || !negocio) return null;
+    const fila = negocio as { id: string; nombre: string; slug: string };
+    if (fila.slug !== slug) return null;
+    // La config se lee aparte: si `negocios.config` no existe todavía, el
+    // portal sigue funcionando sin branding (degradado) en vez de fallar.
+    const config = await getConfigNegocioPorId(fila.id);
+    return {
+      negocioId: fila.id,
+      nombre: fila.nombre,
+      configPublica: getConfigPublica(config),
+    };
+  } catch {
+    return null;
+  }
+}
+
+interface EquipoToken {
+  equipoId: string;
+  negocioId: string;
+  negocioNombre: string;
+  config: ConfigNegocio;
+  estado: string;
+  presupuesto: number | null;
+  precioFinal: number | null;
+}
+
+/** Busca el equipo por token + orden + slug, validando todo junto. */
+async function buscarEquipoPorToken(
+  slug: string,
+  orden: string,
+  token: string,
+): Promise<EquipoToken | null> {
+  try {
+    const supabase = admin();
+    const { data: equipo, error: errorEquipo } = await supabase
+      .from("equipos")
+      .select("id, negocio_id, estado, presupuesto, precio_final")
+      .eq("acceso_token", token)
+      .eq("numero_orden", orden)
+      .maybeSingle();
+    if (errorEquipo || !equipo) return null;
+    const filaEquipo = equipo as {
+      id: string;
+      negocio_id: string;
+      estado: string;
+      presupuesto: number | null;
+      precio_final: number | null;
+    };
+
+    const { data: negocio, error: errorNegocio } = await supabase
+      .from("negocios")
+      .select("id, nombre, slug")
+      .eq("id", filaEquipo.negocio_id)
+      .maybeSingle();
+    if (errorNegocio || !negocio) return null;
+    const filaNegocio = negocio as { id: string; nombre: string; slug: string };
+    if (filaNegocio.slug !== slug) return null;
+
+    // Config tolerante: si la columna falta, seguimiento sigue funcionando.
+    const config = await getConfigNegocioPorId(filaNegocio.id);
+    return {
+      equipoId: filaEquipo.id,
+      negocioId: filaNegocio.id,
+      negocioNombre: filaNegocio.nombre,
+      config: normalizarConfigNegocio(config),
+      estado: filaEquipo.estado,
+      presupuesto: filaEquipo.presupuesto,
+      precioFinal: filaEquipo.precio_final,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Datos extra del seguimiento público (cobros + config), validados por token. */
+export async function getDatosSeguimientoPorToken(
+  slug: string,
+  orden: string,
+  token: string,
+): Promise<{
+  configPublica: ConfigNegocio | null;
+  negocioNombre: string;
+  estado: string;
+  cobros: Array<{ monto: number }>;
+} | null> {
+  const equipo = await buscarEquipoPorToken(slug, orden, token);
+  if (!equipo) return null;
+
+  try {
+    const { data: cobros, error } = await admin()
+      .from("cobros")
+      .select("monto")
+      .eq("negocio_id", equipo.negocioId)
+      .eq("equipo_id", equipo.equipoId);
+    if (error) return null;
+    return {
+      configPublica: getConfigPublica(equipo.config),
+      negocioNombre: equipo.negocioNombre,
+      estado: equipo.estado,
+      cobros: (cobros ?? []) as Array<{ monto: number }>,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Resultado de la aprobación web del presupuesto. */
+export type AprobacionResult = {
+  ok: boolean;
+  /** true si ya estaba aprobado (doble clic idempotente). */
+  yaAprobado?: boolean;
+  error?: string;
+};
+
+/**
+ * Aprueba el presupuesto desde el seguimiento público. Valida token + negocio
+ * + estado en el servidor; transiciona con el mapa y registra el historial.
+ * Idempotente: si ya está aprobado no vuelve a escribir.
+ */
+export async function aprobarPresupuestoPorToken(
+  slug: string,
+  orden: string,
+  token: string,
+): Promise<AprobacionResult> {
+  const equipo = await buscarEquipoPorToken(slug, orden, token);
+  if (!equipo) {
+    return {
+      ok: false,
+      error: "Este enlace ya no está disponible. Pedí uno nuevo en el taller.",
+    };
+  }
+
+  const decision = decisionAprobacionCliente(equipo.estado);
+  if (decision === "ya_aprobado") {
+    return { ok: true, yaAprobado: true };
+  }
+  if (decision === "no_disponible") {
+    return {
+      ok: false,
+      error:
+        "El estado de la reparación cambió. Consultá con el taller antes de aprobar.",
+    };
+  }
+
+  // La transición también se valida contra el mapa del dominio.
+  if (
+    !puedeTransicionar(
+      equipo.estado as EstadoReparacion,
+      "aprobado" as EstadoReparacion,
+    )
+  ) {
+    return {
+      ok: false,
+      error:
+        "El estado de la reparación cambió. Consultá con el taller antes de aprobar.",
+    };
+  }
+
+  try {
+    const supabase = admin();
+    // El filtro por estado + select de la fila hace la aprobación idempotente
+    // incluso ante dos requests concurrentes: el segundo update afecta 0 filas
+    // y no se inserta historial duplicado.
+    const { data: actualizado, error: errorUpdate } = await supabase
+      .from("equipos")
+      .update({ estado: "aprobado" })
+      .eq("id", equipo.equipoId)
+      .eq("negocio_id", equipo.negocioId)
+      .eq("estado", "presupuesto_enviado")
+      .select("id");
+    if (errorUpdate) {
+      console.error(
+        "[aprobarPresupuestoPorToken] update:",
+        errorUpdate.message,
+      );
+      return { ok: false, error: "No se pudo aprobar. Probá de nuevo." };
+    }
+    if (!actualizado || actualizado.length === 0) {
+      // Otro request ya aprobó: idempotente, sin duplicar historial.
+      return { ok: true, yaAprobado: true };
+    }
+
+    const { error: errorHistorial } = await supabase
+      .from("reparaciones_historial")
+      .insert({
+        equipo_id: equipo.equipoId,
+        negocio_id: equipo.negocioId,
+        estado_anterior: "presupuesto_enviado",
+        estado_nuevo: "aprobado",
+        comentario: "Aprobado por el cliente (web)",
+        usuario: "cliente",
+      });
+    if (errorHistorial) {
+      console.error(
+        "[aprobarPresupuestoPorToken] historial:",
+        errorHistorial.message,
+      );
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "No se pudo aprobar. Probá de nuevo." };
+  }
+}
