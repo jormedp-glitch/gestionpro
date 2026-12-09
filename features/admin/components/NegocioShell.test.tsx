@@ -68,6 +68,7 @@ function renderShell(rubro: string, esOwner = true, vistaInicial?: Vista) {
       turnosHoy={[]}
       turnosSemana={[]}
       hoy="2026-09-25"
+      ahora="20:00"
       esOwner={esOwner}
       alumnos={[]}
       progreso={[]}

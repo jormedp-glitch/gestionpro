@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState, useActionState } from "react";
 import {
   completarTurno,
+  marcarNoAsistio,
   type TurnoActionResult,
 } from "@/features/turnos/actions/turnos";
 import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
@@ -24,6 +25,7 @@ import { diasDeLaSemana } from "@/lib/domain/agenda";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import { etiquetaMedioPago } from "@/lib/domain/medios-pago";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
+import { etiquetaEstadoTurno, sinCerrar } from "@/lib/domain/turnos";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -32,15 +34,9 @@ import { Input } from "@/lib/ui/input";
 import { toast, Toaster } from "@/lib/ui/toast";
 import { cn } from "@/lib/ui/utils";
 
-type Filtro = "todos" | "confirmado" | "atendido" | "cobrado" | "por_cobrar";
+type Filtro =
+  "todos" | "confirmado" | "atendido" | "cobrado" | "por_cobrar" | "sin_cerrar";
 type Periodo = "hoy" | "semana" | "mes" | "todos";
-
-const ETIQUETA_ESTADO: Record<string, string> = {
-  confirmado: "Confirmado",
-  completado: "Atendido",
-  cancelado: "Cancelado",
-  no_asistio: "No vino",
-};
 
 /** Botón de fila: marca el turno como atendido (estado completado). */
 function AtenderTurnoBoton({
@@ -82,6 +78,46 @@ function AtenderTurnoBoton({
   );
 }
 
+/** Botón de fila: marca que el cliente no vino (estado no_asistio). */
+function NoVinoBoton({
+  slug,
+  turnoId,
+  onToast,
+}: {
+  slug: string;
+  turnoId: string;
+  onToast: (msg: string) => void;
+}) {
+  const [state, formAction, pending] = useActionState(marcarNoAsistio, {
+    ok: false,
+  } as TurnoActionResult);
+  const manejado = useRef(false);
+
+  useEffect(() => {
+    if (!state.ok) {
+      manejado.current = false;
+      return;
+    }
+    if (manejado.current) return;
+    manejado.current = true;
+    onToast("Marcado: no vino");
+  }, [state, onToast]);
+
+  return (
+    <form action={formAction}>
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="turno_id" value={turnoId} />
+      <button
+        type="submit"
+        disabled={pending}
+        className="cursor-pointer rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-400"
+      >
+        {pending ? "..." : "No vino"}
+      </button>
+    </form>
+  );
+}
+
 export function GestionPeluqueria({
   slug,
   negocioNombre,
@@ -90,6 +126,7 @@ export function GestionPeluqueria({
   servicios,
   cobros,
   hoy,
+  ahora,
 }: {
   slug: string;
   negocioNombre: string;
@@ -98,6 +135,8 @@ export function GestionPeluqueria({
   servicios: Servicio[];
   cobros: Cobro[];
   hoy: string;
+  /** Hora actual en hora argentina (HH:MM) para detectar turnos sin cerrar. */
+  ahora: string;
 }) {
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [busqueda, setBusqueda] = useState("");
@@ -154,9 +193,16 @@ export function GestionPeluqueria({
     0,
   );
 
+  // "Sin cerrar" son turnos confirmados ya vencidos que nadie resolvió: la
+  // plata se escapaba de "Por cobrar". También ignora el período.
+  const turnosSinCerrar = turnos.filter((t) => sinCerrar(t, hoy, ahora));
+
   const texto = busqueda.trim().toLowerCase();
-  // Cuando el filtro es "Por cobrar" se ignora el período (deuda histórica).
-  const base = filtro === "por_cobrar" ? turnos : turnosDelPeriodo;
+  // Cuando el filtro es "Por cobrar" o "Sin cerrar" se ignora el período.
+  const base =
+    filtro === "por_cobrar" || filtro === "sin_cerrar"
+      ? turnos
+      : turnosDelPeriodo;
   const turnosFiltrados = base
     .filter((t) => {
       const coincideTexto =
@@ -169,6 +215,9 @@ export function GestionPeluqueria({
       if (filtro === "cobrado") return cobradoPorTurno.has(t.id);
       if (filtro === "por_cobrar") {
         return t.estado === "completado" && !cobradoPorTurno.has(t.id);
+      }
+      if (filtro === "sin_cerrar") {
+        return sinCerrar(t, hoy, ahora);
       }
       return true;
     })
@@ -275,6 +324,28 @@ export function GestionPeluqueria({
         ))}
       </div>
 
+      {turnosSinCerrar.length > 0 && (
+        <button
+          type="button"
+          onClick={() =>
+            setFiltro((actual) =>
+              actual === "sin_cerrar" ? "todos" : "sin_cerrar",
+            )
+          }
+          aria-pressed={filtro === "sin_cerrar"}
+          className={cn(
+            "mb-4 w-full cursor-pointer rounded-xl border-2 px-4 py-3 text-left text-sm font-medium transition",
+            filtro === "sin_cerrar"
+              ? "border-amber-500 bg-amber-400/20 text-amber-800 dark:text-amber-300"
+              : "border-amber-400/30 bg-amber-400/10 text-amber-700 dark:text-amber-400",
+          )}
+        >
+          ⚠️ {turnosSinCerrar.length}{" "}
+          {turnosSinCerrar.length === 1 ? "turno" : "turnos"} sin cerrar ·
+          marcalos Atendido o No vino
+        </button>
+      )}
+
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {contadores.map((c) => {
           const activo = filtro === c.valor;
@@ -338,7 +409,7 @@ export function GestionPeluqueria({
               : precioDe(turno);
             const etiqueta = cobrado
               ? "Cobrado"
-              : (ETIQUETA_ESTADO[turno.estado ?? ""] ?? "—");
+              : etiquetaEstadoTurno(turno.estado);
             return (
               <Card
                 key={turno.id}
@@ -417,11 +488,18 @@ export function GestionPeluqueria({
                           ✏️ Editar
                         </Button>
                         {turno.estado === "confirmado" && (
-                          <AtenderTurnoBoton
-                            slug={slug}
-                            turnoId={turno.id}
-                            onToast={showToast}
-                          />
+                          <>
+                            <AtenderTurnoBoton
+                              slug={slug}
+                              turnoId={turno.id}
+                              onToast={showToast}
+                            />
+                            <NoVinoBoton
+                              slug={slug}
+                              turnoId={turno.id}
+                              onToast={showToast}
+                            />
+                          </>
                         )}
                         <Button
                           variant="accent"

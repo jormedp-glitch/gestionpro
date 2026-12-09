@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser, isOwner } from "@/lib/auth/dal";
 import { requireNegocio } from "@/lib/server/negocio";
 import { esRubroGymCore } from "@/lib/domain/rubros";
-import { hoyArgentina } from "@/lib/domain/formato";
+import { horaArgentina, hoyArgentina } from "@/lib/domain/formato";
 import { getClientesDeNegocio } from "@/features/clientes/data/clientes";
 import { getCobrosDeNegocio } from "@/features/cobros/data/cobros";
 import { getTurnosDeNegocio } from "@/features/turnos/data/turnos";
@@ -43,6 +43,7 @@ export default async function GestionPage({
   if (!esGymCore && !esPeluqueria) redirect(`/${slug}`);
 
   const hoy = hoyArgentina();
+  const ahora = horaArgentina();
 
   const [
     cobros,
@@ -92,6 +93,7 @@ export default async function GestionPage({
           servicios={servicios}
           cobros={cobros}
           hoy={hoy}
+          ahora={ahora}
         />
       ) : (
         <GestionProfesor

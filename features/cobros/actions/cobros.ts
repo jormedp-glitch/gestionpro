@@ -345,6 +345,13 @@ export async function registrarCobroContexto(
     fecha: input.fecha,
   });
   if (error?.code === "23505") {
+    // Carrera entre dos cobros del mismo turno: el índice único parcial
+    // `uq_cobros_turno` es la red de seguridad. Se distingue del choque del
+    // PK de cobros (id de idempotencia).
+    const detalle = `${error.message ?? ""} ${error.details ?? ""}`;
+    if (detalle.includes("uq_cobros_turno")) {
+      return { ok: false, error: "Este turno ya está cobrado." };
+    }
     return { ok: false, error: "Ese cobro ya se registró" };
   }
   if (error) {

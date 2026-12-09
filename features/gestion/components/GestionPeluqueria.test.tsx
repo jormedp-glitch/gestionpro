@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/features/turnos/actions/turnos", () => ({
   completarTurno: vi.fn(),
+  marcarNoAsistio: vi.fn(),
 }));
 vi.mock("@/features/cobros/actions/cobros", () => ({
   registrarCobroContexto: vi.fn(),
@@ -113,9 +114,17 @@ function renderModulo(turnos: Turno[] = TURNOS, cobros: Cobro[] = COBROS) {
       servicios={SERVICIOS}
       cobros={cobros}
       hoy={HOY}
+      ahora="20:00"
     />,
   );
 }
+
+const TURNO_AYER = turno({
+  id: "t-ayer",
+  fecha: "2026-09-24",
+  cliente_nombre: "Cliente Ayer",
+  estado: "confirmado",
+});
 
 describe("GestionPeluqueria", () => {
   it("muestra contadores y total del mes", () => {
@@ -232,6 +241,35 @@ describe("GestionPeluqueria", () => {
     expect(screen.getByText("Cliente B")).toBeInTheDocument();
     expect(screen.getByText("Cliente D")).toBeInTheDocument();
     expect(screen.queryByText("Cliente A")).not.toBeInTheDocument();
+  });
+
+  it("un turno confirmado de ayer aparece en el aviso y en el filtro Sin cerrar", async () => {
+    const user = userEvent.setup();
+    renderModulo([TURNO_AYER]);
+
+    // Con período Hoy el turno de ayer no se lista, pero el aviso aparece.
+    expect(screen.queryByText("Cliente Ayer")).not.toBeInTheDocument();
+    const aviso = screen.getByRole("button", { name: /sin cerrar/ });
+
+    // El aviso ignora el período: al clickearlo se ven esos turnos.
+    await user.click(aviso);
+    expect(screen.getByText("Cliente Ayer")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "✓ Atendido" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No vino" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Editar/ })).toBeInTheDocument();
+  });
+
+  it("no muestra el aviso cuando no hay turnos sin cerrar", () => {
+    renderModulo([
+      turno({ id: "hoy", estado: "confirmado", fecha: HOY, hora: "21:00" }),
+    ]);
+
+    // Con ahora 20:00 un turno de hoy a las 21:00 todavía no terminó.
+    expect(
+      screen.queryByRole("button", { name: /sin cerrar/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("cancelado y no vino se muestran legibles y sin acciones", () => {

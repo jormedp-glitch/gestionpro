@@ -6,10 +6,13 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  ETIQUETAS_ESTADO_TURNO,
   esCancelableEnSerie,
   esTurnoPasado,
+  etiquetaEstadoTurno,
   fechaConChoque,
   minutosDeHora,
+  sinCerrar,
   valoresTurnoDesdeEquipo,
 } from "./turnos";
 
@@ -79,6 +82,86 @@ describe("esCancelableEnSerie", () => {
     expect(esCancelableEnSerie("2026-09-01", "confirmado", HOY)).toBe(false);
     expect(esCancelableEnSerie("2026-10-02", "completado", HOY)).toBe(false);
     expect(esCancelableEnSerie("2026-10-09", "no_asistio", HOY)).toBe(false);
+  });
+});
+
+describe("ETIQUETAS_ESTADO_TURNO / etiquetaEstadoTurno", () => {
+  it("traduce los valores crudos de la DB a etiquetas legibles", () => {
+    expect(ETIQUETAS_ESTADO_TURNO).toEqual({
+      confirmado: "Confirmado",
+      completado: "Atendido",
+      cancelado: "Cancelado",
+      no_asistio: "No vino",
+    });
+    expect(etiquetaEstadoTurno("no_asistio")).toBe("No vino");
+    expect(etiquetaEstadoTurno("completado")).toBe("Atendido");
+  });
+
+  it("un estado desconocido o vacío cae a un guion", () => {
+    expect(etiquetaEstadoTurno("raro")).toBe("—");
+    expect(etiquetaEstadoTurno(null)).toBe("—");
+    expect(etiquetaEstadoTurno("")).toBe("—");
+  });
+});
+
+describe("sinCerrar", () => {
+  const HOY = "2026-09-25";
+
+  function turno(parcial: {
+    fecha?: string;
+    hora?: string;
+    duracion?: number | null;
+    estado?: string | null;
+  }) {
+    return {
+      fecha: "2026-09-24",
+      hora: "10:00",
+      duracion: 30,
+      estado: "confirmado",
+      ...parcial,
+    };
+  }
+
+  it("un turno confirmado de ayer está sin cerrar", () => {
+    expect(sinCerrar(turno({}), HOY, "09:00")).toBe(true);
+  });
+
+  it("hoy cuenta desde que termina la duración (inclusive)", () => {
+    expect(sinCerrar(turno({ fecha: HOY }), HOY, "10:29")).toBe(false);
+    expect(sinCerrar(turno({ fecha: HOY }), HOY, "10:30")).toBe(true);
+    expect(sinCerrar(turno({ fecha: HOY }), HOY, "09:00")).toBe(false);
+  });
+
+  it("un turno futuro no está sin cerrar", () => {
+    expect(sinCerrar(turno({ fecha: "2026-09-26" }), HOY, "23:59")).toBe(false);
+  });
+
+  it("solo el estado confirmado cuenta", () => {
+    for (const estado of ["completado", "no_asistio", "cancelado", null]) {
+      expect(sinCerrar(turno({ estado }), HOY, "09:00")).toBe(false);
+    }
+  });
+
+  it("Atendido lo pasa a Por cobrar y No vino lo saca del aviso", () => {
+    const ayer = turno({ fecha: "2026-09-24" });
+    // Sin cerrar: la plata todavía no está en "Por cobrar".
+    expect(sinCerrar({ ...ayer, estado: "confirmado" }, HOY, "09:00")).toBe(
+      true,
+    );
+    // Atendido (completado) ya no es aviso: entra a "Por cobrar".
+    expect(sinCerrar({ ...ayer, estado: "completado" }, HOY, "09:00")).toBe(
+      false,
+    );
+    // No vino tampoco es aviso.
+    expect(sinCerrar({ ...ayer, estado: "no_asistio" }, HOY, "09:00")).toBe(
+      false,
+    );
+  });
+
+  it("una hora inválida no se considera cerrada", () => {
+    expect(sinCerrar(turno({ fecha: HOY, hora: "nope" }), HOY, "23:59")).toBe(
+      false,
+    );
   });
 });
 

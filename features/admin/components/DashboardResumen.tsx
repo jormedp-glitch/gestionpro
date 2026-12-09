@@ -11,6 +11,7 @@ import { mensajeCobro } from "@/lib/domain/mensajes";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { agruparTurnosPorDia } from "@/lib/domain/agenda";
 import { claseEstadoTurno } from "@/lib/domain/estados-turno";
+import { etiquetaEstadoTurno } from "@/lib/domain/turnos";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -28,6 +29,8 @@ export function DashboardResumen({
   hoy,
   negocioNombre,
   onNuevoTurno,
+  turnosSinCerrar = 0,
+  onIrAgenda,
 }: {
   clientes: Cliente[];
   turnosHoy: Turno[];
@@ -39,6 +42,10 @@ export function DashboardResumen({
   hoy: string;
   negocioNombre: string;
   onNuevoTurno: () => void;
+  /** Turnos confirmados ya vencidos sin resolver (alerta del dashboard). */
+  turnosSinCerrar?: number;
+  /** Si viene, la alerta de "sin cerrar" enlaza a la Agenda. */
+  onIrAgenda?: () => void;
 }) {
   const neto = ingresoMes - gastosMes;
   const clientesConAdeuda = clientes.filter((c) => c.estado !== "activo");
@@ -75,6 +82,16 @@ export function DashboardResumen({
       <h1 className="mb-5 font-serif text-[1.6rem]">
         Resumen — {formatFecha(hoy)}
       </h1>
+      {onIrAgenda && turnosSinCerrar > 0 && (
+        <button
+          type="button"
+          onClick={onIrAgenda}
+          className="mb-4 w-full cursor-pointer rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-left text-sm font-medium text-amber-700 dark:text-amber-400"
+        >
+          ⚠️ {turnosSinCerrar} {turnosSinCerrar === 1 ? "turno" : "turnos"} sin
+          cerrar · marcalos Atendido o No vino en la Agenda
+        </button>
+      )}
       <div className="mb-5 grid grid-cols-4 gap-4">
         {kpis.map(([v, i, l, c]) => (
           <Card key={l} className="p-5 text-center">
@@ -115,7 +132,7 @@ export function DashboardResumen({
                 </div>
                 {/* Color por estado (#190), compartido con la agenda. */}
                 <span className={cn("text-xs", claseEstadoTurno(t.estado))}>
-                  {t.estado}
+                  {etiquetaEstadoTurno(t.estado)}
                 </span>
               </div>
             ))}

@@ -4,6 +4,23 @@
 // tipos de turno/tarea (Paso C): en el taller el turno natural es el
 // retiro/entrega del equipo, y las tareas sueltas necesitan un tipo.
 
+/**
+ * Etiqueta legible de cada estado de turno (única fuente para la agenda, los
+ * dashboards y la gestión). El valor crudo de la DB (`no_asistio`, etc.) nunca
+ * se muestra en pantalla.
+ */
+export const ETIQUETAS_ESTADO_TURNO: Record<string, string> = {
+  confirmado: "Confirmado",
+  completado: "Atendido",
+  cancelado: "Cancelado",
+  no_asistio: "No vino",
+};
+
+/** Etiqueta legible de un estado; desconocido o vacío cae a "—". */
+export function etiquetaEstadoTurno(estado: string | null | undefined): string {
+  return (estado && ETIQUETAS_ESTADO_TURNO[estado]) || "—";
+}
+
 export const TIPOS_TURNO = [
   "turno",
   "trae_equipo",
@@ -83,6 +100,32 @@ export function esTurnoPasado(
   const a = minutosDeHora(ahora);
   if (h === null || a === null) return false;
   return h <= a;
+}
+
+/**
+ * True si el turno quedó "sin cerrar": sigue en estado `confirmado` y su
+ * fecha/hora + duración ya pasó (nadie lo marcó Atendido ni No vino). Esa
+ * plata se escapaba de "Por cobrar"; este helper la hace visible. `hoy` y
+ * `ahora` llegan en hora argentina (YYYY-MM-DD / HH:MM).
+ */
+export function sinCerrar(
+  turno: {
+    fecha: string;
+    hora: string;
+    duracion?: number | null;
+    estado?: string | null;
+  },
+  hoy: string,
+  ahora: string,
+): boolean {
+  if (turno.estado !== "confirmado") return false;
+  if (turno.fecha < hoy) return true;
+  if (turno.fecha > hoy) return false;
+  const inicio = minutosDeHora(turno.hora);
+  const actual = minutosDeHora(ahora);
+  if (inicio === null || actual === null) return false;
+  const fin = inicio + Math.max(1, Number(turno.duracion ?? 60));
+  return fin <= actual;
 }
 
 export interface TurnoOcupado {

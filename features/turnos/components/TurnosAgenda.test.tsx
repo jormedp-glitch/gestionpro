@@ -67,6 +67,7 @@ function renderAgenda(turnos: Turno[] = TURNOS, onNuevoTurno = vi.fn()) {
       negocioNombre="Taller Test"
       turnos={turnos}
       hoy={HOY}
+      ahora="23:59"
       onNuevoTurno={onNuevoTurno}
       showToast={() => {}}
     />,
@@ -168,6 +169,7 @@ describe("TurnosAgenda (taller: tareas y entregas)", () => {
           }),
         ]}
         hoy={HOY}
+        ahora="00:00"
         onNuevoTurno={vi.fn()}
         showToast={() => {}}
       />,
@@ -185,6 +187,7 @@ describe("TurnosAgenda (taller: tareas y entregas)", () => {
         negocioNombre="Taller Test"
         turnos={[]}
         hoy={HOY}
+        ahora="00:00"
         entregas={[
           {
             id: "e1",
@@ -352,6 +355,37 @@ describe("TurnosAgenda (#190 · ABM por estado)", () => {
     expect(
       screen.queryByText("⚠️ Ya tenés un turno a esa hora"),
     ).not.toBeInTheDocument();
+  });
+
+  it("un turno confirmado ya vencido muestra la etiqueta 'Sin cerrar'", () => {
+    renderAgenda([
+      turno({
+        id: "t1",
+        fecha: HOY,
+        hora: "10:00",
+        cliente_nombre: "Ana",
+        estado: "confirmado",
+      }),
+    ]);
+
+    expect(screen.getByText("Sin cerrar")).toBeInTheDocument();
+    expect(screen.getByText("Confirmado")).toBeInTheDocument();
+    expect(screen.queryByText("confirmado")).not.toBeInTheDocument();
+  });
+
+  it("los estados se muestran legibles, nunca el valor crudo de la DB", () => {
+    renderAgenda([
+      turno({
+        id: "t1",
+        fecha: HOY,
+        hora: "10:00",
+        cliente_nombre: "Ana",
+        estado: "no_asistio",
+      }),
+    ]);
+
+    expect(screen.getByText("No vino")).toBeInTheDocument();
+    expect(screen.queryByText("no_asistio")).not.toBeInTheDocument();
   });
 
   it("avisa (sin bloquear) cuando ya hay otro turno a la misma hora", async () => {

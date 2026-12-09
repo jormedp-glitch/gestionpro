@@ -25,7 +25,7 @@ import {
 } from "@/features/gym/data/gym";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
 import { proximosTurnos } from "@/lib/domain/agenda";
-import { hoyArgentina } from "@/lib/domain/formato";
+import { horaArgentina, hoyArgentina } from "@/lib/domain/formato";
 import { NegocioShell } from "@/features/admin/components/NegocioShell";
 import type { Vista } from "@/features/admin/components/NegocioHeader";
 
@@ -110,6 +110,7 @@ export default async function NegocioPage({
   ]);
 
   const hoy = hoyArgentina();
+  const ahora = horaArgentina();
   const mesActual = hoy.slice(0, 7);
   const activos = clientes.filter((c) => c.estado === "activo").length;
   // Ingresos reales del mes (issue #177): se suman los cobros registrados
@@ -136,6 +137,7 @@ export default async function NegocioPage({
       turnosHoy={turnosHoy}
       turnosSemana={turnosSemana}
       hoy={hoy}
+      ahora={ahora}
       esOwner={esOwner}
       alumnos={alumnos}
       progreso={progreso}

@@ -499,6 +499,56 @@ describe("registrarCobroContexto (turno / equipo, cliente opcional)", () => {
     expect(db.consultas("cobros")).toHaveLength(1); // solo el select
   });
 
+  it("si el 23505 menciona uq_cobros_turno, avisa que el turno ya está cobrado", async () => {
+    db.encolar("turnos", { data: { estado: "confirmado" }, error: null });
+    db.encolar("cobros", { data: [], error: null }); // pre-check sin cobros
+    db.encolar("cobros", {
+      data: null,
+      error: errorPostgrest(
+        'duplicate key value violates unique constraint "uq_cobros_turno"',
+        "23505",
+      ),
+    });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        turno_id: TURNO_ID,
+        monto: "12000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result).toEqual({ ok: false, error: "Este turno ya está cobrado." });
+  });
+
+  it("un 23505 por otra restricción mantiene el mensaje genérico", async () => {
+    db.encolar("turnos", { data: { estado: "confirmado" }, error: null });
+    db.encolar("cobros", { data: [], error: null });
+    db.encolar("cobros", {
+      data: null,
+      error: errorPostgrest(
+        'duplicate key value violates unique constraint "cobros_pkey"',
+        "23505",
+      ),
+    });
+
+    const result = await registrarCobroContexto(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        turno_id: TURNO_ID,
+        monto: "12000",
+        medio_pago: "efectivo",
+        fecha: "2026-09-25",
+      }),
+    );
+
+    expect(result).toEqual({ ok: false, error: "Ese cobro ya se registró" });
+  });
+
   it("rechaza un equipo de otro negocio", async () => {
     db.encolar("equipos", { data: null, error: null });
 

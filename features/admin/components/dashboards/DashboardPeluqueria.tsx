@@ -23,6 +23,7 @@ import {
   mensajeTurnoConfirmado,
 } from "@/lib/domain/mensajes";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
+import { sinCerrar } from "@/lib/domain/turnos";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
 import { cn } from "@/lib/ui/utils";
@@ -49,15 +50,20 @@ function diaDeSemana(fecha: string): number {
 }
 
 export function DashboardPeluqueria({
+  slug,
   turnos,
   ingresoMes,
   hoy,
+  ahora,
   clientes,
   negocioNombre,
 }: {
+  slug: string;
   turnos: Turno[];
   ingresoMes: number;
   hoy: string;
+  /** Hora actual en hora argentina (HH:MM) para detectar turnos sin cerrar. */
+  ahora: string;
   clientes: Cliente[];
   negocioNombre: string;
 }) {
@@ -66,10 +72,14 @@ export function DashboardPeluqueria({
   const semana = diasDeLaSemana(hoy);
   const fechasSemana = new Set(semana.map((d) => d.fecha));
 
-  // Turnos de hoy: un turno cancelado no ocupa lugar.
+  // Turnos de hoy: un turno cancelado o no asistido no ocupa lugar.
   const turnosHoy = turnos.filter(
-    (t) => t.fecha === hoy && t.estado !== "cancelado",
+    (t) =>
+      t.fecha === hoy && t.estado !== "cancelado" && t.estado !== "no_asistio",
   );
+
+  // Turnos confirmados ya vencidos sin resolver: plata sin cerrar.
+  const turnosSinCerrar = turnos.filter((t) => sinCerrar(t, hoy, ahora)).length;
 
   // Ocupación de la semana visible (lunes a domingo), sin cancelados y solo
   // en días abiertos: un turno de domingo no suma porque no hay minutos
@@ -105,7 +115,12 @@ export function DashboardPeluqueria({
 
   const manana = sumarDias(hoy, 1);
   const turnosManana = turnos
-    .filter((t) => t.fecha === manana && t.estado !== "cancelado")
+    .filter(
+      (t) =>
+        t.fecha === manana &&
+        t.estado !== "cancelado" &&
+        t.estado !== "no_asistio",
+    )
     .sort((a, b) => a.hora.localeCompare(b.hora));
 
   // Última visita completada por cliente. Los turnos con cliente_id nulo se
@@ -217,6 +232,16 @@ export function DashboardPeluqueria({
       <h1 className="mb-5 font-serif text-[1.6rem]">
         Resumen — {formatFecha(hoy)}
       </h1>
+
+      {turnosSinCerrar > 0 && (
+        <a
+          href={`/${slug}/gestion`}
+          className="mb-4 block rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm font-medium text-amber-700 no-underline dark:text-amber-400"
+        >
+          ⚠️ {turnosSinCerrar} {turnosSinCerrar === 1 ? "turno" : "turnos"} sin
+          cerrar · cerralos en Turnos y cobros
+        </a>
+      )}
 
       {/* KPIs: 2 columnas en celular, 4 en desktop. */}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">

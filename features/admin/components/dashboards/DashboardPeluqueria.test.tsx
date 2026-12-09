@@ -61,7 +61,9 @@ function renderDashboard({
 } = {}) {
   return render(
     <DashboardPeluqueria
+      slug="pelo-test"
       hoy={HOY}
+      ahora="20:00"
       ingresoMes={ingresoMes}
       turnos={turnos}
       clientes={clientes}
@@ -172,6 +174,30 @@ describe("DashboardPeluqueria · KPIs", () => {
     renderDashboard();
 
     expect(screen.queryByText(/Alertas de cobro/)).not.toBeInTheDocument();
+  });
+});
+
+describe("DashboardPeluqueria · sin cerrar y estados resueltos", () => {
+  it("excluye cancelado y no_asistio del contador de turnos de hoy", () => {
+    renderDashboard({
+      turnos: [
+        turno({ id: "t1", fecha: HOY, hora: "10:00", estado: "confirmado" }),
+        turno({ id: "t2", fecha: HOY, hora: "11:00", estado: "cancelado" }),
+        turno({ id: "t3", fecha: HOY, hora: "12:00", estado: "no_asistio" }),
+      ],
+    });
+
+    expect(screen.getByText("Turnos hoy").parentElement).toHaveTextContent("1");
+  });
+
+  it("muestra la alerta de turnos sin cerrar con link a Turnos y cobros", () => {
+    renderDashboard({
+      // Confirmado de ayer: quedó sin cerrar.
+      turnos: [turno({ id: "t1", fecha: "2026-12-06", hora: "10:00" })],
+    });
+
+    const alerta = screen.getByRole("link", { name: /sin cerrar/ });
+    expect(alerta).toHaveAttribute("href", "/pelo-test/gestion");
   });
 });
 

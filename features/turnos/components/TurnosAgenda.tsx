@@ -33,6 +33,8 @@ import {
   ETIQUETAS_TIPO_TURNO,
   ICONO_TIPO_TURNO,
   esTipoTurno,
+  etiquetaEstadoTurno,
+  sinCerrar,
 } from "@/lib/domain/turnos";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { formatFecha, formatHora } from "@/lib/domain/formato";
@@ -126,6 +128,7 @@ export function TurnosAgenda({
   negocioNombre,
   turnos,
   hoy,
+  ahora,
   servicios,
   clientes,
   disciplina,
@@ -139,6 +142,8 @@ export function TurnosAgenda({
   negocioNombre: string;
   turnos: Turno[];
   hoy: string;
+  /** Hora actual en hora argentina (HH:MM) para detectar turnos sin cerrar. */
+  ahora: string;
   /** Catálogo de servicios (peluquería/taller): botones en alta/edición. */
   servicios?: Servicio[];
   /** Clientes para el buscador del alta/edición. */
@@ -344,8 +349,13 @@ export function TurnosAgenda({
                 <span
                   className={cn("ml-2 text-xs", claseEstadoTurno(t.estado))}
                 >
-                  {t.estado}
+                  {etiquetaEstadoTurno(t.estado)}
                 </span>
+                {sinCerrar(t, hoy, ahora) && (
+                  <span className="ml-2 rounded-full bg-amber-400/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+                    Sin cerrar
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap gap-2 sm:justify-end">
                 {vigente && telefono && (

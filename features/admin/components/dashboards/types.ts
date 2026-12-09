@@ -18,4 +18,8 @@ export interface DashboardResumenProps {
   hoy: string;
   negocioNombre: string;
   onNuevoTurno: () => void;
+  /** Turnos confirmados ya vencidos sin resolver (alerta del dashboard). */
+  turnosSinCerrar?: number;
+  /** Si viene, la alerta de "sin cerrar" enlaza a la Agenda. */
+  onIrAgenda?: () => void;
 }

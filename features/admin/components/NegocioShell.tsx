@@ -16,6 +16,7 @@ import {
   type Vista,
 } from "@/features/admin/components/NegocioHeader";
 import { iconoRubro } from "@/lib/ui/theme";
+import { sinCerrar } from "@/lib/domain/turnos";
 import { DashboardResumen } from "@/features/admin/components/DashboardResumen";
 import { DashboardReparaciones } from "@/features/admin/components/dashboards/DashboardReparaciones";
 import { DashboardPeluqueria } from "@/features/admin/components/dashboards/DashboardPeluqueria";
@@ -60,6 +61,7 @@ export function NegocioShell({
   turnosHoy,
   turnosSemana,
   hoy,
+  ahora,
   esOwner,
   alumnos,
   progreso,
@@ -83,6 +85,8 @@ export function NegocioShell({
   /** Turnos de los próximos 7 días (issue #187), ya filtrados y ordenados. */
   turnosSemana: Turno[];
   hoy: string;
+  /** Hora actual en hora argentina (HH:MM) para detectar turnos sin cerrar. */
+  ahora: string;
   esOwner: boolean;
   alumnos?: GymAlumno[];
   progreso?: GymProgresoResumen[];
@@ -118,6 +122,10 @@ export function NegocioShell({
     setModal("turno");
   };
 
+  // Turnos confirmados ya vencidos sin resolver: alimenta la alerta del
+  // dashboard del profe (la peluquería la calcula en su propio dashboard).
+  const turnosSinCerrar = turnos.filter((t) => sinCerrar(t, hoy, ahora)).length;
+
   // Datos comunes del dashboard. Hoy los tres rubros reusan el resumen
   // genérico (Paso 1); cada dashboard propio irá tomando solo lo que necesita.
   const dashboardProps = {
@@ -130,6 +138,7 @@ export function NegocioShell({
     hoy,
     negocioNombre: negocio.nombre,
     onNuevoTurno: () => abrirTurno(hoy),
+    turnosSinCerrar,
   };
 
   return (
@@ -155,14 +164,19 @@ export function NegocioShell({
             />
           ) : negocio.rubro === "peluqueria" ? (
             <DashboardPeluqueria
+              slug={slug}
               turnos={turnos}
               ingresoMes={ingresoMes}
               hoy={hoy}
+              ahora={ahora}
               clientes={clientes}
               negocioNombre={negocio.nombre}
             />
           ) : negocio.rubro === "profesor" ? (
-            <DashboardProfesor {...dashboardProps} />
+            <DashboardProfesor
+              {...dashboardProps}
+              onIrAgenda={() => setVista("agenda")}
+            />
           ) : (
             <DashboardResumen {...dashboardProps} />
           ))}
@@ -174,6 +188,7 @@ export function NegocioShell({
             negocioNombre={negocio.nombre}
             turnos={turnos}
             hoy={hoy}
+            ahora={ahora}
             servicios={serviciosTurno}
             clientes={clientes}
             disciplina={negocio.disciplina}
