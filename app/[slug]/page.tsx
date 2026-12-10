@@ -12,6 +12,7 @@ import { getClientesDeNegocio } from "@/features/clientes/data/clientes";
 import { getCobrosDeNegocio } from "@/features/cobros/data/cobros";
 import { getTurnosDeNegocio } from "@/features/turnos/data/turnos";
 import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
+import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 import { getGastosDeNegocio } from "@/features/gastos/data/gastos";
 import {
   getEquiposDeNegocio,
@@ -90,6 +91,7 @@ export default async function NegocioPage({
     servicios,
     equipos,
     historialListos,
+    profesionales,
   ] = await Promise.all([
     getClientesDeNegocio(negocio.id),
     getTurnosDeNegocio(negocio.id),
@@ -107,6 +109,8 @@ export default async function NegocioPage({
     esServicioTecnico
       ? getHistorialListosDeNegocio(negocio.id)
       : Promise.resolve([]),
+    // Equipo del negocio (Ronda 5): alimenta el selector de la agenda.
+    getProfesionalesDeNegocio(negocio.id),
   ]);
 
   const hoy = hoyArgentina();
@@ -150,6 +154,7 @@ export default async function NegocioPage({
       servicios={servicios}
       equipos={equipos}
       historialListos={historialListos}
+      profesionales={profesionales}
       vistaInicial={vistaInicial}
     />
   );

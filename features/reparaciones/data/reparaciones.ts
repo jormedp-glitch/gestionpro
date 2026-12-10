@@ -63,6 +63,8 @@ export interface Equipo {
   fecha_estimada_entrega: string | null;
   estado: EstadoReparacion;
   tecnico_asignado: string | null;
+  /** FK al equipo profesional (Ronda 5). `tecnico_asignado` se conserva en sync. */
+  tecnico_id: string | null;
   presupuesto: number | null;
   presupuesto_aceptado: boolean | null;
   precio_final: number | null;

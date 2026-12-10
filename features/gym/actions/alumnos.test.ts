@@ -110,6 +110,8 @@ describe("agregarAlumno (R2 · escenario 2: alta de alumno)", () => {
       notas: "Lesión de hombro",
       altura_cm: 170,
       fecha_nac: "1995-04-12",
+      profesional_id: null,
+      grupo: null,
     });
 
     // IMC pendiente: sin mediciones no se toca gym_progreso (solo 2 tablas).
@@ -401,5 +403,75 @@ describe("actualizarAlumno · datos de membresía", () => {
 
     expect(result).toEqual({ ok: true });
     expect(mockRevalidatePath).toHaveBeenCalledWith("/gym-test/gestion");
+  });
+});
+
+describe("alumnos · profe a cargo y grupo (Ronda 5)", () => {
+  const PROF = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+
+  it("agregarAlumno valida el profe contra el negocio y guarda los campos", async () => {
+    db.encolar("profesionales", { data: { id: PROF }, error: null });
+    db.encolar("clientes", { data: { id: "cliente-1" }, error: null });
+    db.encolar("gym_alumnos", { data: null, error: null });
+
+    const result = await agregarAlumno(
+      { ok: false },
+      fd({
+        slug: "gym-test",
+        nombre: "Ana",
+        profesional_id: PROF,
+        grupo: "Principiantes",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("profesionales")[0].eq).toHaveBeenCalledWith(
+      "id",
+      PROF,
+    );
+    expect(db.consultas("profesionales")[0].eq).toHaveBeenCalledWith(
+      "negocio_id",
+      "negocio-1",
+    );
+    expect(db.consultas("gym_alumnos")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        profesional_id: PROF,
+        grupo: "Principiantes",
+      }),
+    );
+  });
+
+  it("actualizarAlumno guarda profe y grupo scopeados al negocio", async () => {
+    db.encolar("profesionales", { data: { id: PROF }, error: null });
+    db.encolar("gym_alumnos", {
+      data: { cliente_id: "cliente-1" },
+      error: null,
+    });
+    db.encolar("clientes", { data: [{ id: "cliente-1" }], error: null });
+    db.encolar("gym_alumnos", {
+      data: [{ cliente_id: "cliente-1" }],
+      error: null,
+    });
+
+    const result = await actualizarAlumno(
+      { ok: false },
+      fd({
+        slug: "gym-test",
+        cliente_id: "cliente-1",
+        nombre: "Ana",
+        profesional_id: PROF,
+        grupo: "Avanzados",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    const consulta = db.consultas("gym_alumnos")[1];
+    expect(consulta.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        profesional_id: PROF,
+        grupo: "Avanzados",
+      }),
+    );
+    expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
   });
 });

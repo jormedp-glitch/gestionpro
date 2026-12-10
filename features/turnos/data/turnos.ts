@@ -24,6 +24,8 @@ export type Turno = Tables<"turnos"> & {
   tipo?: string | null;
   /** Columna agregada en Supabase: agrupa una serie semanal. */
   serie_id?: string | null;
+  /** Columna agregada en Supabase: profesional asignado (Ronda 5). */
+  profesional_id?: string | null;
 };
 
 /** Turnos del negocio (R8: lectura con el cliente server). */

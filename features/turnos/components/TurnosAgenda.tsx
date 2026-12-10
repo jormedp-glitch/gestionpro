@@ -44,6 +44,7 @@ import { EmptyState } from "@/lib/ui/empty-state";
 import { cn } from "@/lib/ui/utils";
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Servicio } from "@/features/servicios/data/servicios";
+import type { Profesional } from "@/features/profesionales/data/profesionales";
 
 /**
  * Botón de fila (#190): envía una Server Action de turno (slug + turno_id) y
@@ -132,6 +133,7 @@ export function TurnosAgenda({
   servicios,
   clientes,
   disciplina,
+  profesionales,
   entregas,
   onNuevoTurno,
   showToast,
@@ -150,6 +152,8 @@ export function TurnosAgenda({
   clientes?: Array<{ id: string; nombre: string; telefono: string | null }>;
   /** Disciplina del negocio: servicio por defecto editable del profe. */
   disciplina?: string | null;
+  /** Equipo del negocio (Ronda 5): filtro y nombre por turno. */
+  profesionales?: Profesional[];
   /** Entregas prometidas de reparaciones: read-only, marcadas aparte. */
   entregas?: Array<{
     id: string;
@@ -168,10 +172,23 @@ export function TurnosAgenda({
   const [dia, setDia] = useState(hoy);
   // Turno que se está editando (#190); null = sin modal de edición.
   const [turnoEnEdicion, setTurnoEnEdicion] = useState<Turno | null>(null);
+  // Filtro por profesional (Ronda 5): solo se muestra con 2+ activos.
+  const [filtroProfesional, setFiltroProfesional] = useState("todos");
+
+  const profesionalesActivos = (profesionales ?? []).filter((p) => p.activo);
+  const nombreProfesional = new Map(
+    (profesionales ?? []).map((p) => [p.id, p.nombre]),
+  );
+  const mostrarFiltroProfesional = profesionalesActivos.length >= 2;
 
   const semana = diasDeLaSemana(dia);
   const turnosDelDia = turnos
-    .filter((t) => t.fecha === dia)
+    .filter(
+      (t) =>
+        t.fecha === dia &&
+        (filtroProfesional === "todos" ||
+          t.profesional_id === filtroProfesional),
+    )
     .sort((a, b) => a.hora.localeCompare(b.hora));
   const entregasDelDia = (entregas ?? []).filter(
     (e) => e.fecha_estimada_entrega === dia && e.estado !== "entregado",
@@ -279,6 +296,32 @@ export function TurnosAgenda({
         )}
       </div>
 
+      {/* Filtro por profesional (Ronda 5): solo con 2+ activos. */}
+      {mostrarFiltroProfesional && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <label
+            htmlFor="agenda-filtro-profesional"
+            className="text-xs text-muted-foreground"
+          >
+            Profesional
+          </label>
+          <select
+            id="agenda-filtro-profesional"
+            value={filtroProfesional}
+            onChange={(e) => setFiltroProfesional(e.target.value)}
+            aria-label="Filtrar turnos por profesional"
+            className="rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <option value="todos">Todos</option>
+            {profesionalesActivos.map((profesional) => (
+              <option key={profesional.id} value={profesional.id}>
+                {profesional.nombre}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       <Card className="overflow-hidden p-0">
         {turnosDelDia.length === 0 && entregasDelDia.length === 0 && (
           <EmptyState title="Sin turnos este día" />
@@ -286,6 +329,9 @@ export function TurnosAgenda({
         {turnosDelDia.map((t) => {
           const telefono = t.telefono;
           const lugar = t.lugar?.trim() ?? "";
+          const nombreTecnico = t.profesional_id
+            ? (nombreProfesional.get(t.profesional_id) ?? null)
+            : null;
           // Demora/Recordar son avisos de un turno vigente: en un turno ya
           // resuelto (completado/cancelado/no vino) no aplican.
           const vigente = t.estado === "confirmado";
@@ -344,6 +390,11 @@ export function TurnosAgenda({
                     · 📍 {lugar}
                   </span>
                 )}
+                {nombreTecnico && (
+                  <span className="ml-2 text-sm text-muted-foreground">
+                    · 🧑‍🔧 {nombreTecnico}
+                  </span>
+                )}
                 {/* Estado visible (#190): cancelado / no vino quedan en la
                     agenda y el color los distingue de un vistazo. */}
                 <span
@@ -371,6 +422,10 @@ export function TurnosAgenda({
                             t.cliente_nombre || "cliente",
                             formatFecha(t.fecha),
                             formatHora(t.hora),
+                            t.profesional_id
+                              ? (nombreProfesional.get(t.profesional_id) ??
+                                  null)
+                              : null,
                           ),
                         ),
                         "_blank",
@@ -503,6 +558,7 @@ export function TurnosAgenda({
           servicios={servicios}
           clientes={clientes}
           disciplina={disciplina}
+          profesionales={profesionales}
           onClose={() => setTurnoEnEdicion(null)}
           onToast={showToast}
         />

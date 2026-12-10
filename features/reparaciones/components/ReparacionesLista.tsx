@@ -26,6 +26,7 @@ import type {
   CobroEquipo,
   EquipoConCliente,
 } from "@/features/reparaciones/data/reparaciones";
+import type { Profesional } from "@/features/profesionales/data/profesionales";
 
 function colorDias(d: number) {
   return d <= 3
@@ -42,6 +43,7 @@ export function ReparacionesLista({
   cobrosEquipo,
   hoy,
   estadoInicial,
+  profesionales,
 }: {
   slug: string;
   equipos: EquipoConCliente[];
@@ -53,12 +55,15 @@ export function ReparacionesLista({
   hoy: string;
   /** Filtro inicial desde `?estado=` (links del dashboard). */
   estadoInicial?: string;
+  /** Equipo del negocio (Ronda 5): filtro por técnico. */
+  profesionales: Profesional[];
 }) {
   const [filtroEstado, setFiltroEstado] = useState(
     estadoInicial && ESTADOS.some((e) => e.valor === estadoInicial)
       ? estadoInicial
       : "todos",
   );
+  const [filtroTecnico, setFiltroTecnico] = useState("todos");
   const [busqueda, setBusqueda] = useState("");
   const [mostrarCatalogo, setMostrarCatalogo] = useState(false);
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
@@ -86,6 +91,10 @@ export function ReparacionesLista({
   }).length;
 
   const texto = busqueda.trim().toLowerCase();
+  const tecnicosConEquipos = profesionales.filter((p) =>
+    equipos.some((e) => e.tecnico_id === p.id),
+  );
+  const mostrarFiltroTecnico = tecnicosConEquipos.length >= 2;
   const equiposFiltrados = equipos
     .filter((e) => {
       const { saldo } = saldoDe(e);
@@ -94,6 +103,8 @@ export function ReparacionesLista({
         (filtroEstado === "con_deuda"
           ? e.estado === "entregado" && saldo > 0
           : e.estado === filtroEstado);
+      const coincideTecnico =
+        filtroTecnico === "todos" || e.tecnico_id === filtroTecnico;
       const coincideBusqueda =
         texto === "" ||
         e.numero_orden?.toLowerCase().includes(texto) ||
@@ -102,7 +113,7 @@ export function ReparacionesLista({
         (e.marca || "").toLowerCase().includes(texto) ||
         (e.modelo || "").toLowerCase().includes(texto) ||
         (e.numero_serie || "").toLowerCase().includes(texto);
-      return coincideEstado && coincideBusqueda;
+      return coincideEstado && coincideTecnico && coincideBusqueda;
     })
     .sort((a, b) => {
       const aEntregado = a.estado === "entregado";
@@ -204,7 +215,7 @@ export function ReparacionesLista({
         </button>
       </div>
 
-      <div className="mb-4 flex gap-2">
+      <div className="mb-4 flex flex-wrap gap-2">
         <Input
           type="text"
           placeholder="Buscar por N° orden, cliente, teléfono, marca, modelo o serie..."
@@ -227,6 +238,21 @@ export function ReparacionesLista({
           ))}
           <option value="con_deuda">Con deuda</option>
         </select>
+        {mostrarFiltroTecnico && (
+          <select
+            value={filtroTecnico}
+            onChange={(e) => setFiltroTecnico(e.target.value)}
+            aria-label="Filtrar por técnico"
+            className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <option value="todos">Todos los técnicos</option>
+            {tecnicosConEquipos.map((tecnico) => (
+              <option key={tecnico.id} value={tecnico.id}>
+                Equipos de {tecnico.nombre}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {equiposFiltrados.length === 0 ? (

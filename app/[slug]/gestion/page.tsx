@@ -23,6 +23,7 @@ import {
 } from "@/features/gym/data/gym";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 import { getConfigNegocioPorId } from "@/lib/server/negocio-config";
+import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 import { GestionPeluqueria } from "@/features/gestion/components/GestionPeluqueria";
 import { GestionProfesor } from "@/features/gestion/components/GestionProfesor";
 
@@ -56,6 +57,7 @@ export default async function GestionPage({
     ejercicios,
     asignaciones,
     progreso,
+    profesionales,
   ] = await Promise.all([
     getCobrosDeNegocio(negocio.id),
     esPeluqueria ? getClientesDeNegocio(negocio.id) : Promise.resolve([]),
@@ -68,7 +70,17 @@ export default async function GestionPage({
       ? getAsignacionesActivasDeNegocio(negocio.id)
       : Promise.resolve([]),
     esGymCore ? getProgresoDeNegocio(negocio.id) : Promise.resolve([]),
+    getProfesionalesDeNegocio(negocio.id),
   ]);
+
+  // Grupos/categorías ya usados por los alumnos (datalist + filtro del módulo).
+  const gruposDisponibles = [
+    ...new Set(
+      alumnos
+        .map((alumno) => alumno.grupo?.trim() ?? "")
+        .filter((grupo) => grupo !== ""),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
 
   // Config pública para los recordatorios de peluquería (dirección, etc.).
   const configPeluqueria = esPeluqueria
@@ -112,6 +124,8 @@ export default async function GestionPage({
           cobros={cobros}
           hoy={hoy}
           progreso={progreso}
+          profesionales={profesionales}
+          gruposDisponibles={gruposDisponibles}
         />
       )}
     </>

@@ -48,6 +48,8 @@ function equipoFila(over: Record<string, unknown> = {}) {
     estado: "recibido",
     presupuesto: null,
     precio_final: null,
+    tecnico_id: null,
+    tecnico_asignado: null,
     ...over,
   };
 }
@@ -82,7 +84,52 @@ describe("getDatosSeguimientoPorToken — slug + orden", () => {
       negocioNombre: "Ciro White",
       estado: "recibido",
       cobros: [],
+      tecnicoNombre: null,
     });
+  });
+
+  it("técnico por FK → tecnicoNombre sale de profesionales (mismo negocio)", async () => {
+    db.encolar("equipos", {
+      data: equipoFila({ tecnico_id: "prof-1", tecnico_asignado: "Viejo" }),
+      error: null,
+    });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("negocios", { data: { config: null }, error: null });
+    db.encolar("profesionales", {
+      data: { nombre: "Ciro Técnico" },
+      error: null,
+    });
+    db.encolar("cobros", { data: [], error: null });
+
+    const resultado = await getDatosSeguimientoPorToken(
+      "cirowhite",
+      "0008",
+      TOKEN,
+    );
+
+    expect(resultado?.tecnicoNombre).toBe("Ciro Técnico");
+    const consulta = db.consultas("profesionales")[0];
+    expect(consulta.eq).toHaveBeenCalledWith("id", "prof-1");
+    expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "neg-ciro");
+  });
+
+  it("sin FK cae al legacy tecnico_asignado (sin consultar profesionales)", async () => {
+    db.encolar("equipos", {
+      data: equipoFila({ tecnico_asignado: "Luis" }),
+      error: null,
+    });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("negocios", { data: { config: null }, error: null });
+    db.encolar("cobros", { data: [], error: null });
+
+    const resultado = await getDatosSeguimientoPorToken(
+      "cirowhite",
+      "0008",
+      TOKEN,
+    );
+
+    expect(resultado?.tecnicoNombre).toBe("Luis");
+    expect(db.consultas("profesionales")).toHaveLength(0);
   });
 
   it("token válido + slug de OTRO negocio → null (no filtra el equipo ajeno)", async () => {
@@ -202,7 +249,42 @@ describe("getPortalExtraPorToken — slug", () => {
         frecuencia_intervalo: 1,
       },
       claseHoy: null,
+      profesionalNombre: null,
     });
+  });
+
+  it("con profe asignado → profesionalNombre sale de profesionales (mismo negocio)", async () => {
+    db.encolar("gym_alumnos", {
+      data: {
+        negocio_id: "neg-prof",
+        cliente_id: "cli-1",
+        profesional_id: "prof-1",
+      },
+      error: null,
+    });
+    db.encolar("negocios", { data: NEGOCIO_PROFE, error: null });
+    db.encolar("negocios", { data: { config: null }, error: null });
+    db.encolar("profesionales", {
+      data: { nombre: "Profe Ana" },
+      error: null,
+    });
+    db.encolar("clientes", {
+      data: {
+        vence: "2026-12-31",
+        cuota: 1000,
+        frecuencia_unidad: "mes",
+        frecuencia_intervalo: 1,
+      },
+      error: null,
+    });
+    db.encolar("turnos", { data: null, error: null });
+
+    const resultado = await getPortalExtraPorToken("qa-profesor", TOKEN);
+
+    expect(resultado?.profesionalNombre).toBe("Profe Ana");
+    const consulta = db.consultas("profesionales")[0];
+    expect(consulta.eq).toHaveBeenCalledWith("id", "prof-1");
+    expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "neg-prof");
   });
 
   it("token válido + slug de OTRO negocio → null", async () => {

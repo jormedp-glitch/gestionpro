@@ -7,11 +7,15 @@
 import { describe, expect, it } from "vitest";
 import {
   ETIQUETAS_ESTADO_TURNO,
+  asignarProfesional,
   esCancelableEnSerie,
   esTurnoPasado,
   etiquetaEstadoTurno,
   fechaConChoque,
+  hayDisponibilidad,
   minutosDeHora,
+  primerProfesionalLibre,
+  profesionalLibre,
   sinCerrar,
   valoresTurnoDesdeEquipo,
 } from "./turnos";
@@ -230,5 +234,107 @@ describe("fechaConChoque", () => {
     expect(minutosDeHora("09:30")).toBe(570);
     expect(minutosDeHora("09:30:00")).toBe(570);
     expect(minutosDeHora("nope")).toBeNull();
+  });
+});
+
+describe("profesionalLibre / disponibilidad por profesional", () => {
+  const FECHA = "2026-09-28";
+  const CANDIDATO = { fecha: FECHA, hora: "09:00", duracion: 60 };
+
+  function turno(
+    hora: string,
+    profesional_id: string | null,
+    over: Record<string, unknown> = {},
+  ) {
+    return {
+      id: `t-${hora}-${profesional_id ?? "null"}`,
+      fecha: FECHA,
+      hora,
+      duracion: 60,
+      estado: "confirmado",
+      profesional_id,
+      ...over,
+    };
+  }
+
+  it("con 0 profesionales la disponibilidad cae al choque global (comportamiento de hoy)", () => {
+    expect(hayDisponibilidad(CANDIDATO, [], [], null)).toBe(true);
+    expect(hayDisponibilidad(CANDIDATO, [turno("09:30", null)], [], null)).toBe(
+      false,
+    );
+    // Con profesionales configurados, el listado vacío de turnos siempre está libre.
+    expect(hayDisponibilidad(CANDIDATO, [], [{ id: "p1" }], "p1")).toBe(true);
+  });
+
+  it("con 1 profesional solo considera sus turnos + los legacy sin asignar", () => {
+    const p1 = [{ id: "p1" }];
+    expect(hayDisponibilidad(CANDIDATO, [turno("09:30", "p1")], p1, null)).toBe(
+      false,
+    );
+    // Un turno de otro profesional no lo bloquea.
+    expect(hayDisponibilidad(CANDIDATO, [turno("09:30", "p2")], p1, null)).toBe(
+      true,
+    );
+    // Un turno legacy sin asignar bloquea a todos.
+    expect(hayDisponibilidad(CANDIDATO, [turno("09:30", null)], p1, null)).toBe(
+      false,
+    );
+  });
+
+  it("con 2 profesionales evalúa solo el elegido o cualquiera libre", () => {
+    const dos = [{ id: "p1" }, { id: "p2" }];
+    const ocupados = [turno("09:30", "p1")];
+    expect(hayDisponibilidad(CANDIDATO, ocupados, dos, "p1")).toBe(false);
+    expect(hayDisponibilidad(CANDIDATO, ocupados, dos, "p2")).toBe(true);
+    // "Cualquiera": p2 sigue libre.
+    expect(hayDisponibilidad(CANDIDATO, ocupados, dos, null)).toBe(true);
+    // Con ambos ocupados, "Cualquiera" ya no tiene lugar.
+    expect(
+      hayDisponibilidad(
+        CANDIDATO,
+        [...ocupados, turno("09:15", "p2")],
+        dos,
+        null,
+      ),
+    ).toBe(false);
+  });
+
+  it("el primer profesional libre se usa cuando es Cualquiera", () => {
+    const dos = [{ id: "p1" }, { id: "p2" }];
+    expect(
+      asignarProfesional(CANDIDATO, [turno("09:30", "p1")], dos, null),
+    ).toBe("p2");
+    expect(asignarProfesional(CANDIDATO, [], dos, "p2")).toBe("p2");
+    // Sin profesionales configurados no se asigna ninguno.
+    expect(asignarProfesional(CANDIDATO, [], [], null)).toBeNull();
+  });
+
+  it("un turno legacy sin asignar bloquea a todos", () => {
+    const dos = [{ id: "p1" }, { id: "p2" }];
+    expect(profesionalLibre(CANDIDATO, [turno("09:30", null)], "p1")).toBe(
+      false,
+    );
+    expect(
+      asignarProfesional(CANDIDATO, [turno("09:30", null)], dos, null),
+    ).toBeNull();
+    expect(
+      primerProfesionalLibre(dos, CANDIDATO, [turno("09:30", null)]),
+    ).toBeNull();
+  });
+
+  it("excluye el propio turno al editar", () => {
+    const propio = turno("09:00", "p1", { id: "turno-1" });
+    expect(profesionalLibre(CANDIDATO, [propio], "p1", "turno-1")).toBe(true);
+    expect(profesionalLibre(CANDIDATO, [propio], "p1")).toBe(false);
+  });
+
+  it("ignora los turnos cancelados", () => {
+    expect(
+      profesionalLibre(
+        CANDIDATO,
+        [turno("09:30", "p1", { estado: "cancelado" })],
+        "p1",
+      ),
+    ).toBe(true);
   });
 });

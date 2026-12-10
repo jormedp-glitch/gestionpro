@@ -33,10 +33,12 @@ import {
 import { ultimoDiaMes } from "@/lib/domain/caja";
 import {
   TIPOS_TURNO,
+  asignarProfesional,
   esCancelableEnSerie,
   esTurnoPasado,
   fechaConChoque,
   minutosDeHora,
+  profesionalLibre,
 } from "@/lib/domain/turnos";
 export type TurnoActionResult = {
   ok: boolean;
@@ -77,6 +79,8 @@ const crearTurnoSchema = z.object({
   // Lugar de la clase/prestación (rubro profesor): la columna ya existe en la
   // DB y es nullable, así que sin lugar se guarda null (no "").
   lugar: z.string().trim().optional(),
+  // Profesional asignado (Ronda 5): "" = "Cualquiera" (lo resuelve la action).
+  profesional_id: idOpcional,
   // Recurrencia semanal: cuántas semanas se repite el turno (1 = turno solo).
   // El preprocess es obligatorio: el form manda "" cuando el campo está vacío
   // y z.coerce.number() convertiría "" en 0, rompiendo el alta de un turno
@@ -209,7 +213,7 @@ export async function crearTurno(
   const duracionNueva = input.duracion ?? 60;
   const { data: ocupados, error: errorOcupados } = await supabase
     .from("turnos")
-    .select("id, fecha, hora, duracion, estado")
+    .select("id, fecha, hora, duracion, estado, profesional_id")
     .eq("negocio_id", negocio.id)
     .in("fecha", fechasSerie)
     .neq("estado", "cancelado");
@@ -217,24 +221,93 @@ export async function crearTurno(
     console.error("[crearTurno] ocupados:", errorOcupados.message);
     return { ok: false, error: "No se pudo verificar la disponibilidad." };
   }
-  for (const fecha of fechasSerie) {
-    const choque = fechaConChoque(
-      { fecha, hora: input.hora, duracion: duracionNueva },
-      (ocupados ?? []) as Array<{
-        id: string;
-        fecha: string;
-        hora: string;
-        duracion: number | null;
-        estado: string | null;
-      }>,
-    );
-    if (choque) {
+  const existentes = (ocupados ?? []) as Array<{
+    id: string;
+    fecha: string;
+    hora: string;
+    duracion: number | null;
+    estado: string | null;
+    profesional_id: string | null;
+  }>;
+
+  // Profesionales activos del negocio. Con 0 se mantiene el comportamiento
+  // global de siempre (solo importa el choque de horario).
+  const { data: profesionalesData, error: errorProfesionales } = await supabase
+    .from("profesionales")
+    .select("id, nombre")
+    .eq("negocio_id", negocio.id)
+    .eq("activo", true)
+    .order("nombre");
+  if (errorProfesionales) {
+    console.error("[crearTurno] profesionales:", errorProfesionales.message);
+    return { ok: false, error: "No se pudo verificar la disponibilidad." };
+  }
+  const profesionales = (profesionalesData ?? []) as Array<{
+    id: string;
+    nombre: string;
+  }>;
+  const nombrePorId = new Map(profesionales.map((p) => [p.id, p.nombre]));
+
+  // A qué profesional va cada fecha de la serie.
+  const profesionalPorFecha = new Map<string, string | null>();
+  if (profesionales.length === 0) {
+    for (const fecha of fechasSerie) {
+      const choque = fechaConChoque(
+        { fecha, hora: input.hora, duracion: duracionNueva },
+        existentes,
+      );
+      if (choque) {
+        return {
+          ok: false,
+          error: `Ese horario ya está ocupado el ${formatFecha(choque)}.`,
+        };
+      }
+      profesionalPorFecha.set(fecha, null);
+    }
+  } else if (input.profesional_id) {
+    const elegido = profesionales.find((p) => p.id === input.profesional_id);
+    if (!elegido) {
       return {
         ok: false,
-        error: `Ese horario ya está ocupado el ${formatFecha(choque)}.`,
+        error: "El profesional elegido no está disponible.",
       };
     }
+    for (const fecha of fechasSerie) {
+      if (
+        !profesionalLibre(
+          { fecha, hora: input.hora, duracion: duracionNueva },
+          existentes,
+          elegido.id,
+        )
+      ) {
+        return {
+          ok: false,
+          error: "Ese profesional ya tiene un turno en ese horario.",
+        };
+      }
+      profesionalPorFecha.set(fecha, elegido.id);
+    }
+  } else {
+    // "Cualquiera": se asigna el primer profesional libre en cada fecha.
+    for (const fecha of fechasSerie) {
+      const asignado = asignarProfesional(
+        { fecha, hora: input.hora, duracion: duracionNueva },
+        existentes,
+        profesionales,
+      );
+      if (!asignado) {
+        return {
+          ok: false,
+          error: "No hay disponibilidad para ese horario.",
+        };
+      }
+      profesionalPorFecha.set(fecha, asignado);
+    }
   }
+  const profesionalPrimera = profesionalPorFecha.get(fechasSerie[0]) ?? null;
+  const profesionalNombre = profesionalPrimera
+    ? (nombrePorId.get(profesionalPrimera) ?? null)
+    : null;
 
   // Cliente: si viene id, se reutiliza. Si el formulario marcó "cliente
   // nuevo", se crea la fila en clientes para que el turno quede vinculado.
@@ -279,6 +352,7 @@ export async function crearTurno(
     estado: "confirmado",
     notas: input.notas || "",
     lugar: input.lugar || null,
+    profesional_id: profesionalPorFecha.get(fecha) ?? null,
   }));
 
   let errorInsert = (await supabase.from("turnos").insert(filas)).error;
@@ -318,6 +392,7 @@ export async function crearTurno(
         input.cliente_nombre?.trim() || "cliente",
         formatFecha(fechasSerie[0]),
         formatHora(input.hora),
+        profesionalNombre,
       ),
     );
   }
@@ -421,7 +496,7 @@ export async function actualizarTurno(
   const duracionNueva = input.duracion ?? 60;
   const { data: ocupados, error: errorOcupados } = await supabase
     .from("turnos")
-    .select("id, fecha, hora, duracion, estado")
+    .select("id, fecha, hora, duracion, estado, profesional_id")
     .eq("negocio_id", negocio.id)
     .eq("fecha", input.fecha)
     .neq("estado", "cancelado")
@@ -430,22 +505,88 @@ export async function actualizarTurno(
     console.error("[actualizarTurno] ocupados:", errorOcupados.message);
     return { ok: false, error: "No se pudo verificar la disponibilidad." };
   }
-  const choque = fechaConChoque(
-    { fecha: input.fecha, hora: input.hora, duracion: duracionNueva },
-    (ocupados ?? []) as Array<{
-      id: string;
-      fecha: string;
-      hora: string;
-      duracion: number | null;
-      estado: string | null;
-    }>,
-  );
-  if (choque) {
-    return {
-      ok: false,
-      error: `Ese horario ya está ocupado el ${formatFecha(choque)}.`,
-    };
+  const existentes = (ocupados ?? []) as Array<{
+    id: string;
+    fecha: string;
+    hora: string;
+    duracion: number | null;
+    estado: string | null;
+    profesional_id: string | null;
+  }>;
+
+  const { data: profesionalesData, error: errorProfesionales } = await supabase
+    .from("profesionales")
+    .select("id, nombre")
+    .eq("negocio_id", negocio.id)
+    .eq("activo", true)
+    .order("nombre");
+  if (errorProfesionales) {
+    console.error(
+      "[actualizarTurno] profesionales:",
+      errorProfesionales.message,
+    );
+    return { ok: false, error: "No se pudo verificar la disponibilidad." };
   }
+  const profesionales = (profesionalesData ?? []) as Array<{
+    id: string;
+    nombre: string;
+  }>;
+  const nombrePorId = new Map(profesionales.map((p) => [p.id, p.nombre]));
+
+  let profesionalId: string | null = null;
+  if (profesionales.length === 0) {
+    const choque = fechaConChoque(
+      { fecha: input.fecha, hora: input.hora, duracion: duracionNueva },
+      existentes,
+    );
+    if (choque) {
+      return {
+        ok: false,
+        error: `Ese horario ya está ocupado el ${formatFecha(choque)}.`,
+      };
+    }
+  } else if (input.profesional_id) {
+    const elegido = profesionales.find((p) => p.id === input.profesional_id);
+    if (!elegido) {
+      return {
+        ok: false,
+        error: "El profesional elegido no está disponible.",
+      };
+    }
+    if (
+      !profesionalLibre(
+        {
+          fecha: input.fecha,
+          hora: input.hora,
+          duracion: duracionNueva,
+        },
+        existentes,
+        elegido.id,
+      )
+    ) {
+      return {
+        ok: false,
+        error: "Ese profesional ya tiene un turno en ese horario.",
+      };
+    }
+    profesionalId = elegido.id;
+  } else {
+    const asignado = asignarProfesional(
+      { fecha: input.fecha, hora: input.hora, duracion: duracionNueva },
+      existentes,
+      profesionales,
+    );
+    if (!asignado) {
+      return {
+        ok: false,
+        error: "No hay disponibilidad para ese horario.",
+      };
+    }
+    profesionalId = asignado;
+  }
+  const profesionalNombre = profesionalId
+    ? (nombrePorId.get(profesionalId) ?? null)
+    : null;
 
   const { error } = await supabase
     .from("turnos")
@@ -462,6 +603,7 @@ export async function actualizarTurno(
       notas: input.notas || "",
       lugar: input.lugar || null,
       tipo,
+      profesional_id: profesionalId,
     })
     .eq("id", input.turno_id)
     .eq("negocio_id", negocio.id);
@@ -481,6 +623,7 @@ export async function actualizarTurno(
         input.cliente_nombre?.trim() || "cliente",
         formatFecha(input.fecha),
         formatHora(input.hora),
+        profesionalNombre,
       ),
     );
   }

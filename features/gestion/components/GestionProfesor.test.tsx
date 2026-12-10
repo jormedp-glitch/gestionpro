@@ -50,6 +50,8 @@ const ALUMNOS: GymAlumno[] = [
     fecha_nac: null,
     portal_token: "token-1",
     codigo_acceso: null,
+    profesional_id: null,
+    grupo: null,
     created_at: "2026-01-01T00:00:00Z",
     cliente: {
       nombre: "Ana",
@@ -72,6 +74,8 @@ const ALUMNOS: GymAlumno[] = [
     fecha_nac: null,
     portal_token: "token-2",
     codigo_acceso: null,
+    profesional_id: null,
+    grupo: null,
     created_at: "2026-01-02T00:00:00Z",
     cliente: {
       nombre: "Beto",

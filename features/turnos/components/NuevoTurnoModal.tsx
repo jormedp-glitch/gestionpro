@@ -44,8 +44,11 @@ import {
   ICONO_TIPO_TURNO,
   TIPOS_TURNO,
   esTipoTurno,
+  hayDisponibilidad,
   type TipoTurno,
 } from "@/lib/domain/turnos";
+import { mostrarSelectorProfesional } from "@/lib/domain/profesionales";
+import type { Profesional } from "@/features/profesionales/data/profesionales";
 import { Button } from "@/lib/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
@@ -119,16 +122,6 @@ function aMinutos(hora: string): number | null {
   return h * 60 + m;
 }
 
-/** True si dos intervalos [inicio, fin) se solapan. */
-function seSuperpone(
-  inicioA: number,
-  finA: number,
-  inicioB: number,
-  finB: number,
-): boolean {
-  return inicioA < finB && inicioB < finA;
-}
-
 export function NuevoTurnoModal({
   slug,
   rubro,
@@ -136,6 +129,7 @@ export function NuevoTurnoModal({
   valoresIniciales,
   turno,
   turnosExistentes,
+  profesionales,
   servicios,
   clientes,
   disciplina,
@@ -179,7 +173,10 @@ export function NuevoTurnoModal({
     hora: string;
     duracion?: number | null;
     estado?: string | null;
+    profesional_id?: string | null;
   }>;
+  /** Equipo del negocio: selector de profesional (solo con 2+ activos). */
+  profesionales?: Profesional[];
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
@@ -226,6 +223,9 @@ export function NuevoTurnoModal({
     avisar: avisoTurnoPorDefecto(rubro),
   });
   const [busquedaCliente, setBusquedaCliente] = useState("");
+  const [profesionalId, setProfesionalId] = useState(
+    turno?.profesional_id ?? "",
+  );
   const [modoSeries, setModoSeries] = useState<"semanas" | "fin_mes">(
     "semanas",
   );
@@ -256,6 +256,10 @@ export function NuevoTurnoModal({
   const manejado = useRef(false);
 
   const esTareaTaller = rubro === "servicio_tecnico" && tipo !== "turno";
+  const profesionalesActivos = (profesionales ?? []).filter((p) => p.activo);
+  const mostrarProfesional = mostrarSelectorProfesional(
+    profesionalesActivos.length,
+  );
   const serviciosDisponibles = Boolean(servicios && servicios.length > 0);
   const servicioSeleccionado = servicios?.find((s) => s.id === form.servicioId);
   const clienteSeleccionado = form.clienteId !== "";
@@ -271,25 +275,22 @@ export function NuevoTurnoModal({
   });
 
   const duracionSlot = Math.max(15, Number(form.duracion || 60));
+  // Disponibilidad por profesional (Ronda 5): sin profesionales configurados
+  // cae al comportamiento histórico de choque global.
+  const profesionalesParaAgenda = profesionalesActivos.map((p) => ({
+    id: p.id,
+  }));
   const slotsOcupados = new Set(
-    HORAS.filter((slot) => {
-      const inicioSlot = aMinutos(slot);
-      if (inicioSlot === null) return false;
-      const finSlot = inicioSlot + duracionSlot;
-      return (turnosExistentes ?? []).some((t) => {
-        if (
-          t.id === turno?.id ||
-          t.fecha !== form.fecha ||
-          t.estado === "cancelado"
-        ) {
-          return false;
-        }
-        const inicio = aMinutos(t.hora);
-        if (inicio === null) return false;
-        const fin = inicio + Number(t.duracion ?? 60);
-        return seSuperpone(inicioSlot, finSlot, inicio, fin);
-      });
-    }),
+    HORAS.filter(
+      (slot) =>
+        !hayDisponibilidad(
+          { fecha: form.fecha, hora: slot, duracion: duracionSlot },
+          turnosExistentes ?? [],
+          profesionalesParaAgenda,
+          profesionalId || null,
+          turno?.id,
+        ),
+    ),
   );
   /**
    * En edición, la franja propia del turno nunca se bloquea: el usuario debe
@@ -438,6 +439,7 @@ export function NuevoTurnoModal({
           <input type="hidden" name="tipo" value={tipo} />
           <input type="hidden" name="servicio_id" value={form.servicioId} />
           <input type="hidden" name="precio" value={form.precio} />
+          <input type="hidden" name="profesional_id" value={profesionalId} />
           {!editando && rubro === "profesor" && (
             <>
               <input type="hidden" name="dias" value={dias.join(",")} />
@@ -713,6 +715,32 @@ export function NuevoTurnoModal({
               onChange={(e) => setCampo("fecha", e.target.value)}
             />
           </div>
+
+          {/* Profesional (Ronda 5): solo se ofrece elegir con 2+ activos. */}
+          {mostrarProfesional && (
+            <div>
+              <label
+                htmlFor="turno-profesional"
+                className="mb-1 block text-xs uppercase tracking-wider text-muted-foreground"
+              >
+                Profesional
+              </label>
+              <select
+                id="turno-profesional"
+                value={profesionalId}
+                onChange={(e) => setProfesionalId(e.target.value)}
+                aria-label="Profesional asignado"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="">Cualquiera</option>
+                {profesionalesActivos.map((profesional) => (
+                  <option key={profesional.id} value={profesional.id}>
+                    {profesional.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Hora: botones de franjas; ocupadas y horas pasadas de hoy quedan
               deshabilitadas. */}

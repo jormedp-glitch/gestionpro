@@ -29,6 +29,7 @@ import { Button } from "@/lib/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
 import type { GymAlumno } from "@/features/gym/data/gym";
+import type { Profesional } from "@/features/profesionales/data/profesionales";
 
 interface FormularioAlumno {
   nombre: string;
@@ -43,6 +44,8 @@ interface FormularioAlumno {
   notas: string;
   altura_cm: string;
   fecha_nac: string;
+  profesional_id: string;
+  grupo: string;
 }
 
 /** Campo con etiqueta visible arriba y asociación htmlFor/id (accesibilidad). */
@@ -80,16 +83,23 @@ export function AlumnoModal({
   slug,
   alumno,
   ultimoPesoKg,
+  profesionales = [],
+  gruposDisponibles = [],
   onClose,
   onToast,
 }: {
   slug: string;
   alumno?: GymAlumno | null;
   ultimoPesoKg?: number | null;
+  /** Equipo del negocio (Ronda 5): profe a cargo. */
+  profesionales?: Profesional[];
+  /** Grupos/categorías ya usados (datalist). */
+  gruposDisponibles?: string[];
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
   const esEdicion = Boolean(alumno);
+  const profesActivos = profesionales.filter((p) => p.activo);
   const [state, formAction, pending] = useActionState(
     esEdicion ? actualizarAlumno : agregarAlumno,
     { ok: false } as GymActionResult,
@@ -110,6 +120,8 @@ export function AlumnoModal({
     notas: alumno?.notas ?? "",
     altura_cm: alumno?.altura_cm != null ? String(alumno.altura_cm) : "",
     fecha_nac: alumno?.fecha_nac ?? "",
+    profesional_id: alumno?.profesional_id ?? "",
+    grupo: alumno?.grupo ?? "",
   }));
   const manejado = useRef(false);
 
@@ -256,6 +268,40 @@ export function AlumnoModal({
             Plan y cuota precargan el cobro del alumno. Por defecto vence hoy +
             1 período.
           </p>
+          {profesActivos.length > 0 && (
+            <Campo etiqueta="Profe a cargo" htmlFor="alumno-profe">
+              <select
+                id="alumno-profe"
+                name="profesional_id"
+                aria-label="Profe a cargo"
+                value={form.profesional_id}
+                onChange={(e) => setCampo("profesional_id", e.target.value)}
+                className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="">Sin asignar</option>
+                {profesActivos.map((profesional) => (
+                  <option key={profesional.id} value={profesional.id}>
+                    {profesional.nombre}
+                  </option>
+                ))}
+              </select>
+            </Campo>
+          )}
+          <Campo etiqueta="Grupo / categoría" htmlFor="alumno-grupo">
+            <Input
+              id="alumno-grupo"
+              name="grupo"
+              list="alumno-grupos"
+              placeholder="Ej: Principiantes"
+              value={form.grupo}
+              onChange={(e) => setCampo("grupo", e.target.value)}
+            />
+            <datalist id="alumno-grupos">
+              {gruposDisponibles.map((grupo) => (
+                <option key={grupo} value={grupo} />
+              ))}
+            </datalist>
+          </Campo>
           <Campo etiqueta="Objetivo" htmlFor="alumno-objetivo">
             <Input
               id="alumno-objetivo"

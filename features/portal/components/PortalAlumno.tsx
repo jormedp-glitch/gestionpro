@@ -261,6 +261,7 @@ export function PortalAlumno({
   config,
   cuenta,
   claseHoy,
+  profesionalNombre,
 }: {
   slug: string;
   token: string;
@@ -272,6 +273,8 @@ export function PortalAlumno({
   cuenta: PortalCuenta | null;
   /** Clase confirmada de hoy, si existe. */
   claseHoy: { hora: string } | null;
+  /** Nombre del profe asignado (solo nombre, campo seguro). */
+  profesionalNombre: string | null;
 }) {
   const [video, setVideo] = useState<{ id: string; titulo: string } | null>(
     null,
@@ -444,6 +447,12 @@ export function PortalAlumno({
                 ? ` · IMC ${valorImc} (${ETIQUETA_CATEGORIA[categoriaImc(valorImc)]})`
                 : ""}
             </p>
+
+            {profesionalNombre && (
+              <p className="mt-1 text-sm opacity-80">
+                Tu profe: {profesionalNombre}
+              </p>
+            )}
 
             <h1
               className="mt-1 text-2xl leading-tight font-medium"

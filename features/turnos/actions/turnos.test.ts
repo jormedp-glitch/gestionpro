@@ -84,6 +84,7 @@ afterEach(() => {
 /** Cola del alta: lectura de turnos ocupados (vacía) + insert. */
 function encolarAltaTurno() {
   db.encolar("turnos", { data: [], error: null });
+  db.encolar("profesionales", { data: [], error: null });
   db.encolar("turnos", { data: null, error: null });
 }
 
@@ -96,6 +97,7 @@ function encolarEdicionTurno(
 ) {
   db.encolar("turnos", { data: actual, error: null });
   db.encolar("turnos", { data: [], error: null });
+  db.encolar("profesionales", { data: [], error: null });
   db.encolar("turnos", { data: null, error: null });
 }
 
@@ -280,6 +282,7 @@ describe("crearTurno (serie semanal por días)", () => {
 
   it("si la DB no tiene serie_id, reintenta sin esa columna", async () => {
     db.encolar("turnos", { data: [], error: null }); // ocupados
+    db.encolar("profesionales", { data: [], error: null });
     db.encolar(
       "turnos",
       {
@@ -558,6 +561,7 @@ describe("validación de fecha/hora y solapamientos", () => {
       ],
       error: null,
     });
+    db.encolar("profesionales", { data: [], error: null });
 
     const result = await crearTurno({ ok: false }, fd(TURNO_BASE));
 
@@ -579,6 +583,7 @@ describe("validación de fecha/hora y solapamientos", () => {
       ],
       error: null,
     });
+    db.encolar("profesionales", { data: [], error: null });
 
     const result = await crearTurno(
       { ok: false },
@@ -648,6 +653,7 @@ describe("validación de fecha/hora y solapamientos", () => {
       ],
       error: null,
     });
+    db.encolar("profesionales", { data: [], error: null });
 
     const result = await actualizarTurno(
       { ok: false },
@@ -661,6 +667,118 @@ describe("validación de fecha/hora y solapamientos", () => {
     expect(result.ok).toBe(false);
     expect(result.error).toContain("ya está ocupado");
     expect(db.consultas("turnos")[1].neq).toHaveBeenCalledWith("id", "turno-1");
+  });
+});
+
+describe("crearTurno · profesionales (Ronda 5)", () => {
+  const P1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const P2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const PROFESIONALES = [
+    { id: P1, nombre: "Ana" },
+    { id: P2, nombre: "Beto" },
+  ];
+
+  it("con profesional_id elegido inserta ese id y scopea turnos/profesionales", async () => {
+    db.encolar("turnos", { data: [], error: null });
+    db.encolar("profesionales", { data: PROFESIONALES, error: null });
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, profesional_id: P1 }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("turnos")[0].eq).toHaveBeenCalledWith(
+      "negocio_id",
+      "negocio-1",
+    );
+    expect(db.consultas("profesionales")[0].eq).toHaveBeenCalledWith(
+      "negocio_id",
+      "negocio-1",
+    );
+    expect(db.consultas("profesionales")[0].eq).toHaveBeenCalledWith(
+      "activo",
+      true,
+    );
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
+      expect.objectContaining({ profesional_id: P1 }),
+    ]);
+  });
+
+  it("Cualquiera asigna el primer profesional libre", async () => {
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: TURNO_BASE.fecha,
+          hora: "09:00",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: P1,
+        },
+      ],
+      error: null,
+    });
+    db.encolar("profesionales", { data: PROFESIONALES, error: null });
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno({ ok: false }, fd(TURNO_BASE));
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
+      expect.objectContaining({ profesional_id: P2 }),
+    ]);
+  });
+
+  it("si el profesional elegido ya tiene turno en ese horario → error sin insertar", async () => {
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: TURNO_BASE.fecha,
+          hora: "09:30",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: P1,
+        },
+      ],
+      error: null,
+    });
+    db.encolar("profesionales", { data: PROFESIONALES, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, profesional_id: P1 }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe(
+      "Ese profesional ya tiene un turno en ese horario.",
+    );
+    expect(db.consultas("turnos")).toHaveLength(1); // solo la lectura
+  });
+
+  it("un turno legacy sin asignar bloquea a todos (Cualquiera sin disponibilidad)", async () => {
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: TURNO_BASE.fecha,
+          hora: "09:30",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: null,
+        },
+      ],
+      error: null,
+    });
+    db.encolar("profesionales", { data: PROFESIONALES, error: null });
+
+    const result = await crearTurno({ ok: false }, fd(TURNO_BASE));
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("No hay disponibilidad para ese horario.");
   });
 });
 

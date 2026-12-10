@@ -9,6 +9,8 @@ import { requireOwner } from "@/lib/auth/dal";
 import { requireNegocio } from "@/lib/server/negocio";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 import { ConfigNegocio } from "@/features/config/components/ConfigNegocio";
+import { EquipoConfig } from "@/features/profesionales/components/EquipoConfig";
+import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 import { getConfigNegocioPorId } from "@/lib/server/negocio-config";
 
 export default async function ConfiguracionPage({
@@ -20,6 +22,7 @@ export default async function ConfiguracionPage({
   const negocio = await requireNegocio(slug);
   await requireOwner(negocio.id);
   const config = await getConfigNegocioPorId(negocio.id);
+  const profesionales = await getProfesionalesDeNegocio(negocio.id);
 
   return (
     <>
@@ -30,6 +33,11 @@ export default async function ConfiguracionPage({
         activa="configuracion"
       />
       <ConfigNegocio slug={slug} config={config} />
+      <EquipoConfig
+        slug={slug}
+        rubro={negocio.rubro}
+        profesionales={profesionales}
+      />
     </>
   );
 }

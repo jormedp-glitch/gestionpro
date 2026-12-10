@@ -123,6 +123,7 @@ export default async function PortalAlumnoPage({
       config={extra?.configPublica ?? null}
       cuenta={cuenta}
       claseHoy={extra?.claseHoy ?? null}
+      profesionalNombre={extra?.profesionalNombre ?? null}
     />
   );
 }

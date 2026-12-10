@@ -25,6 +25,7 @@ import type {
   GymRutina,
 } from "@/features/gym/data/gym";
 import type { Cobro } from "@/features/cobros/data/cobros";
+import type { Profesional } from "@/features/profesionales/data/profesionales";
 import { estadoPorVencimiento } from "@/lib/domain/cuotas";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
 import { mensajeCuotaVencida } from "@/lib/domain/mensajes";
@@ -83,6 +84,8 @@ export function GestionProfesor({
   cobros,
   hoy,
   progreso = [],
+  profesionales = [],
+  gruposDisponibles = [],
 }: {
   slug: string;
   alumnos: GymAlumno[];
@@ -94,6 +97,10 @@ export function GestionProfesor({
   hoy: string;
   /** Progreso resumido: permite prellenar el IMC al editar un alumno. */
   progreso?: GymProgresoResumen[];
+  /** Equipo del negocio (Ronda 5): profe a cargo y filtros. */
+  profesionales?: Profesional[];
+  /** Grupos/categorías ya usados (datalist + filtro). */
+  gruposDisponibles?: string[];
 }) {
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [seccion, setSeccion] = useState<Seccion>("alumnos");
@@ -101,6 +108,8 @@ export function GestionProfesor({
   const [filtroEstado, setFiltroEstado] = useState<
     "todos" | "activo" | "vence_pronto" | "vencido"
   >("todos");
+  const [filtroProfe, setFiltroProfe] = useState("todos");
+  const [filtroGrupo, setFiltroGrupo] = useState("todos");
   const [cobrarA, setCobrarA] = useState<GymAlumno | null>(null);
   const [editarAlumno, setEditarAlumno] = useState<GymAlumno | null>(null);
 
@@ -120,6 +129,11 @@ export function GestionProfesor({
   const nombrePorCliente = new Map(
     alumnos.map((a) => [a.cliente_id, a.cliente?.nombre ?? "Alumno"]),
   );
+  const profesActivos = profesionales.filter((p) => p.activo);
+  const nombreProfe = new Map(profesionales.map((p) => [p.id, p.nombre]));
+  // Filtro por profe solo con 2+ activos (con 0/1 no cambia nada).
+  const mostrarFiltroProfe = profesActivos.length >= 2;
+  const mostrarFiltroGrupo = gruposDisponibles.length > 0;
   const ultimosCobros = cobros.slice(0, 5);
   // Un alumno sin `vence` tiene su propio estado (gris), no "Al día".
   const estadoDe = (a: GymAlumno) =>
@@ -143,6 +157,12 @@ export function GestionProfesor({
   const alumnosFiltrados = alumnos
     .filter((a) => {
       if (filtroEstado !== "todos" && estadoDe(a) !== filtroEstado) {
+        return false;
+      }
+      if (filtroProfe !== "todos" && (a.profesional_id ?? "") !== filtroProfe) {
+        return false;
+      }
+      if (filtroGrupo !== "todos" && (a.grupo ?? "") !== filtroGrupo) {
         return false;
       }
       if (texto === "") return true;
@@ -284,6 +304,41 @@ export function GestionProfesor({
             className="mb-4"
           />
 
+          {(mostrarFiltroProfe || mostrarFiltroGrupo) && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {mostrarFiltroProfe && (
+                <select
+                  value={filtroProfe}
+                  onChange={(e) => setFiltroProfe(e.target.value)}
+                  aria-label="Filtrar por profe"
+                  className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <option value="todos">Todos los profes</option>
+                  {profesActivos.map((profe) => (
+                    <option key={profe.id} value={profe.id}>
+                      {profe.nombre}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {mostrarFiltroGrupo && (
+                <select
+                  value={filtroGrupo}
+                  onChange={(e) => setFiltroGrupo(e.target.value)}
+                  aria-label="Filtrar por grupo"
+                  className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <option value="todos">Todos los grupos</option>
+                  {gruposDisponibles.map((grupo) => (
+                    <option key={grupo} value={grupo}>
+                      {grupo}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
           {alumnosFiltrados.length === 0 ? (
             <EmptyState
               title={
@@ -306,6 +361,9 @@ export function GestionProfesor({
                 const estado = estadoDe(alumno);
                 const info = ETIQUETA_ESTADO[estado];
                 const asignacion = asignacionPorCliente.get(alumno.cliente_id);
+                const profeNombre = alumno.profesional_id
+                  ? (nombreProfe.get(alumno.profesional_id) ?? null)
+                  : null;
                 const rutina =
                   asignacion?.rutina ??
                   (asignacion
@@ -342,6 +400,13 @@ export function GestionProfesor({
                             cliente?.frecuencia_intervalo ?? null,
                           )}
                         </p>
+                        {(profeNombre || alumno.grupo) && (
+                          <p className="m-0 text-sm text-muted-foreground">
+                            {profeNombre ? `🧑‍🏫 ${profeNombre}` : ""}
+                            {profeNombre && alumno.grupo ? " · " : ""}
+                            {alumno.grupo ? `🏷️ ${alumno.grupo}` : ""}
+                          </p>
+                        )}
                         <p className="m-0 text-sm">
                           {rutina ? (
                             <>
@@ -484,6 +549,8 @@ export function GestionProfesor({
       {altaAlumno && (
         <AlumnoModal
           slug={slug}
+          profesionales={profesionales}
+          gruposDisponibles={gruposDisponibles}
           onClose={() => setAltaAlumno(false)}
           onToast={showToast}
         />
@@ -493,6 +560,8 @@ export function GestionProfesor({
         <AlumnoModal
           slug={slug}
           alumno={editarAlumno}
+          profesionales={profesionales}
+          gruposDisponibles={gruposDisponibles}
           ultimoPesoKg={
             ultimoPesoPorCliente.get(editarAlumno.cliente_id) ?? null
           }

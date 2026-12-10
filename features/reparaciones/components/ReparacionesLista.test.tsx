@@ -38,6 +38,7 @@ function equipo(
     fecha_ingreso: "2026-12-01T12:00:00Z",
     fecha_estimada_entrega: null,
     tecnico_asignado: null,
+    tecnico_id: null,
     presupuesto: null,
     presupuesto_aceptado: null,
     precio_final: null,
@@ -57,6 +58,7 @@ function renderLista(equipos: EquipoConCliente[], cobros: CobroEquipo[] = []) {
       servicios={[]}
       cobrosEquipo={cobros}
       hoy={HOY}
+      profesionales={[]}
     />,
   );
 }

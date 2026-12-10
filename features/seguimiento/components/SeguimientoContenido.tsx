@@ -257,6 +257,12 @@ export function SeguimientoContenido({
                 {equipo.numero_orden}
               </span>
             </p>
+
+            {extra?.tecnicoNombre && (
+              <p className="mt-1 text-sm opacity-85">
+                Te atiende: {extra.tecnicoNombre}
+              </p>
+            )}
           </div>
         </section>
 

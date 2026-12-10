@@ -53,6 +53,12 @@ const agregarAlumnoSchema = z.object({
   frecuencia_intervalo: enteroOpcional,
   // Vencimiento inicial; vacío = hoy + 1 período de la frecuencia elegida.
   vence: z.string().trim().optional(),
+  // Profe a cargo y grupo/categoría (Ronda 5). "" = sin asignar.
+  profesional_id: z.preprocess(
+    (valor) => (valor === "" || valor === null ? undefined : valor),
+    z.uuid().optional(),
+  ),
+  grupo: z.string().trim().max(60).optional(),
 });
 
 const actualizarAlumnoSchema = agregarAlumnoSchema.extend({
@@ -85,6 +91,23 @@ export async function agregarAlumno(
   const input = parsed.data;
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
+
+  // Profe a cargo (Ronda 5): si viene, debe pertenecer al negocio.
+  if (input.profesional_id) {
+    const { data: profe, error: errorProfe } = await supabase
+      .from("profesionales")
+      .select("id")
+      .eq("id", input.profesional_id)
+      .eq("negocio_id", negocio.id)
+      .maybeSingle();
+    if (errorProfe || !profe) {
+      console.error(
+        "[agregarAlumno] profesional:",
+        errorProfe?.message ?? "profe no encontrado",
+      );
+      return { ok: false, error: "El profe elegido no está disponible." };
+    }
+  }
 
   const unidad = (input.frecuencia_unidad ?? "mes") as FrecuenciaUnidad;
   const intervalo = input.frecuencia_intervalo ?? 1;
@@ -121,6 +144,8 @@ export async function agregarAlumno(
     notas: input.notas || null,
     altura_cm: input.altura_cm ?? null,
     fecha_nac: input.fecha_nac || null,
+    profesional_id: input.profesional_id ?? null,
+    grupo: input.grupo || null,
   });
   if (errorAlumno) {
     console.error("[agregarAlumno] gym_alumnos:", errorAlumno.message);
@@ -160,6 +185,23 @@ export async function actualizarAlumno(
 
   const unidad = (input.frecuencia_unidad ?? "mes") as FrecuenciaUnidad;
   const intervalo = input.frecuencia_intervalo ?? 1;
+
+  // Profe a cargo (Ronda 5): si viene, debe pertenecer al negocio.
+  if (input.profesional_id) {
+    const { data: profe, error: errorProfe } = await supabase
+      .from("profesionales")
+      .select("id")
+      .eq("id", input.profesional_id)
+      .eq("negocio_id", negocio.id)
+      .maybeSingle();
+    if (errorProfe || !profe) {
+      console.error(
+        "[actualizarAlumno] profesional:",
+        errorProfe?.message ?? "profe no encontrado",
+      );
+      return { ok: false, error: "El profe elegido no está disponible." };
+    }
+  }
 
   // Pre-chequeo (R2): sin ficha no se toca el cliente — evita una escritura
   // parcial que después no se puede deshacer.
@@ -207,6 +249,8 @@ export async function actualizarAlumno(
       notas: input.notas || null,
       altura_cm: input.altura_cm ?? null,
       fecha_nac: input.fecha_nac || null,
+      profesional_id: input.profesional_id ?? null,
+      grupo: input.grupo || null,
     })
     .eq("cliente_id", input.cliente_id)
     .eq("negocio_id", negocio.id)

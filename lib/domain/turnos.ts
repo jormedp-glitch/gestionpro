@@ -134,6 +134,8 @@ export interface TurnoOcupado {
   hora: string;
   duracion?: number | null;
   estado?: string | null;
+  /** Profesional asignado (Ronda 5). `null`/ausente = turno legacy sin asignar. */
+  profesional_id?: string | null;
 }
 
 /**
@@ -162,6 +164,105 @@ export function fechaConChoque(
     }
   }
   return null;
+}
+
+/** True si el turno existente se solapa con el candidato (sin cancelados ni el propio). */
+function solapaConCandidato(
+  candidato: { fecha: string; hora: string; duracion?: number | null },
+  turno: TurnoOcupado,
+  excluirId?: string,
+): boolean {
+  if (turno.fecha !== candidato.fecha) return false;
+  if (turno.estado === "cancelado") return false;
+  if (excluirId && turno.id === excluirId) return false;
+  const inicio = minutosDeHora(candidato.hora);
+  const inicioExistente = minutosDeHora(turno.hora);
+  if (inicio === null || inicioExistente === null) return false;
+  const fin = inicio + Math.max(1, Number(candidato.duracion ?? 60));
+  const finExistente =
+    inicioExistente + Math.max(1, Number(turno.duracion ?? 60));
+  return seSolapanHorarios(inicio, fin, inicioExistente, finExistente);
+}
+
+/**
+ * True si el profesional candidato está libre en ese horario. Un turno legacy
+ * sin profesional (`profesional_id` null/ausente) bloquea a TODOS: se agendó
+ * antes de repartir la agenda y sigue ocupando la franja completa.
+ */
+export function profesionalLibre(
+  candidato: { fecha: string; hora: string; duracion?: number | null },
+  existentes: ReadonlyArray<TurnoOcupado>,
+  profesionalId: string,
+  excluirId?: string,
+): boolean {
+  return !existentes.some((turno) => {
+    if (!solapaConCandidato(candidato, turno, excluirId)) return false;
+    const asignado = turno.profesional_id ?? null;
+    return asignado === null || asignado === profesionalId;
+  });
+}
+
+/** Primer profesional (en el orden recibido) libre en ese horario, o null. */
+export function primerProfesionalLibre(
+  profesionales: ReadonlyArray<{ id: string }>,
+  candidato: { fecha: string; hora: string; duracion?: number | null },
+  existentes: ReadonlyArray<TurnoOcupado>,
+  excluirId?: string,
+): string | null {
+  const libre = profesionales.find((profesional) =>
+    profesionalLibre(candidato, existentes, profesional.id, excluirId),
+  );
+  return libre ? libre.id : null;
+}
+
+/**
+ * Disponibilidad para un candidato. Sin profesionales configurados cae al
+ * comportamiento histórico (solo importa que no haya choque global). Con
+ * profesionales: si hay uno seleccionado se evalúa ese; si es "Cualquiera"
+ * alcanza con que alguno esté libre.
+ */
+export function hayDisponibilidad(
+  candidato: { fecha: string; hora: string; duracion?: number | null },
+  existentes: ReadonlyArray<TurnoOcupado>,
+  profesionales: ReadonlyArray<{ id: string }>,
+  seleccionado?: string | null,
+  excluirId?: string,
+): boolean {
+  if (profesionales.length === 0) {
+    return fechaConChoque(candidato, existentes, excluirId) === null;
+  }
+  if (seleccionado) {
+    return profesionalLibre(candidato, existentes, seleccionado, excluirId);
+  }
+  return profesionales.some((profesional) =>
+    profesionalLibre(candidato, existentes, profesional.id, excluirId),
+  );
+}
+
+/**
+ * Resuelve a quién asignar: el elegido si está libre y, si no, el primero libre.
+ * Sin profesionales configurados devuelve null (turno global legacy).
+ */
+export function asignarProfesional(
+  candidato: { fecha: string; hora: string; duracion?: number | null },
+  existentes: ReadonlyArray<TurnoOcupado>,
+  profesionales: ReadonlyArray<{ id: string }>,
+  seleccionado?: string | null,
+  excluirId?: string,
+): string | null {
+  if (profesionales.length === 0) return null;
+  if (
+    seleccionado &&
+    profesionalLibre(candidato, existentes, seleccionado, excluirId)
+  ) {
+    return seleccionado;
+  }
+  return primerProfesionalLibre(
+    profesionales,
+    candidato,
+    existentes,
+    excluirId,
+  );
 }
 
 /**

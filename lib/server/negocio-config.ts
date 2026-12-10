@@ -145,6 +145,8 @@ export interface PortalExtra {
   negocioNombre: string;
   cuenta: PortalCuentaToken | null;
   claseHoy: { hora: string } | null;
+  /** Nombre del profe asignado al alumno (solo nombre, campo seguro). */
+  profesionalNombre: string | null;
 }
 
 /**
@@ -161,11 +163,15 @@ export async function getPortalExtraPorToken(
     const supabase = admin();
     const { data: alumno, error: errorAlumno } = await supabase
       .from("gym_alumnos")
-      .select("negocio_id, cliente_id")
+      .select("negocio_id, cliente_id, profesional_id")
       .eq("portal_token", token)
       .maybeSingle();
     if (errorAlumno || !alumno) return null;
-    const filaAlumno = alumno as { negocio_id: string; cliente_id: string };
+    const filaAlumno = alumno as {
+      negocio_id: string;
+      cliente_id: string;
+      profesional_id: string | null;
+    };
 
     const { data: negocio, error: errorNegocio } = await supabase
       .from("negocios")
@@ -175,6 +181,20 @@ export async function getPortalExtraPorToken(
     if (errorNegocio || !negocio) return null;
     const filaNegocio = negocio as { id: string; nombre: string; slug: string };
     if (filaNegocio.slug !== slug) return null;
+
+    // El profe del alumno se resuelve recién después de validar token + slug.
+    // Solo se expone el NOMBRE (nunca teléfono ni notas).
+    let profesionalNombre: string | null = null;
+    if (filaAlumno.profesional_id) {
+      const { data: profesional } = await supabase
+        .from("profesionales")
+        .select("nombre")
+        .eq("id", filaAlumno.profesional_id)
+        .eq("negocio_id", filaNegocio.id)
+        .maybeSingle();
+      profesionalNombre =
+        (profesional as { nombre?: string } | null)?.nombre ?? null;
+    }
 
     const config = await getConfigNegocioPorId(filaNegocio.id);
 
@@ -217,6 +237,7 @@ export async function getPortalExtraPorToken(
       negocioNombre: filaNegocio.nombre,
       cuenta,
       claseHoy,
+      profesionalNombre,
     };
   } catch {
     return null;
@@ -231,6 +252,8 @@ interface EquipoToken {
   estado: string;
   presupuesto: number | null;
   precioFinal: number | null;
+  /** Nombre del técnico asignado (solo nombre, campo seguro). */
+  tecnicoNombre: string | null;
 }
 
 /**
@@ -248,7 +271,9 @@ async function buscarEquipoPorToken(
     const supabase = admin();
     const { data: equipo, error: errorEquipo } = await supabase
       .from("equipos")
-      .select("id, negocio_id, numero_orden, estado, presupuesto, precio_final")
+      .select(
+        "id, negocio_id, numero_orden, estado, presupuesto, precio_final, tecnico_id, tecnico_asignado",
+      )
       .eq("acceso_token", token)
       .eq("numero_orden", orden)
       .maybeSingle();
@@ -260,6 +285,8 @@ async function buscarEquipoPorToken(
       estado: string;
       presupuesto: number | null;
       precio_final: number | null;
+      tecnico_id: string | null;
+      tecnico_asignado: string | null;
     };
     // El orden de la URL debe ser el del equipo dueño del token.
     if (filaEquipo.numero_orden !== orden) return null;
@@ -274,6 +301,21 @@ async function buscarEquipoPorToken(
     // El negocio dueño del equipo debe tener el slug de la URL.
     if (filaNegocio.slug !== slug) return null;
 
+    // Técnico asignado: el FK manda; si no hay, cae al legacy `tecnico_asignado`.
+    let tecnicoNombre: string | null = null;
+    if (filaEquipo.tecnico_id) {
+      const { data: tecnico } = await supabase
+        .from("profesionales")
+        .select("nombre")
+        .eq("id", filaEquipo.tecnico_id)
+        .eq("negocio_id", filaNegocio.id)
+        .maybeSingle();
+      tecnicoNombre = (tecnico as { nombre?: string } | null)?.nombre ?? null;
+    } else {
+      const legado = filaEquipo.tecnico_asignado?.trim() ?? "";
+      tecnicoNombre = legado === "" ? null : legado;
+    }
+
     // Config tolerante: si la columna falta, seguimiento sigue funcionando.
     const config = await getConfigNegocioPorId(filaNegocio.id);
     return {
@@ -284,6 +326,7 @@ async function buscarEquipoPorToken(
       estado: filaEquipo.estado,
       presupuesto: filaEquipo.presupuesto,
       precioFinal: filaEquipo.precio_final,
+      tecnicoNombre,
     };
   } catch {
     return null;
@@ -305,6 +348,7 @@ export async function getDatosSeguimientoPorToken(
   negocioNombre: string;
   estado: string;
   cobros: Array<{ monto: number }>;
+  tecnicoNombre: string | null;
 } | null> {
   const equipo = await buscarEquipoPorToken(slug, orden, token);
   if (!equipo) return null;
@@ -323,6 +367,7 @@ export async function getDatosSeguimientoPorToken(
       negocioNombre: equipo.negocioNombre,
       estado: equipo.estado,
       cobros: (cobros ?? []) as Array<{ monto: number }>,
+      tecnicoNombre: equipo.tecnicoNombre,
     };
   } catch {
     return null;

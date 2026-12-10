@@ -74,6 +74,12 @@ const crearReparacionSchema = z.object({
   numero_serie: z.string().trim().optional(),
   accesorios: z.string().trim().optional(),
   tecnico_asignado: z.string().trim().optional(),
+  // Técnico del equipo (Ronda 5): "" = sin asignar. La action resuelve el
+  // nombre y mantiene `tecnico_asignado` en sync para los displays viejos.
+  tecnico_id: z.preprocess(
+    (valor) => (valor === "" || valor === null ? undefined : valor),
+    z.uuid().optional(),
+  ),
   fecha_estimada_entrega: z.string().trim().optional(),
   observaciones_internas: z.string().trim().optional(),
   // Servicio del catálogo (0011) + presupuesto inicial prefillado con su
@@ -147,6 +153,15 @@ const cobrarYEntregarSchema = z.object({
   comentario: z.string().trim().optional(),
 });
 
+const asignarTecnicoSchema = z.object({
+  slug: z.string().min(1),
+  equipo_id: z.string().min(1),
+  tecnico_id: z.preprocess(
+    (valor) => (valor === "" || valor === null ? undefined : valor),
+    z.uuid().optional(),
+  ),
+});
+
 /** Revalida las rutas del feature tras una mutación (R9). */
 function revalidarReparaciones(slug: string, equipoId?: string) {
   revalidatePath(`/${slug}/reparaciones`);
@@ -177,6 +192,28 @@ export async function crearReparacion(
   const input = parsed.data;
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
+
+  // Técnico del equipo (Ronda 5): si viene id, se valida contra el negocio y
+  // se espeja el nombre en `tecnico_asignado` (legacy) para los displays viejos.
+  let tecnicoId: string | null = null;
+  let tecnicoNombre = input.tecnico_asignado || null;
+  if (input.tecnico_id) {
+    const { data: tecnico, error: errorTecnico } = await supabase
+      .from("profesionales")
+      .select("nombre")
+      .eq("id", input.tecnico_id)
+      .eq("negocio_id", negocio.id)
+      .maybeSingle();
+    if (errorTecnico || !tecnico) {
+      console.error(
+        "[crearReparacion] tecnico:",
+        errorTecnico?.message ?? "técnico no encontrado",
+      );
+      return { ok: false, error: "El técnico elegido no está disponible." };
+    }
+    tecnicoId = input.tecnico_id;
+    tecnicoNombre = (tecnico as { nombre: string }).nombre;
+  }
 
   // 1. Cliente nuevo: se crea si viene nombre sin id (mismo comportamiento).
   let clienteId = input.cliente_id || null;
@@ -224,7 +261,8 @@ export async function crearReparacion(
       problema_reportado: input.problema_reportado,
       presupuesto: input.presupuesto ?? null,
       accesorios: input.accesorios || null,
-      tecnico_asignado: input.tecnico_asignado || null,
+      tecnico_id: tecnicoId,
+      tecnico_asignado: tecnicoNombre,
       fecha_estimada_entrega: input.fecha_estimada_entrega || null,
       observaciones_internas: input.observaciones_internas || null,
       estado: "recibido",
@@ -789,5 +827,53 @@ export async function entregarEquipo(
   }
 
   revalidarReparaciones(slug, equipoId);
+  return { ok: true };
+}
+
+/**
+ * Asigna (o quita) el técnico de una reparación (Ronda 5). Scopeado al negocio;
+ * mantiene `tecnico_asignado` en sync con el nombre para el legacy. `tecnico_id`
+ * vacío deja la reparación sin técnico.
+ */
+export async function asignarTecnico(
+  _prev: ActionResult,
+  formData: FormData,
+): Promise<ActionResult> {
+  const parsed = asignarTecnicoSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: "Datos inválidos." };
+  const { slug, equipo_id: equipoId, tecnico_id: tecnicoId } = parsed.data;
+  const negocio = await requireNegocio(slug);
+  const supabase = await createClient();
+
+  let nombre: string | null = null;
+  if (tecnicoId) {
+    const { data: tecnico, error: errorTecnico } = await supabase
+      .from("profesionales")
+      .select("nombre")
+      .eq("id", tecnicoId)
+      .eq("negocio_id", negocio.id)
+      .maybeSingle();
+    if (errorTecnico || !tecnico) {
+      console.error(
+        "[asignarTecnico] tecnico:",
+        errorTecnico?.message ?? "técnico no encontrado",
+      );
+      return { ok: false, error: "El técnico elegido no está disponible." };
+    }
+    nombre = (tecnico as { nombre: string }).nombre;
+  }
+
+  const { error } = await supabase
+    .from("equipos")
+    .update({ tecnico_id: tecnicoId ?? null, tecnico_asignado: nombre })
+    .eq("id", equipoId)
+    .eq("negocio_id", negocio.id);
+  if (error) {
+    console.error("[asignarTecnico] update:", error.message);
+    return { ok: false, error: "No se pudo asignar el técnico." };
+  }
+
+  revalidatePath(`/${slug}/reparaciones`);
+  revalidatePath(`/${slug}/reparaciones/${equipoId}`);
   return { ok: true };
 }

@@ -23,6 +23,7 @@ import { Button } from "@/lib/ui/button";
 import { Input } from "@/lib/ui/input";
 import type { ClienteOpcion } from "@/features/reparaciones/data/reparaciones";
 import type { Servicio } from "@/features/servicios/data/servicios";
+import type { Profesional } from "@/features/profesionales/data/profesionales";
 
 interface FormularioReparacion {
   cliente_id: string;
@@ -37,6 +38,7 @@ interface FormularioReparacion {
   problema_reportado: string;
   accesorios: string;
   tecnico_asignado: string;
+  tecnico_id: string;
   fecha_estimada_entrega: string;
   observaciones_internas: string;
 }
@@ -54,6 +56,7 @@ const FORM_INICIAL: FormularioReparacion = {
   problema_reportado: "",
   accesorios: "",
   tecnico_asignado: "",
+  tecnico_id: "",
   fecha_estimada_entrega: "",
   observaciones_internas: "",
 };
@@ -63,11 +66,14 @@ export function NuevaReparacionForm({
   clientes,
   categorias,
   servicios,
+  profesionales,
 }: {
   slug: string;
   clientes: ClienteOpcion[];
   categorias: readonly string[];
   servicios: Servicio[];
+  /** Equipo del negocio (Ronda 5): selector de técnico. */
+  profesionales: Profesional[];
 }) {
   const router = useRouter();
   const [state, formAction, pending] = useActionState(crearReparacion, {
@@ -431,14 +437,33 @@ export function NuevaReparacionForm({
               >
                 Técnico asignado
               </label>
-              <Input
-                type="text"
-                name="tecnico_asignado"
-                id="tecnico-asignado"
-                placeholder="Opcional"
-                value={form.tecnico_asignado}
-                onChange={(e) => setCampo("tecnico_asignado", e.target.value)}
-              />
+              {profesionales.length > 0 ? (
+                <select
+                  name="tecnico_id"
+                  id="tecnico-asignado"
+                  value={form.tecnico_id}
+                  onChange={(e) => setCampo("tecnico_id", e.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <option value="">Sin asignar</option>
+                  {profesionales
+                    .filter((p) => p.activo)
+                    .map((profesional) => (
+                      <option key={profesional.id} value={profesional.id}>
+                        {profesional.nombre}
+                      </option>
+                    ))}
+                </select>
+              ) : (
+                <Input
+                  type="text"
+                  name="tecnico_asignado"
+                  id="tecnico-asignado"
+                  placeholder="Opcional"
+                  value={form.tecnico_asignado}
+                  onChange={(e) => setCampo("tecnico_asignado", e.target.value)}
+                />
+              )}
             </div>
 
             <div>

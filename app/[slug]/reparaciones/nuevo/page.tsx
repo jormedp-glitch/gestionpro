@@ -11,6 +11,7 @@ import {
 } from "@/features/reparaciones/data/reparaciones";
 import { NuevaReparacionForm } from "@/features/reparaciones/components/NuevaReparacionForm";
 import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
+import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 import { getSessionUser, isOwner } from "@/lib/auth/dal";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 
@@ -21,9 +22,10 @@ export default async function NuevaReparacionPage({
 }) {
   const { slug } = await params;
   const negocio = await requireNegocio(slug);
-  const [clientes, servicios] = await Promise.all([
+  const [clientes, servicios, profesionales] = await Promise.all([
     getClientesDeNegocio(negocio.id),
     getServiciosDeNegocio(negocio.id),
+    getProfesionalesDeNegocio(negocio.id),
   ]);
 
   // Issue #183: misma navegación que el resto de la sección Reparaciones
@@ -44,6 +46,7 @@ export default async function NuevaReparacionPage({
         clientes={clientes}
         categorias={CATEGORIAS_EQUIPO}
         servicios={servicios}
+        profesionales={profesionales}
       />
     </>
   );

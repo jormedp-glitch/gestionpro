@@ -15,6 +15,7 @@ import {
 } from "@/features/reparaciones/data/reparaciones";
 import { DetalleReparacion } from "@/features/reparaciones/components/DetalleReparacion";
 import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
+import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 
 export default async function DetalleReparacionPage({
   params,
@@ -26,10 +27,11 @@ export default async function DetalleReparacionPage({
   if (id === "nuevo") redirect(`/${slug}/reparaciones/nuevo`);
 
   const negocio = await requireNegocio(slug);
-  const [{ equipo, historial, repuestos, cobros }, servicios] =
+  const [{ equipo, historial, repuestos, cobros }, servicios, profesionales] =
     await Promise.all([
       getEquipoDetalle(negocio.id, id),
       getServiciosDeNegocio(negocio.id),
+      getProfesionalesDeNegocio(negocio.id),
     ]);
   if (!equipo) notFound();
 
@@ -54,6 +56,7 @@ export default async function DetalleReparacionPage({
         repuestos={repuestos}
         cobros={cobros}
         servicios={servicios}
+        profesionales={profesionales}
       />
     </>
   );

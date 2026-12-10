@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/features/reparaciones/actions/reparaciones", () => ({
   agregarRepuesto: vi.fn(),
+  asignarTecnico: vi.fn(),
   cobrarYEntregar: vi.fn(),
   eliminarRepuesto: vi.fn(),
   entregarEquipo: vi.fn(),
@@ -75,6 +76,7 @@ const EQUIPO: EquipoConCliente = {
   fecha_estimada_entrega: null,
   estado: "en_reparacion",
   tecnico_asignado: null,
+  tecnico_id: null,
   presupuesto: null,
   presupuesto_aceptado: null,
   precio_final: null,
@@ -100,6 +102,7 @@ function renderDetalle(
       repuestos={[]}
       cobros={cobros}
       servicios={[]}
+      profesionales={[]}
     />,
   );
 }
@@ -116,6 +119,7 @@ describe("DetalleReparacion (#180: agendar turno desde la reparación)", () => {
         repuestos={[]}
         cobros={[]}
         servicios={[]}
+        profesionales={[]}
       />,
     );
 

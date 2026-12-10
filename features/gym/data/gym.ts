@@ -25,6 +25,10 @@ export interface GymAlumno {
   fecha_nac: string | null;
   portal_token: string;
   codigo_acceso: string | null;
+  /** Profe a cargo (Ronda 5). `profesional_id` null = sin asignar. */
+  profesional_id: string | null;
+  /** Grupo / categoría libre del alumno (Ronda 5). */
+  grupo: string | null;
   created_at: string;
   cliente: {
     nombre: string;

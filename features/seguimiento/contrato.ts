@@ -35,4 +35,6 @@ export interface SeguimientoExtra {
   negocioNombre: string;
   estado: string;
   cobros: Array<{ monto: number }>;
+  /** Nombre del técnico asignado (solo nombre, campo seguro). */
+  tecnicoNombre: string | null;
 }

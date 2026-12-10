@@ -18,6 +18,7 @@ import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import {
   agregarRepuesto,
+  asignarTecnico,
   eliminarRepuesto,
   entregarEquipo,
   guardarPresupuesto,
@@ -59,6 +60,7 @@ import type {
 } from "@/features/reparaciones/data/reparaciones";
 import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Servicio } from "@/features/servicios/data/servicios";
+import type { Profesional } from "@/features/profesionales/data/profesionales";
 
 export function DetalleReparacion({
   slug,
@@ -68,6 +70,7 @@ export function DetalleReparacion({
   repuestos,
   cobros,
   servicios,
+  profesionales,
 }: {
   slug: string;
   rubro: string;
@@ -78,11 +81,18 @@ export function DetalleReparacion({
   cobros: Cobro[];
   /** Catálogo del taller (prefill del precio y nombre del servicio). */
   servicios: Servicio[];
+  /** Equipo del negocio (Ronda 5): mostrar/asignar técnico. */
+  profesionales: Profesional[];
 }) {
   const router = useRouter();
   const servicio = equipo.servicio_id
     ? servicios.find((s) => s.id === equipo.servicio_id)
     : undefined;
+  const tecnicosActivos = profesionales.filter((p) => p.activo);
+  const tecnicoNombre = equipo.tecnico_id
+    ? (profesionales.find((p) => p.id === equipo.tecnico_id)?.nombre ??
+      equipo.tecnico_asignado)
+    : equipo.tecnico_asignado;
 
   // Toast del aviso "Turno creado" al agendar desde la reparación (#180).
   const showToast = useCallback(
@@ -100,6 +110,12 @@ export function DetalleReparacion({
     agregarRepuesto,
     { ok: false } as ActionResult,
   );
+  // Asignación de técnico (Ronda 5): form chico dentro de la tarjeta Equipo.
+  const [asignarState, asignarAction, asignarPending] = useActionState(
+    asignarTecnico,
+    { ok: false } as ActionResult,
+  );
+  const asignarManejado = useRef(false);
 
   const [cobroModo, setCobroModo] = useState<
     "cobro" | "entregar" | "revision" | null
@@ -149,6 +165,16 @@ export function DetalleReparacion({
     entregaManejada.current = true;
     showToast("Equipo entregado ✓");
   }, [entregadoState, showToast]);
+
+  useEffect(() => {
+    if (!asignarState.ok) {
+      asignarManejado.current = false;
+      return;
+    }
+    if (asignarManejado.current) return;
+    asignarManejado.current = true;
+    showToast("Técnico actualizado ✓");
+  }, [asignarState, showToast]);
 
   const { pagado, saldo } = calcularSaldoReparacion({
     presupuesto: equipo.presupuesto,
@@ -317,10 +343,10 @@ export function DetalleReparacion({
               <span>{equipo.accesorios}</span>
             </>
           )}
-          {equipo.tecnico_asignado && (
+          {tecnicoNombre && (
             <>
               <span className="text-muted-foreground">Técnico</span>
-              <span>{equipo.tecnico_asignado}</span>
+              <span>{tecnicoNombre}</span>
             </>
           )}
           <span className="text-muted-foreground">Ingreso</span>
@@ -332,6 +358,50 @@ export function DetalleReparacion({
             </>
           )}
         </div>
+        {tecnicosActivos.length > 0 && (
+          <form
+            action={asignarAction}
+            className="mt-3 flex flex-wrap items-end gap-2 border-t border-border/60 pt-3"
+          >
+            <input type="hidden" name="slug" value={slug} />
+            <input type="hidden" name="equipo_id" value={equipo.id} />
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="detalle-tecnico"
+                className="text-xs text-muted-foreground"
+              >
+                Asignar técnico
+              </label>
+              <select
+                id="detalle-tecnico"
+                name="tecnico_id"
+                key={equipo.tecnico_id ?? "sin-tecnico"}
+                defaultValue={equipo.tecnico_id ?? ""}
+                aria-label="Asignar técnico"
+                className="rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="">Sin asignar</option>
+                {tecnicosActivos.map((profesional) => (
+                  <option key={profesional.id} value={profesional.id}>
+                    {profesional.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={asignarPending}
+              className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent/10 hover:text-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              {asignarPending ? "Guardando..." : "Asignar"}
+            </button>
+            {!asignarState.ok && asignarState.error && (
+              <p className="m-0 text-xs text-red-600 dark:text-red-400">
+                {asignarState.error}
+              </p>
+            )}
+          </form>
+        )}
         <div className="mt-3 border-t border-border/60 pt-3">
           <p className="mb-1 text-xs text-muted-foreground">
             Problema reportado

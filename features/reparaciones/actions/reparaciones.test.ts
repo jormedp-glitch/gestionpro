@@ -8,16 +8,16 @@
 
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
-const { mockFrom, mockRequireMembership, mockRevalidatePath } = vi.hoisted(
-  () => ({
+const { mockFrom, mockRequireMembership, mockRevalidatePath, mockRpc } =
+  vi.hoisted(() => ({
     mockFrom: vi.fn(),
     mockRequireMembership: vi.fn(),
     mockRevalidatePath: vi.fn(),
-  }),
-);
+    mockRpc: vi.fn(),
+  }));
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: vi.fn().mockResolvedValue({ from: mockFrom }),
+  createClient: vi.fn().mockResolvedValue({ from: mockFrom, rpc: mockRpc }),
 }));
 
 vi.mock("@/lib/auth/dal", () => ({
@@ -33,8 +33,10 @@ import {
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
 import {
+  asignarTecnico,
   cambiarEstado,
   cobrarYEntregar,
+  crearReparacion,
   entregarEquipo,
   guardarPresupuesto,
   registrarCobroReparacion,
@@ -86,6 +88,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-09-25T12:00:00.000Z") });
   db = prepararMockSupabase(mockFrom);
   mockRequireMembership.mockResolvedValue(undefined);
+  mockRpc.mockResolvedValue({ data: "0001", error: null });
 });
 
 afterEach(() => {
@@ -582,5 +585,97 @@ describe("cambiarEstado · no es un bypass de la entrega", () => {
     // Ni siquiera se llegó a leer el equipo / actualizar.
     expect(db.consultas("equipos")).toHaveLength(0);
     expect(db.consultas("negocios")).toHaveLength(0);
+  });
+});
+
+describe("crearReparacion · técnico (Ronda 5)", () => {
+  const TEC_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+  it("inserta tecnico_id y espeja el nombre en tecnico_asignado (scopeado)", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("profesionales", {
+      data: { nombre: "Ciro Técnico" },
+      error: null,
+    });
+    db.encolar("equipos", {
+      data: { id: "equipo-1", acceso_token: "tok" },
+      error: null,
+    });
+    db.encolar("reparaciones_historial", { data: null, error: null });
+
+    const result = await crearReparacion(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        categoria: "Notebook",
+        problema_reportado: "No enciende",
+        tecnico_id: TEC_ID,
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("profesionales")[0].eq).toHaveBeenCalledWith(
+      "id",
+      TEC_ID,
+    );
+    expect(db.consultas("profesionales")[0].eq).toHaveBeenCalledWith(
+      "negocio_id",
+      "negocio-1",
+    );
+    expect(db.consultas("equipos")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        negocio_id: "negocio-1",
+        tecnico_id: TEC_ID,
+        tecnico_asignado: "Ciro Técnico",
+      }),
+    );
+  });
+});
+
+describe("asignarTecnico · Ronda 5", () => {
+  const TEC_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+  it("actualiza tecnico_id + nombre, scopeado al negocio", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("profesionales", { data: { nombre: "Ciro" }, error: null });
+    db.encolar("equipos", { data: null, error: null });
+
+    const result = await asignarTecnico(
+      { ok: false },
+      fd({
+        slug: "taller-test",
+        equipo_id: "equipo-1",
+        tecnico_id: TEC_ID,
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    const consulta = db.consultas("equipos")[0];
+    expect(consulta.update).toHaveBeenCalledWith({
+      tecnico_id: TEC_ID,
+      tecnico_asignado: "Ciro",
+    });
+    expect(consulta.eq).toHaveBeenCalledWith("id", "equipo-1");
+    expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
+    expect(mockRevalidatePath).toHaveBeenCalledWith(
+      "/taller-test/reparaciones/equipo-1",
+    );
+  });
+
+  it("sin tecnico_id limpia la asignación sin consultar profesionales", async () => {
+    db.encolar("negocios", { data: NEGOCIO, error: null });
+    db.encolar("equipos", { data: null, error: null });
+
+    const result = await asignarTecnico(
+      { ok: false },
+      fd({ slug: "taller-test", equipo_id: "equipo-1", tecnico_id: "" }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("profesionales")).toHaveLength(0);
+    expect(db.consultas("equipos")[0].update).toHaveBeenCalledWith({
+      tecnico_id: null,
+      tecnico_asignado: null,
+    });
   });
 });
