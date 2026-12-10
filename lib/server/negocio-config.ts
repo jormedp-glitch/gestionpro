@@ -147,6 +147,10 @@ export interface PortalExtra {
   claseHoy: { hora: string } | null;
   /** Nombre del profe asignado al alumno (solo nombre, campo seguro). */
   profesionalNombre: string | null;
+  /** Foto del profe asignado (solo URL, campo seguro). */
+  profesionalFotoUrl: string | null;
+  /** Video-mensaje del profe para el alumno (solo URL, campo seguro). */
+  mensajeVideoUrl: string | null;
 }
 
 /**
@@ -183,17 +187,45 @@ export async function getPortalExtraPorToken(
     if (filaNegocio.slug !== slug) return null;
 
     // El profe del alumno se resuelve recién después de validar token + slug.
-    // Solo se expone el NOMBRE (nunca teléfono ni notas).
+    // Solo se expone el NOMBRE y la FOTO (nunca teléfono ni notas).
     let profesionalNombre: string | null = null;
+    let profesionalFotoUrl: string | null = null;
     if (filaAlumno.profesional_id) {
       const { data: profesional } = await supabase
         .from("profesionales")
-        .select("nombre")
+        .select("nombre, foto_url")
         .eq("id", filaAlumno.profesional_id)
         .eq("negocio_id", filaNegocio.id)
         .maybeSingle();
-      profesionalNombre =
-        (profesional as { nombre?: string } | null)?.nombre ?? null;
+      const filaProfe = profesional as {
+        nombre?: string;
+        foto_url?: string | null;
+      } | null;
+      profesionalNombre = filaProfe?.nombre ?? null;
+      profesionalFotoUrl = filaProfe?.foto_url ?? null;
+    }
+
+    // Video-mensaje del profe para el alumno. Best-effort: si la columna
+    // todavía no existe (SQL pendiente), el portal sigue sin el bloque.
+    let mensajeVideoUrl: string | null = null;
+    try {
+      const { data: video, error: errorVideo } = await supabase
+        .from("gym_alumnos")
+        .select("mensaje_video_url")
+        .eq("portal_token", token)
+        .maybeSingle();
+      if (errorVideo) {
+        console.error(
+          "[getPortalExtraPorToken] mensaje_video_url:",
+          errorVideo.message,
+        );
+      } else {
+        mensajeVideoUrl =
+          (video as { mensaje_video_url?: string | null } | null)
+            ?.mensaje_video_url ?? null;
+      }
+    } catch {
+      mensajeVideoUrl = null;
     }
 
     const config = await getConfigNegocioPorId(filaNegocio.id);
@@ -238,6 +270,89 @@ export async function getPortalExtraPorToken(
       cuenta,
       claseHoy,
       profesionalNombre,
+      profesionalFotoUrl,
+      mensajeVideoUrl,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface TurnoPublicoToken {
+  negocioNombre: string;
+  profesionalNombre: string | null;
+  profesionalFotoUrl: string | null;
+  servicio: string;
+  fecha: string;
+  hora: string;
+  direccion: string | null;
+  whatsapp: string | null;
+}
+
+/**
+ * Datos públicos de un turno validados por token + slug. Solo expone campos
+ * seguros (nombre del negocio/profe, servicio, fecha/hora, dirección y
+ * WhatsApp del NEGOCIO). Nunca el teléfono del cliente ni notas. Un turno
+ * cancelado o de otro negocio devuelve null (link no disponible).
+ */
+export async function getTurnoPorToken(
+  slug: string,
+  token: string,
+): Promise<TurnoPublicoToken | null> {
+  try {
+    const supabase = admin();
+    const { data: turno, error: errorTurno } = await supabase
+      .from("turnos")
+      .select("negocio_id, servicio, fecha, hora, estado, profesional_id")
+      .eq("acceso_token", token)
+      .maybeSingle();
+    if (errorTurno || !turno) return null;
+    const filaTurno = turno as {
+      negocio_id: string;
+      servicio: string | null;
+      fecha: string;
+      hora: string;
+      estado: string | null;
+      profesional_id: string | null;
+    };
+    if (filaTurno.estado === "cancelado") return null;
+
+    const { data: negocio, error: errorNegocio } = await supabase
+      .from("negocios")
+      .select("id, nombre, slug")
+      .eq("id", filaTurno.negocio_id)
+      .maybeSingle();
+    if (errorNegocio || !negocio) return null;
+    const filaNegocio = negocio as { id: string; nombre: string; slug: string };
+    if (filaNegocio.slug !== slug) return null;
+
+    let profesionalNombre: string | null = null;
+    let profesionalFotoUrl: string | null = null;
+    if (filaTurno.profesional_id) {
+      const { data: profesional } = await supabase
+        .from("profesionales")
+        .select("nombre, foto_url")
+        .eq("id", filaTurno.profesional_id)
+        .eq("negocio_id", filaNegocio.id)
+        .maybeSingle();
+      const filaProfe = profesional as {
+        nombre?: string;
+        foto_url?: string | null;
+      } | null;
+      profesionalNombre = filaProfe?.nombre ?? null;
+      profesionalFotoUrl = filaProfe?.foto_url ?? null;
+    }
+
+    const config = await getConfigNegocioPorId(filaNegocio.id);
+    return {
+      negocioNombre: filaNegocio.nombre,
+      profesionalNombre,
+      profesionalFotoUrl,
+      servicio: filaTurno.servicio ?? "",
+      fecha: filaTurno.fecha,
+      hora: filaTurno.hora,
+      direccion: config?.direccion?.trim() || null,
+      whatsapp: config?.whatsapp?.trim() || null,
     };
   } catch {
     return null;
@@ -254,6 +369,8 @@ interface EquipoToken {
   precioFinal: number | null;
   /** Nombre del técnico asignado (solo nombre, campo seguro). */
   tecnicoNombre: string | null;
+  /** Foto del técnico asignado (solo URL, campo seguro). */
+  tecnicoFotoUrl: string | null;
 }
 
 /**
@@ -303,14 +420,20 @@ async function buscarEquipoPorToken(
 
     // Técnico asignado: el FK manda; si no hay, cae al legacy `tecnico_asignado`.
     let tecnicoNombre: string | null = null;
+    let tecnicoFotoUrl: string | null = null;
     if (filaEquipo.tecnico_id) {
       const { data: tecnico } = await supabase
         .from("profesionales")
-        .select("nombre")
+        .select("nombre, foto_url")
         .eq("id", filaEquipo.tecnico_id)
         .eq("negocio_id", filaNegocio.id)
         .maybeSingle();
-      tecnicoNombre = (tecnico as { nombre?: string } | null)?.nombre ?? null;
+      const filaTecnico = tecnico as {
+        nombre?: string;
+        foto_url?: string | null;
+      } | null;
+      tecnicoNombre = filaTecnico?.nombre ?? null;
+      tecnicoFotoUrl = filaTecnico?.foto_url ?? null;
     } else {
       const legado = filaEquipo.tecnico_asignado?.trim() ?? "";
       tecnicoNombre = legado === "" ? null : legado;
@@ -327,6 +450,7 @@ async function buscarEquipoPorToken(
       presupuesto: filaEquipo.presupuesto,
       precioFinal: filaEquipo.precio_final,
       tecnicoNombre,
+      tecnicoFotoUrl,
     };
   } catch {
     return null;
@@ -334,10 +458,35 @@ async function buscarEquipoPorToken(
 }
 
 /**
- * Datos extra del seguimiento público (cobros + config), validados por
- * token + slug + orden. Devuelve null SOLO cuando el acceso no es válido (para
- * que la página muestre "Enlace no válido"); un error al leer cobros degrada a
- * lista vacía en vez de ocultar un enlace legítimo.
+ * Fotos públicas del equipo (`url` + `tipo`). Solo campos seguros: nunca
+ * teléfonos, notas ni ids internos. Un error degrada a lista vacía.
+ */
+async function getFotosPublicas(
+  negocioId: string,
+  equipoId: string,
+): Promise<Array<{ url: string; tipo: string }>> {
+  try {
+    const { data, error } = await admin()
+      .from("equipo_fotos")
+      .select("url, tipo")
+      .eq("negocio_id", negocioId)
+      .eq("equipo_id", equipoId)
+      .order("created_at", { ascending: true });
+    if (error) {
+      console.error("[getFotosPublicas]", error.message);
+      return [];
+    }
+    return (data ?? []) as Array<{ url: string; tipo: string }>;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Datos extra del seguimiento público (cobros + config + técnico + fotos),
+ * validados por token + slug + orden. Devuelve null SOLO cuando el acceso no es
+ * válido (para que la página muestre "Enlace no válido"); un error al leer
+ * cobros o fotos degrada a lista vacía en vez de ocultar un enlace legítimo.
  */
 export async function getDatosSeguimientoPorToken(
   slug: string,
@@ -348,7 +497,12 @@ export async function getDatosSeguimientoPorToken(
   negocioNombre: string;
   estado: string;
   cobros: Array<{ monto: number }>;
+  /** Nombre del técnico (solo nombre, campo seguro). */
   tecnicoNombre: string | null;
+  /** Foto del técnico (solo URL, campo seguro). */
+  tecnicoFotoUrl: string | null;
+  /** Fotos del equipo público (solo url + tipo). */
+  fotos: Array<{ url: string; tipo: string }>;
 } | null> {
   const equipo = await buscarEquipoPorToken(slug, orden, token);
   if (!equipo) return null;
@@ -362,12 +516,15 @@ export async function getDatosSeguimientoPorToken(
     if (error) {
       console.error("[getDatosSeguimientoPorToken] cobros:", error.message);
     }
+    const fotos = await getFotosPublicas(equipo.negocioId, equipo.equipoId);
     return {
       configPublica: getConfigPublica(equipo.config),
       negocioNombre: equipo.negocioNombre,
       estado: equipo.estado,
       cobros: (cobros ?? []) as Array<{ monto: number }>,
       tecnicoNombre: equipo.tecnicoNombre,
+      tecnicoFotoUrl: equipo.tecnicoFotoUrl,
+      fotos,
     };
   } catch {
     return null;

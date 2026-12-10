@@ -24,6 +24,7 @@ import {
   getConfigPublicaPorTokenPortal,
   getDatosSeguimientoPorToken,
   getPortalExtraPorToken,
+  getTurnoPorToken,
 } from "./negocio-config";
 
 const TOKEN = "11111111-1111-4111-8111-111111111111";
@@ -72,6 +73,7 @@ describe("getDatosSeguimientoPorToken — slug + orden", () => {
     db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
     db.encolar("negocios", { data: { config: null }, error: null });
     db.encolar("cobros", { data: [], error: null });
+    db.encolar("equipo_fotos", { data: [], error: null });
 
     const resultado = await getDatosSeguimientoPorToken(
       "cirowhite",
@@ -85,7 +87,43 @@ describe("getDatosSeguimientoPorToken — slug + orden", () => {
       estado: "recibido",
       cobros: [],
       tecnicoNombre: null,
+      tecnicoFotoUrl: null,
+      fotos: [],
     });
+  });
+
+  it("fotos del equipo → solo url + tipo (sin teléfonos ni notas)", async () => {
+    db.encolar("equipos", { data: equipoFila(), error: null });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("negocios", { data: { config: null }, error: null });
+    db.encolar("cobros", { data: [], error: null });
+    db.encolar("equipo_fotos", {
+      data: [
+        { url: "https://cdn.test/ingreso.jpg", tipo: "ingreso" },
+        { url: "https://cdn.test/reparado.jpg", tipo: "reparado" },
+      ],
+      error: null,
+    });
+
+    const resultado = await getDatosSeguimientoPorToken(
+      "cirowhite",
+      "0008",
+      TOKEN,
+    );
+
+    expect(resultado).not.toBeNull();
+    expect(resultado?.fotos).toEqual([
+      { url: "https://cdn.test/ingreso.jpg", tipo: "ingreso" },
+      { url: "https://cdn.test/reparado.jpg", tipo: "reparado" },
+    ]);
+    // Solo campos seguros: nada de teléfono ni notas internas.
+    expect(resultado).not.toHaveProperty("telefono");
+    expect(resultado).not.toHaveProperty("observaciones_internas");
+    expect(JSON.stringify(resultado)).not.toContain("telefono");
+    expect(JSON.stringify(resultado)).not.toContain("observaciones");
+    const consultaFotos = db.consultas("equipo_fotos")[0];
+    expect(consultaFotos.eq).toHaveBeenCalledWith("negocio_id", "neg-ciro");
+    expect(consultaFotos.eq).toHaveBeenCalledWith("equipo_id", "eq-1");
   });
 
   it("técnico por FK → tecnicoNombre sale de profesionales (mismo negocio)", async () => {
@@ -96,10 +134,11 @@ describe("getDatosSeguimientoPorToken — slug + orden", () => {
     db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
     db.encolar("negocios", { data: { config: null }, error: null });
     db.encolar("profesionales", {
-      data: { nombre: "Ciro Técnico" },
+      data: { nombre: "Ciro Técnico", foto_url: "https://cdn.test/tec.jpg" },
       error: null,
     });
     db.encolar("cobros", { data: [], error: null });
+    db.encolar("equipo_fotos", { data: [], error: null });
 
     const resultado = await getDatosSeguimientoPorToken(
       "cirowhite",
@@ -108,6 +147,7 @@ describe("getDatosSeguimientoPorToken — slug + orden", () => {
     );
 
     expect(resultado?.tecnicoNombre).toBe("Ciro Técnico");
+    expect(resultado?.tecnicoFotoUrl).toBe("https://cdn.test/tec.jpg");
     const consulta = db.consultas("profesionales")[0];
     expect(consulta.eq).toHaveBeenCalledWith("id", "prof-1");
     expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "neg-ciro");
@@ -121,6 +161,7 @@ describe("getDatosSeguimientoPorToken — slug + orden", () => {
     db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
     db.encolar("negocios", { data: { config: null }, error: null });
     db.encolar("cobros", { data: [], error: null });
+    db.encolar("equipo_fotos", { data: [], error: null });
 
     const resultado = await getDatosSeguimientoPorToken(
       "cirowhite",
@@ -129,6 +170,7 @@ describe("getDatosSeguimientoPorToken — slug + orden", () => {
     );
 
     expect(resultado?.tecnicoNombre).toBe("Luis");
+    expect(resultado?.tecnicoFotoUrl).toBeNull();
     expect(db.consultas("profesionales")).toHaveLength(0);
   });
 
@@ -224,6 +266,11 @@ describe("getPortalExtraPorToken — slug", () => {
       data: { negocio_id: "neg-prof", cliente_id: "cli-1" },
       error: null,
     });
+    // Best-effort del video-mensaje (segunda lectura de gym_alumnos).
+    db.encolar("gym_alumnos", {
+      data: { mensaje_video_url: null },
+      error: null,
+    });
     db.encolar("negocios", { data: NEGOCIO_PROFE, error: null });
     db.encolar("negocios", { data: { config: null }, error: null });
     db.encolar("clientes", {
@@ -250,10 +297,12 @@ describe("getPortalExtraPorToken — slug", () => {
       },
       claseHoy: null,
       profesionalNombre: null,
+      profesionalFotoUrl: null,
+      mensajeVideoUrl: null,
     });
   });
 
-  it("con profe asignado → profesionalNombre sale de profesionales (mismo negocio)", async () => {
+  it("con profe asignado → nombre y foto salen de profesionales (mismo negocio)", async () => {
     db.encolar("gym_alumnos", {
       data: {
         negocio_id: "neg-prof",
@@ -262,10 +311,14 @@ describe("getPortalExtraPorToken — slug", () => {
       },
       error: null,
     });
+    db.encolar("gym_alumnos", {
+      data: { mensaje_video_url: "https://cdn.test/mensaje.mp4" },
+      error: null,
+    });
     db.encolar("negocios", { data: NEGOCIO_PROFE, error: null });
     db.encolar("negocios", { data: { config: null }, error: null });
     db.encolar("profesionales", {
-      data: { nombre: "Profe Ana" },
+      data: { nombre: "Profe Ana", foto_url: "https://cdn.test/ana.jpg" },
       error: null,
     });
     db.encolar("clientes", {
@@ -282,6 +335,8 @@ describe("getPortalExtraPorToken — slug", () => {
     const resultado = await getPortalExtraPorToken("qa-profesor", TOKEN);
 
     expect(resultado?.profesionalNombre).toBe("Profe Ana");
+    expect(resultado?.profesionalFotoUrl).toBe("https://cdn.test/ana.jpg");
+    expect(resultado?.mensajeVideoUrl).toBe("https://cdn.test/mensaje.mp4");
     const consulta = db.consultas("profesionales")[0];
     expect(consulta.eq).toHaveBeenCalledWith("id", "prof-1");
     expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "neg-prof");
@@ -303,6 +358,83 @@ describe("getPortalExtraPorToken — slug", () => {
     db.encolar("gym_alumnos", { data: null, error: null });
 
     const resultado = await getPortalExtraPorToken("qa-profesor", TOKEN);
+
+    expect(resultado).toBeNull();
+  });
+});
+
+describe("getTurnoPorToken — token + slug", () => {
+  function turnoFila(over: Record<string, unknown> = {}) {
+    return {
+      negocio_id: "neg-ciro",
+      servicio: "Corte de pelo",
+      fecha: "2026-10-05",
+      hora: "10:30",
+      estado: "confirmado",
+      profesional_id: null,
+      ...over,
+    };
+  }
+
+  it("token válido + slug correcto → datos seguros", async () => {
+    db.encolar("turnos", {
+      data: turnoFila({ profesional_id: "prof-1" }),
+      error: null,
+    });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("profesionales", {
+      data: { nombre: "Ciro Técnico", foto_url: "https://cdn.test/tec.jpg" },
+      error: null,
+    });
+    db.encolar("negocios", {
+      data: {
+        config: { whatsapp: "11 5555-1234", direccion: "San Martín 123" },
+      },
+      error: null,
+    });
+
+    const resultado = await getTurnoPorToken("cirowhite", TOKEN);
+
+    expect(resultado).toEqual({
+      negocioNombre: "Ciro White",
+      profesionalNombre: "Ciro Técnico",
+      profesionalFotoUrl: "https://cdn.test/tec.jpg",
+      servicio: "Corte de pelo",
+      fecha: "2026-10-05",
+      hora: "10:30",
+      direccion: "San Martín 123",
+      whatsapp: "11 5555-1234",
+    });
+    // Solo campos seguros: nunca el teléfono del cliente ni notas.
+    expect(resultado).not.toHaveProperty("telefono");
+    expect(JSON.stringify(resultado)).not.toContain("telefono");
+    expect(JSON.stringify(resultado)).not.toContain("observaciones");
+  });
+
+  it("token válido + slug de OTRO negocio → null", async () => {
+    db.encolar("turnos", { data: turnoFila(), error: null });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+
+    const resultado = await getTurnoPorToken("qa-profesor", TOKEN);
+
+    expect(resultado).toBeNull();
+  });
+
+  it("token inválido → null", async () => {
+    db.encolar("turnos", { data: null, error: null });
+
+    const resultado = await getTurnoPorToken("cirowhite", TOKEN);
+
+    expect(resultado).toBeNull();
+  });
+
+  it("turno cancelado → null (sin exponer datos)", async () => {
+    db.encolar("turnos", {
+      data: turnoFila({ estado: "cancelado" }),
+      error: null,
+    });
+
+    const resultado = await getTurnoPorToken("cirowhite", TOKEN);
 
     expect(resultado).toBeNull();
   });

@@ -26,6 +26,11 @@ export type Turno = Tables<"turnos"> & {
   serie_id?: string | null;
   /** Columna agregada en Supabase: profesional asignado (Ronda 5). */
   profesional_id?: string | null;
+  /**
+   * Columna agregada en Supabase (Fase 2): capacidad del link público del
+   * turno (`/slug/turno/{acceso_token}`). `select("*")` la incluye.
+   */
+  acceso_token: string;
 };
 
 /** Turnos del negocio (R8: lectura con el cliente server). */

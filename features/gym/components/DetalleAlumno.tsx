@@ -8,13 +8,18 @@
 
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import {
   asignarRutina,
   avanzarSesion,
   desasignarRutina,
   type GymActionResult,
 } from "@/features/gym/actions/asignaciones";
+import {
+  guardarMensajeVideo,
+  type MensajeActionResult,
+} from "@/features/gym/actions/mensaje";
+import { SubirArchivo } from "@/features/media/components/SubirArchivo";
 import { CompletadosAlumno } from "@/features/gym/components/CompletadosAlumno";
 import { RegistrarMedicionModal } from "@/features/gym/components/RegistrarMedicionModal";
 import { useAvisoAccion } from "@/features/gym/components/useAvisoAccion";
@@ -213,6 +218,100 @@ function AsignarRutinaForm({
   );
 }
 
+const RESULTADO_MENSAJE: MensajeActionResult = { ok: false };
+
+/**
+ * Bloque "Mensaje de tu profe" (Fase 2): sube un video con SubirArchivo y lo
+ * guarda en la ficha del alumno. El video guardado se muestra con <video>. Se
+ * remonta cuando cambia el valor guardado (tras guardar/limpiar) para limpiar
+ * el selector sin setState dentro de un efecto.
+ */
+function MensajeVideo({
+  slug,
+  clienteId,
+  valorGuardado,
+}: {
+  slug: string;
+  clienteId: string;
+  valorGuardado: string | null;
+}) {
+  const [state, action, pending] = useActionState(
+    guardarMensajeVideo,
+    RESULTADO_MENSAJE,
+  );
+  const [url, setUrl] = useState(valorGuardado ?? "");
+  const ultimo = useRef<MensajeActionResult | null>(null);
+
+  useEffect(() => {
+    if (ultimo.current === state) return;
+    ultimo.current = state;
+    if (state.ok) {
+      toast("Mensaje guardado ✓", { duration: 3000 });
+    } else if (state.error) {
+      toast(state.error, { duration: 4000 });
+    }
+  }, [state]);
+
+  return (
+    <Card className="mt-5 p-5">
+      <h3 className="m-0 font-serif text-[1.15rem]">🎥 Mensaje de tu profe</h3>
+      <p className="m-0 mt-1 text-xs text-muted-foreground">
+        Subí un video y el alumno lo ve en su portal.
+      </p>
+
+      {valorGuardado && (
+        <video
+          controls
+          src={valorGuardado}
+          className="mt-3 max-h-64 w-full rounded-lg bg-black"
+        />
+      )}
+
+      <form action={action} className="mt-3 flex flex-col gap-2">
+        <input type="hidden" name="slug" value={slug} />
+        <input type="hidden" name="cliente_id" value={clienteId} />
+        <input type="hidden" name="mensaje_video_url" value={url} />
+        <SubirArchivo
+          slug={slug}
+          categoria="video"
+          valor={url}
+          onCambio={setUrl}
+          etiqueta="video"
+        />
+        <div className="flex justify-end gap-2">
+          {url && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setUrl("")}
+            >
+              Quitar
+            </Button>
+          )}
+          <Button
+            type="submit"
+            variant="accent"
+            size="sm"
+            disabled={pending}
+            className="rounded-[10px] font-bold"
+          >
+            {pending ? "Guardando..." : "Guardar mensaje"}
+          </Button>
+        </div>
+        {!state.ok && state.error && (
+          <p
+            role="alert"
+            className="m-0 text-xs text-red-600 dark:text-red-400"
+          >
+            {state.error}
+          </p>
+        )}
+      </form>
+    </Card>
+  );
+}
+
 export function DetalleAlumno({
   slug,
   alumno,
@@ -345,6 +444,13 @@ export function DetalleAlumno({
           </div>
         )}
       </Card>
+
+      <MensajeVideo
+        key={alumno.mensaje_video_url ?? "sin-video"}
+        slug={slug}
+        clienteId={alumno.cliente_id}
+        valorGuardado={alumno.mensaje_video_url}
+      />
 
       <Card className="mt-5 overflow-hidden p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">

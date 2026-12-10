@@ -14,6 +14,7 @@ import {
   requireNegocio,
 } from "@/features/reparaciones/data/reparaciones";
 import { DetalleReparacion } from "@/features/reparaciones/components/DetalleReparacion";
+import { getFotosDeEquipo } from "@/features/reparaciones/data/fotos";
 import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
 import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 
@@ -27,12 +28,17 @@ export default async function DetalleReparacionPage({
   if (id === "nuevo") redirect(`/${slug}/reparaciones/nuevo`);
 
   const negocio = await requireNegocio(slug);
-  const [{ equipo, historial, repuestos, cobros }, servicios, profesionales] =
-    await Promise.all([
-      getEquipoDetalle(negocio.id, id),
-      getServiciosDeNegocio(negocio.id),
-      getProfesionalesDeNegocio(negocio.id),
-    ]);
+  const [
+    { equipo, historial, repuestos, cobros },
+    servicios,
+    profesionales,
+    fotos,
+  ] = await Promise.all([
+    getEquipoDetalle(negocio.id, id),
+    getServiciosDeNegocio(negocio.id),
+    getProfesionalesDeNegocio(negocio.id),
+    getFotosDeEquipo(negocio.id, id),
+  ]);
   if (!equipo) notFound();
 
   // El link "Usuarios" del header solo se muestra al owner (R6): mismo
@@ -57,6 +63,7 @@ export default async function DetalleReparacionPage({
         cobros={cobros}
         servicios={servicios}
         profesionales={profesionales}
+        fotos={fotos}
       />
     </>
   );

@@ -36,6 +36,7 @@ function turno(parcial: Partial<Turno>): Turno {
   return {
     id: "t1",
     negocio_id: "negocio-1",
+    acceso_token: "token-fixture",
     cliente_id: null,
     cliente_nombre: "Cliente A",
     created_at: null,

@@ -161,6 +161,61 @@ describe("crearTurno (#179 · aviso optativo)", () => {
   });
 });
 
+describe("crearTurno (Fase 2 · link público)", () => {
+  it("cada fecha lleva un acceso_token único y el mensaje trae el link de la primera", async () => {
+    encolarAltaTurno();
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        fecha: "2026-09-28",
+        dias: "1,3",
+        repetir: "2",
+        telefono: "11 5555-1234",
+        avisar: "on",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    const filas = db.consultas("turnos")[1].insert.mock.calls[0][0] as Array<{
+      acceso_token: string;
+    }>;
+    expect(filas).toHaveLength(4);
+    const tokens = filas.map((fila) => fila.acceso_token);
+    expect(new Set(tokens).size).toBe(4);
+    for (const token of tokens) expect(token).toMatch(/^[0-9a-f-]{36}$/);
+
+    const mensaje = decodeURIComponent(result.waUrl ?? "");
+    expect(mensaje).toContain(`/taller-test/turno/${filas[0].acceso_token}`);
+    // El link es el de la PRIMERA fecha, no el de las siguientes.
+    expect(mensaje).not.toContain(`/turno/${filas[3].acceso_token}`);
+  });
+
+  it("incluye el nombre del profesional en el mensaje de confirmación", async () => {
+    const P1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    db.encolar("turnos", { data: [], error: null });
+    db.encolar("profesionales", {
+      data: [{ id: P1, nombre: "Ana" }],
+      error: null,
+    });
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        telefono: "11 5555-1234",
+        avisar: "on",
+        profesional_id: P1,
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(decodeURIComponent(result.waUrl ?? "")).toContain("Te atiende Ana.");
+  });
+});
+
 describe("crearTurno (cliente_id + cliente nuevo)", () => {
   it("con cliente_id usa el id existente y no inserta un cliente", async () => {
     encolarAltaTurno();
@@ -477,6 +532,8 @@ describe("crearTurno (recurrencia semanal + lugar)", () => {
 describe("actualizarTurno (#190 · edición)", () => {
   it("actualiza el turno scopeado al negocio y devuelve waUrl con avisar=on", async () => {
     encolarEdicionTurno();
+    // El aviso con teléfono consulta el acceso_token del turno para el link.
+    db.encolar("turnos", { data: { acceso_token: "tok-turno" }, error: null });
 
     const result = await actualizarTurno(
       { ok: false },
@@ -491,6 +548,10 @@ describe("actualizarTurno (#190 · edición)", () => {
     expect(result.ok).toBe(true);
     expect(result.waUrl).toContain(
       "https://api.whatsapp.com/send/?phone=541155551234&text=",
+    );
+    // El mensaje incluye el link público del turno con su token.
+    expect(decodeURIComponent(result.waUrl ?? "")).toContain(
+      "/taller-test/turno/tok-turno",
     );
 
     const consulta = db.consultas("turnos")[2];

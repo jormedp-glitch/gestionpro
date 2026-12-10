@@ -262,6 +262,8 @@ export function PortalAlumno({
   cuenta,
   claseHoy,
   profesionalNombre,
+  profesionalFotoUrl,
+  mensajeVideoUrl,
 }: {
   slug: string;
   token: string;
@@ -275,6 +277,10 @@ export function PortalAlumno({
   claseHoy: { hora: string } | null;
   /** Nombre del profe asignado (solo nombre, campo seguro). */
   profesionalNombre: string | null;
+  /** Foto del profe asignado (solo URL, campo seguro). */
+  profesionalFotoUrl: string | null;
+  /** Video-mensaje del profe para el alumno (solo URL, campo seguro). */
+  mensajeVideoUrl: string | null;
 }) {
   const [video, setVideo] = useState<{ id: string; titulo: string } | null>(
     null,
@@ -449,9 +455,19 @@ export function PortalAlumno({
             </p>
 
             {profesionalNombre && (
-              <p className="mt-1 text-sm opacity-80">
-                Tu profe: {profesionalNombre}
-              </p>
+              <div className="mt-1 flex items-center gap-2 text-sm opacity-80">
+                {profesionalFotoUrl && (
+                  <Image
+                    src={profesionalFotoUrl}
+                    alt=""
+                    width={28}
+                    height={28}
+                    unoptimized
+                    className="size-7 shrink-0 rounded-full object-cover"
+                  />
+                )}
+                <p className="m-0">Tu profe: {profesionalNombre}</p>
+              </div>
             )}
 
             <h1
@@ -484,6 +500,20 @@ export function PortalAlumno({
             )}
           </div>
         </section>
+
+        {/* MENSAJE DE TU PROFE (video) */}
+        {mensajeVideoUrl && (
+          <div className="rounded-2xl border border-black/5 bg-white p-4">
+            <h2 className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+              Mensaje de tu profe
+            </h2>
+            <video
+              controls
+              src={mensajeVideoUrl}
+              className="mt-3 max-h-72 w-full rounded-xl bg-black"
+            />
+          </div>
+        )}
 
         {/* ALIAS / CBU */}
         {config?.alias && (

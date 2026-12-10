@@ -107,11 +107,13 @@ export function mensajeTurnoConfirmado(
   fecha: string,
   hora: string,
   profesional?: string | null,
+  link?: string | null,
 ): string {
   const atiende = profesional?.trim()
     ? ` Te atiende ${profesional.trim()}.`
     : "";
-  return `Hola ${cliente} 👋 Tu turno en *${negocio}* es el ${fecha} a las ${hora}hs.${atiende} ¡Te esperamos!`;
+  const enlace = link?.trim() ? ` Podés ver tu turno acá: ${link.trim()}.` : "";
+  return `Hola ${cliente} 👋 Tu turno en *${negocio}* es el ${fecha} a las ${hora}hs.${atiende}${enlace} ¡Te esperamos!`;
 }
 
 /** Demora de turno. Redacción vigente del monolito: +30 min fijo. */

@@ -145,6 +145,7 @@ export function SeguimientoContenido({
   const esSinReparacion = equipo.estado === "sin_reparacion";
 
   const config = extra?.configPublica ?? null;
+  const fotos = extra?.fotos ?? [];
   const decision = decisionAprobacionCliente(equipo.estado);
 
   // Solo lectura: el saldo se calcula con la regla única del dominio.
@@ -259,9 +260,19 @@ export function SeguimientoContenido({
             </p>
 
             {extra?.tecnicoNombre && (
-              <p className="mt-1 text-sm opacity-85">
-                Te atiende: {extra.tecnicoNombre}
-              </p>
+              <div className="mt-1 flex items-center gap-2 text-sm opacity-85">
+                {extra.tecnicoFotoUrl && (
+                  <Image
+                    src={extra.tecnicoFotoUrl}
+                    alt=""
+                    width={28}
+                    height={28}
+                    unoptimized
+                    className="size-7 shrink-0 rounded-full object-cover"
+                  />
+                )}
+                <p className="m-0">Te atiende: {extra.tecnicoNombre}</p>
+              </div>
             )}
           </div>
         </section>
@@ -440,6 +451,35 @@ export function SeguimientoContenido({
             </div>
           </div>
         </div>
+
+        {/* FOTOS DEL EQUIPO (solo url + tipo) */}
+        {fotos.length > 0 && (
+          <div className="rounded-2xl border border-black/5 bg-white p-4">
+            <h3 className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+              Fotos del equipo
+            </h3>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {fotos.map((foto, indice) => (
+                <div
+                  key={`${foto.url}-${indice}`}
+                  className="relative aspect-square overflow-hidden rounded-xl bg-neutral-100"
+                >
+                  <Image
+                    src={foto.url}
+                    alt={foto.tipo === "reparado" ? "Reparado" : "Ingreso"}
+                    fill
+                    unoptimized
+                    className="object-cover"
+                    sizes="(max-width: 512px) 50vw, 256px"
+                  />
+                  <span className="absolute bottom-1 left-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    {foto.tipo === "reparado" ? "Reparado" : "Ingreso"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* HISTORIAL "Paso a paso" */}
         {eventos.length > 0 && (

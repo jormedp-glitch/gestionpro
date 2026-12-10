@@ -16,6 +16,16 @@ vi.mock("@/features/gym/actions/asignaciones", () => ({
   desasignarRutina: vi.fn(),
 }));
 
+// Fase 2: el bloque de video del profe importa su Server Action y SubirArchivo
+// (que a su vez importa la action de subida, server-only). Se mockean para que
+// el test no arrastre la frontera server.
+vi.mock("@/features/gym/actions/mensaje", () => ({
+  guardarMensajeVideo: vi.fn(),
+}));
+vi.mock("@/features/media/components/SubirArchivo", () => ({
+  SubirArchivo: () => null,
+}));
+
 vi.mock("@/lib/ui/toast", () => ({
   toast: vi.fn(),
   Toaster: () => null,

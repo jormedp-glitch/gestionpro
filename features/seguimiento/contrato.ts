@@ -37,4 +37,8 @@ export interface SeguimientoExtra {
   cobros: Array<{ monto: number }>;
   /** Nombre del técnico asignado (solo nombre, campo seguro). */
   tecnicoNombre: string | null;
+  /** Foto del técnico asignado (solo URL, campo seguro). */
+  tecnicoFotoUrl: string | null;
+  /** Fotos del equipo (solo url + tipo: ingreso/reparado). */
+  fotos: Array<{ url: string; tipo: string }>;
 }

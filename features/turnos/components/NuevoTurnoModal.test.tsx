@@ -28,6 +28,7 @@ const HOY = "2026-09-28";
 const TURNO: Turno = {
   id: "turno-1",
   negocio_id: "negocio-1",
+  acceso_token: "token-fixture",
   cliente_id: null,
   cliente_nombre: "Ana",
   created_at: null,

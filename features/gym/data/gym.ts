@@ -29,6 +29,8 @@ export interface GymAlumno {
   profesional_id: string | null;
   /** Grupo / categoría libre del alumno (Ronda 5). */
   grupo: string | null;
+  /** Video-mensaje del profe para el alumno (Fase 2). */
+  mensaje_video_url: string | null;
   created_at: string;
   cliente: {
     nombre: string;

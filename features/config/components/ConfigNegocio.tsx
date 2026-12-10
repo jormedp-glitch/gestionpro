@@ -13,6 +13,7 @@ import {
   guardarConfig,
   type ConfigActionResult,
 } from "@/features/config/actions/config";
+import { SubirArchivo } from "@/features/media/components/SubirArchivo";
 import {
   esColorHex,
   type ConfigNegocio as ConfigNegocioData,
@@ -182,6 +183,13 @@ export function ConfigNegocio({
               value={form.logoUrl}
               onChange={(e) => setCampo("logoUrl", e.target.value)}
             />
+            <SubirArchivo
+              slug={slug}
+              categoria="imagen"
+              valor={form.logoUrl}
+              onCambio={(url) => setCampo("logoUrl", url)}
+              etiqueta="logo"
+            />
           </Campo>
 
           <Campo
@@ -195,6 +203,13 @@ export function ConfigNegocio({
               placeholder="https://..."
               value={form.portadaUrl}
               onChange={(e) => setCampo("portadaUrl", e.target.value)}
+            />
+            <SubirArchivo
+              slug={slug}
+              categoria="imagen"
+              valor={form.portadaUrl}
+              onCambio={(url) => setCampo("portadaUrl", url)}
+              etiqueta="portada"
             />
           </Campo>
 

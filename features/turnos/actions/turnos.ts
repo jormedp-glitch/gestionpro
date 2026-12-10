@@ -24,6 +24,7 @@ import {
   hoyArgentina,
 } from "@/lib/domain/formato";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
+import { linkDeApp, origenApp } from "@/lib/domain/origen";
 import {
   fechasHastaPorDias,
   fechasRecurrentes,
@@ -346,6 +347,8 @@ export async function crearTurno(
     // romper entornos previos a la migración manual.
     ...(input.tipo && input.tipo !== "turno" ? { tipo: input.tipo } : {}),
     ...(serieId ? { serie_id: serieId } : {}),
+    // Capacidad del link público: cada fecha tiene su propio token (Fase 2).
+    acceso_token: randomUUID(),
     fecha,
     hora: input.hora,
     duracion: input.duracion ?? 60,
@@ -357,10 +360,10 @@ export async function crearTurno(
 
   let errorInsert = (await supabase.from("turnos").insert(filas)).error;
   if (errorInsert) {
-    // Entornos sin la migración manual de tipo/serie_id: si PostgREST rechaza
-    // por columna inexistente, se reintenta UNA vez sin esas columnas. En
-    // producción (con el SQL corrido) no se ejecuta este fallback.
-    const faltantes = (["tipo", "serie_id"] as const).filter(
+    // Entornos sin la migración manual de tipo/serie_id/acceso_token: si
+    // PostgREST rechaza por columna inexistente, se reintenta UNA vez sin esas
+    // columnas. En producción (con el SQL corrido) no se ejecuta este fallback.
+    const faltantes = (["tipo", "serie_id", "acceso_token"] as const).filter(
       (columna) =>
         (errorInsert?.message ?? "").includes(`'${columna}'`) ||
         (errorInsert?.message ?? "").includes(`"${columna}"`),
@@ -382,6 +385,12 @@ export async function crearTurno(
 
   revalidatePath(`/${input.slug}`);
 
+  // Link público de la PRIMERA fecha (cada fecha tiene su propio token). Sin
+  // origen público configurado se omite en vez de mandar una ruta relativa.
+  const linkTurno = origenApp()
+    ? linkDeApp(`/${input.slug}/turno/${filas[0].acceso_token}`)
+    : null;
+
   let waUrl: string | undefined;
   if (input.telefono && avisar) {
     // Solo la PRIMERA fecha: una serie de N turnos no genera N mensajes.
@@ -393,6 +402,7 @@ export async function crearTurno(
         formatFecha(fechasSerie[0]),
         formatHora(input.hora),
         profesionalNombre,
+        linkTurno,
       ),
     );
   }
@@ -616,6 +626,26 @@ export async function actualizarTurno(
 
   let waUrl: string | undefined;
   if (input.telefono && avisar) {
+    // Token del link público para incluir en el aviso. Best-effort: si la
+    // columna todavía no existe (SQL pendiente), se omite el link.
+    let accesoToken: string | null = null;
+    const { data: tokenRow, error: errorToken } = await supabase
+      .from("turnos")
+      .select("acceso_token")
+      .eq("id", input.turno_id)
+      .eq("negocio_id", negocio.id)
+      .maybeSingle();
+    if (errorToken) {
+      console.error("[actualizarTurno] acceso_token:", errorToken.message);
+    } else {
+      accesoToken =
+        (tokenRow as { acceso_token?: string } | null)?.acceso_token ?? null;
+    }
+    const linkTurno =
+      accesoToken && origenApp()
+        ? linkDeApp(`/${input.slug}/turno/${accesoToken}`)
+        : null;
+
     waUrl = buildWhatsAppLink(
       input.telefono,
       mensajeTurnoConfirmado(
@@ -624,6 +654,7 @@ export async function actualizarTurno(
         formatFecha(input.fecha),
         formatHora(input.hora),
         profesionalNombre,
+        linkTurno,
       ),
     );
   }

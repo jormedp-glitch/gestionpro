@@ -30,6 +30,16 @@ vi.mock("@/features/turnos/actions/turnos", () => ({
   actualizarTurno: vi.fn(),
   crearTurno: vi.fn(),
 }));
+// Fase 2: el bloque de fotos importa Server Actions de fotos y el uploader
+// (que a su vez importa la action de subida, server-only). Se mockean para que
+// el test del detalle no arrastre la frontera server.
+vi.mock("@/features/reparaciones/actions/fotos", () => ({
+  agregarFotoEquipo: vi.fn(),
+  eliminarFotoEquipo: vi.fn(),
+}));
+vi.mock("@/features/media/components/SubirArchivo", () => ({
+  SubirArchivo: () => null,
+}));
 vi.mock("@/lib/ui/toast", () => ({ toast: vi.fn(), Toaster: () => null }));
 
 import { toast } from "@/lib/ui/toast";
@@ -103,6 +113,7 @@ function renderDetalle(
       cobros={cobros}
       servicios={[]}
       profesionales={[]}
+      fotos={[]}
     />,
   );
 }
@@ -120,6 +131,7 @@ describe("DetalleReparacion (#180: agendar turno desde la reparación)", () => {
         cobros={[]}
         servicios={[]}
         profesionales={[]}
+        fotos={[]}
       />,
     );
 

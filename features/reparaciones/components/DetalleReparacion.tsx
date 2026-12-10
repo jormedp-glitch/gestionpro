@@ -53,11 +53,13 @@ import { toast, Toaster } from "@/lib/ui/toast";
 import { cn } from "@/lib/ui/utils";
 import { CambiarEstadoForm } from "./CambiarEstadoForm";
 import { CobrarReparacionModal } from "./CobrarReparacionModal";
+import { FotosEquipo } from "./FotosEquipo";
 import type {
   EquipoConCliente,
   HistorialReparacion,
   RepuestoReparacion,
 } from "@/features/reparaciones/data/reparaciones";
+import type { EquipoFoto } from "@/features/reparaciones/data/fotos";
 import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
@@ -71,6 +73,7 @@ export function DetalleReparacion({
   cobros,
   servicios,
   profesionales,
+  fotos,
 }: {
   slug: string;
   rubro: string;
@@ -83,6 +86,8 @@ export function DetalleReparacion({
   servicios: Servicio[];
   /** Equipo del negocio (Ronda 5): mostrar/asignar técnico. */
   profesionales: Profesional[];
+  /** Fotos de ingreso/reparado (Fase 2, tabla equipo_fotos). */
+  fotos: EquipoFoto[];
 }) {
   const router = useRouter();
   const servicio = equipo.servicio_id
@@ -417,6 +422,9 @@ export function DetalleReparacion({
           </div>
         )}
       </div>
+
+      {/* FOTOS (Fase 2) */}
+      <FotosEquipo slug={slug} equipoId={equipo.id} fotos={fotos} />
 
       {/* PRESUPUESTO Y PRECIO */}
       <div className="mb-3 rounded-xl border border-border bg-card p-4">

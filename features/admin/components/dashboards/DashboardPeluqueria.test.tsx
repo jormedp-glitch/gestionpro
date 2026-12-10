@@ -17,6 +17,7 @@ function turno(
   parcial: Partial<Turno> & Pick<Turno, "id" | "fecha" | "hora">,
 ): Turno {
   return {
+    acceso_token: "token-fixture",
     cliente_id: null,
     cliente_nombre: "Cliente",
     created_at: null,

@@ -37,6 +37,7 @@ import {
   sinCerrar,
 } from "@/lib/domain/turnos";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
+import { linkDeApp } from "@/lib/domain/origen";
 import { formatFecha, formatHora } from "@/lib/domain/formato";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -425,6 +426,9 @@ export function TurnosAgenda({
                             t.profesional_id
                               ? (nombreProfesional.get(t.profesional_id) ??
                                   null)
+                              : null,
+                            t.acceso_token
+                              ? linkDeApp(`/${slug}/turno/${t.acceso_token}`)
                               : null,
                           ),
                         ),

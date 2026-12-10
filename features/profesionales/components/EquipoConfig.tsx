@@ -18,6 +18,7 @@ import {
   type ProfesionalActionResult,
 } from "@/features/profesionales/actions/profesionales";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
+import { SubirArchivo } from "@/features/media/components/SubirArchivo";
 import { etiquetaRolPorRubro } from "@/lib/domain/profesionales";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
@@ -42,6 +43,7 @@ function FormularioEditar({
     RESULTADO_INICIAL,
   );
   const ultimo = useRef<ProfesionalActionResult | null>(null);
+  const [fotoUrl, setFotoUrl] = useState(profesional.foto_url ?? "");
 
   useEffect(() => {
     if (ultimo.current === state) return;
@@ -69,7 +71,15 @@ function FormularioEditar({
         name="foto_url"
         aria-label="Foto (URL)"
         placeholder="Foto (URL, opcional) https://..."
-        defaultValue={profesional.foto_url ?? ""}
+        value={fotoUrl}
+        onChange={(e) => setFotoUrl(e.target.value)}
+      />
+      <SubirArchivo
+        slug={slug}
+        categoria="imagen"
+        valor={fotoUrl}
+        onCambio={setFotoUrl}
+        etiqueta="foto"
       />
       <div className="flex justify-end gap-2">
         <Button
@@ -177,6 +187,87 @@ function FilaProfesional({
   );
 }
 
+/** Formulario de alta de un integrante (nombre + foto). */
+function FormularioAgregar({ slug }: { slug: string }) {
+  const [state, action, pending] = useActionState(
+    crearProfesional,
+    RESULTADO_INICIAL,
+  );
+  const formRef = useRef<HTMLFormElement>(null);
+  const [fotoUrl, setFotoUrl] = useState("");
+  const ultimo = useRef<ProfesionalActionResult | null>(null);
+
+  useEffect(() => {
+    if (ultimo.current === state) return;
+    ultimo.current = state;
+    if (state.ok) {
+      formRef.current?.reset();
+      toast("Integrante agregado ✓", { duration: 3000 });
+    } else if (state.error) {
+      toast(state.error, { duration: 4000 });
+    }
+  }, [state]);
+
+  return (
+    <form ref={formRef} action={action} className="flex flex-col gap-3">
+      <input type="hidden" name="slug" value={slug} />
+      <div className="flex flex-col gap-1">
+        <label
+          htmlFor="equipo-nombre"
+          className="text-xs font-medium text-muted-foreground"
+        >
+          Nombre
+        </label>
+        <Input
+          id="equipo-nombre"
+          name="nombre"
+          placeholder="Nombre y apellido"
+          required
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <label
+          htmlFor="equipo-foto"
+          className="text-xs font-medium text-muted-foreground"
+        >
+          Foto (URL, opcional)
+        </label>
+        <Input
+          id="equipo-foto"
+          name="foto_url"
+          placeholder="https://..."
+          value={fotoUrl}
+          onChange={(e) => setFotoUrl(e.target.value)}
+        />
+        <SubirArchivo
+          slug={slug}
+          categoria="imagen"
+          valor={fotoUrl}
+          onCambio={setFotoUrl}
+          etiqueta="foto"
+        />
+      </div>
+
+      {!state.ok && state.error && (
+        <p role="alert" className="m-0 text-sm text-red-600 dark:text-red-400">
+          {state.error}
+        </p>
+      )}
+
+      <div className="flex justify-end">
+        <Button
+          type="submit"
+          variant="accent"
+          disabled={pending}
+          className="rounded-[10px] font-bold"
+        >
+          {pending ? "Agregando..." : "Agregar al equipo"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function EquipoConfig({
   slug,
   rubro,
@@ -186,24 +277,6 @@ export function EquipoConfig({
   rubro: string;
   profesionales: Profesional[];
 }) {
-  const [stateCrear, actionCrear, pendingCrear] = useActionState(
-    crearProfesional,
-    RESULTADO_INICIAL,
-  );
-  const formRef = useRef<HTMLFormElement>(null);
-
-  const ultimoCrear = useRef<ProfesionalActionResult | null>(null);
-  useEffect(() => {
-    if (ultimoCrear.current === stateCrear) return;
-    ultimoCrear.current = stateCrear;
-    if (stateCrear.ok) {
-      formRef.current?.reset();
-      toast("Integrante agregado ✓", { duration: 3000 });
-    } else if (stateCrear.error) {
-      toast(stateCrear.error, { duration: 4000 });
-    }
-  }, [stateCrear]);
-
   const rol = etiquetaRolPorRubro(rubro);
 
   return (
@@ -233,56 +306,9 @@ export function EquipoConfig({
       </Card>
 
       <Card className="mt-4 p-4 sm:p-6">
-        <form
-          ref={formRef}
-          action={actionCrear}
-          className="flex flex-col gap-3"
-        >
-          <input type="hidden" name="slug" value={slug} />
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="equipo-nombre"
-              className="text-xs font-medium text-muted-foreground"
-            >
-              Nombre
-            </label>
-            <Input
-              id="equipo-nombre"
-              name="nombre"
-              placeholder="Nombre y apellido"
-              required
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="equipo-foto"
-              className="text-xs font-medium text-muted-foreground"
-            >
-              Foto (URL, opcional)
-            </label>
-            <Input id="equipo-foto" name="foto_url" placeholder="https://..." />
-          </div>
-
-          {!stateCrear.ok && stateCrear.error && (
-            <p
-              role="alert"
-              className="m-0 text-sm text-red-600 dark:text-red-400"
-            >
-              {stateCrear.error}
-            </p>
-          )}
-
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              variant="accent"
-              disabled={pendingCrear}
-              className="rounded-[10px] font-bold"
-            >
-              {pendingCrear ? "Agregando..." : "Agregar al equipo"}
-            </Button>
-          </div>
-        </form>
+        {/* Se remonta al crecer el equipo (tras agregar): limpia los campos
+            controlados sin setState dentro de un efecto. */}
+        <FormularioAgregar key={profesionales.length} slug={slug} />
       </Card>
     </div>
   );
