@@ -299,7 +299,141 @@ describe("getPortalExtraPorToken — slug", () => {
       profesionalNombre: null,
       profesionalFotoUrl: null,
       mensajeVideoUrl: null,
+      congeladoDesde: null,
+      clasesAlumno: [],
+      diasAsistidos: [],
     });
+  });
+
+  it("con clases y asistencias → solo campos seguros de la clase y fechas", async () => {
+    db.encolar("gym_alumnos", {
+      data: {
+        negocio_id: "neg-prof",
+        cliente_id: "cli-1",
+        profesional_id: null,
+      },
+      error: null,
+    });
+    db.encolar("gym_alumnos", {
+      data: { mensaje_video_url: null },
+      error: null,
+    });
+    db.encolar("negocios", { data: NEGOCIO_PROFE, error: null });
+    db.encolar("negocios", { data: { config: null }, error: null });
+    db.encolar("clientes", {
+      data: {
+        vence: "2026-12-31",
+        cuota: 1000,
+        frecuencia_unidad: "mes",
+        frecuencia_intervalo: 1,
+      },
+      error: null,
+    });
+    db.encolar("turnos", { data: null, error: null });
+    db.encolar("clase_inscripciones", {
+      data: [{ clase_id: "clase-1" }, { clase_id: "clase-2" }],
+      error: null,
+    });
+    db.encolar("clases_grupales", {
+      data: [
+        {
+          nombre: "Spinning",
+          dia_semana: 1,
+          hora: "18:00:00",
+          profesional_id: "prof-1",
+        },
+        {
+          nombre: "Yoga",
+          dia_semana: 3,
+          hora: "09:00:00",
+          profesional_id: null,
+        },
+      ],
+      error: null,
+    });
+    db.encolar("profesionales", {
+      data: [{ id: "prof-1", nombre: "Profe Ana" }],
+      error: null,
+    });
+    db.encolar("clase_asistencias", {
+      data: [
+        { fecha: "2026-09-28" },
+        { fecha: "2026-09-30" },
+        { fecha: "2026-09-28" },
+      ],
+      error: null,
+    });
+
+    const resultado = await getPortalExtraPorToken("qa-profesor", TOKEN);
+
+    expect(resultado?.clasesAlumno).toEqual([
+      {
+        nombre: "Spinning",
+        dia_semana: 1,
+        hora: "18:00:00",
+        profesionalNombre: "Profe Ana",
+      },
+      {
+        nombre: "Yoga",
+        dia_semana: 3,
+        hora: "09:00:00",
+        profesionalNombre: null,
+      },
+    ]);
+    // Fechas únicas y ordenadas de más reciente a más vieja.
+    expect(resultado?.diasAsistidos).toEqual(["2026-09-30", "2026-09-28"]);
+
+    // Scopeadas al negocio y al alumno del token.
+    const inscripciones = db.consultas("clase_inscripciones")[0];
+    expect(inscripciones.eq).toHaveBeenCalledWith("negocio_id", "neg-prof");
+    expect(inscripciones.eq).toHaveBeenCalledWith("alumno_id", "cli-1");
+    const clases = db.consultas("clases_grupales")[0];
+    expect(clases.eq).toHaveBeenCalledWith("negocio_id", "neg-prof");
+    expect(clases.eq).toHaveBeenCalledWith("activo", true);
+    const asistencias = db.consultas("clase_asistencias")[0];
+    expect(asistencias.eq).toHaveBeenCalledWith("negocio_id", "neg-prof");
+    expect(asistencias.eq).toHaveBeenCalledWith("alumno_id", "cli-1");
+    expect(asistencias.eq).toHaveBeenCalledWith("presente", true);
+
+    // Solo campos seguros: nunca teléfono ni notas.
+    expect(resultado).not.toHaveProperty("telefono");
+    expect(JSON.stringify(resultado)).not.toContain("telefono");
+    expect(JSON.stringify(resultado)).not.toContain("notas");
+  });
+
+  it("congelado_desde → congeladoDesde (campo seguro)", async () => {
+    db.encolar("gym_alumnos", {
+      data: { negocio_id: "neg-prof", cliente_id: "cli-1" },
+      error: null,
+    });
+    db.encolar("gym_alumnos", {
+      data: { mensaje_video_url: null },
+      error: null,
+    });
+    db.encolar("gym_alumnos", {
+      data: { congelado_desde: "2026-09-01" },
+      error: null,
+    });
+    db.encolar("negocios", { data: NEGOCIO_PROFE, error: null });
+    db.encolar("negocios", { data: { config: null }, error: null });
+    db.encolar("clientes", {
+      data: {
+        vence: "2026-12-31",
+        cuota: 1000,
+        frecuencia_unidad: "mes",
+        frecuencia_intervalo: 1,
+      },
+      error: null,
+    });
+    db.encolar("turnos", { data: null, error: null });
+
+    const resultado = await getPortalExtraPorToken("qa-profesor", TOKEN);
+
+    expect(resultado?.congeladoDesde).toBe("2026-09-01");
+    // Scopeada por token (no por un id del cliente en la URL).
+    const consulta = db.consultas("gym_alumnos")[2];
+    expect(consulta.eq).toHaveBeenCalledWith("portal_token", TOKEN);
+    expect(resultado).not.toHaveProperty("telefono");
   });
 
   it("con profe asignado → nombre y foto salen de profesionales (mismo negocio)", async () => {

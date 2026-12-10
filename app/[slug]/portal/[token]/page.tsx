@@ -126,6 +126,9 @@ export default async function PortalAlumnoPage({
       profesionalNombre={extra?.profesionalNombre ?? null}
       profesionalFotoUrl={extra?.profesionalFotoUrl ?? null}
       mensajeVideoUrl={extra?.mensajeVideoUrl ?? null}
+      congeladoDesde={extra.congeladoDesde}
+      clasesAlumno={extra.clasesAlumno}
+      diasAsistidos={extra.diasAsistidos}
     />
   );
 }

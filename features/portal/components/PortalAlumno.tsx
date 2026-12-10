@@ -39,6 +39,7 @@ import {
 } from "@/lib/domain/color";
 import type { ConfigNegocio } from "@/lib/domain/config-negocio";
 import { progresoCuota, type FrecuenciaUnidad } from "@/lib/domain/cuotas";
+import { etiquetaDiaSemana } from "@/lib/domain/clases";
 import { preguntasFrecuentesPortal } from "@/lib/domain/faq";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import { categoriaImc, imc, type CategoriaImc } from "@/lib/domain/imc";
@@ -94,12 +95,15 @@ function medidasDe(medicion: PortalProgreso): string {
 /** Historial de días entrenados (R8): agrupa por fecha (viene fecha desc). */
 function DiasEntrenados({
   completados,
+  diasAsistidos,
   nombrePorActividad,
 }: {
   completados: PortalCompletado[];
+  /** Fechas con asistencia presente a clases (Fase 4), sin actividades. */
+  diasAsistidos: string[];
   nombrePorActividad: Map<string, string>;
 }) {
-  if (completados.length === 0) {
+  if (completados.length === 0 && diasAsistidos.length === 0) {
     return (
       <p className="m-0 text-sm text-neutral-600">
         Sin días entrenados registrados
@@ -114,9 +118,16 @@ function DiasEntrenados({
     else porFecha.set(completado.fecha, [completado]);
   }
 
+  // Unión de fechas de rutina completada y de asistencia a clases, única y de
+  // más reciente a más vieja.
+  const fechas = [...new Set([...porFecha.keys(), ...diasAsistidos])].sort(
+    (a, b) => b.localeCompare(a),
+  );
+
   return (
     <div>
-      {[...porFecha.entries()].map(([fecha, fila]) => {
+      {fechas.map((fecha) => {
+        const fila = porFecha.get(fecha) ?? [];
         const visibles = fila.slice(0, MAX_NOMBRES);
         const restantes = fila.length - visibles.length;
         return (
@@ -129,20 +140,24 @@ function DiasEntrenados({
                 {formatFecha(fecha)}
               </span>
               <span className="text-neutral-500">
-                {fila.length === 1
-                  ? "1 actividad"
-                  : `${fila.length} actividades`}
+                {fila.length === 0
+                  ? "Asistencia"
+                  : fila.length === 1
+                    ? "1 actividad"
+                    : `${fila.length} actividades`}
               </span>
             </div>
-            <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-neutral-500">
-              {visibles.map((completado) => (
-                <span key={completado.rutina_ejercicio_id}>
-                  {nombrePorActividad.get(completado.rutina_ejercicio_id) ??
-                    "Actividad"}
-                </span>
-              ))}
-              {restantes > 0 && <span>+{restantes} más</span>}
-            </div>
+            {fila.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-neutral-500">
+                {visibles.map((completado) => (
+                  <span key={completado.rutina_ejercicio_id}>
+                    {nombrePorActividad.get(completado.rutina_ejercicio_id) ??
+                      "Actividad"}
+                  </span>
+                ))}
+                {restantes > 0 && <span>+{restantes} más</span>}
+              </div>
+            )}
           </div>
         );
       })}
@@ -264,6 +279,9 @@ export function PortalAlumno({
   profesionalNombre,
   profesionalFotoUrl,
   mensajeVideoUrl,
+  congeladoDesde,
+  clasesAlumno,
+  diasAsistidos,
 }: {
   slug: string;
   token: string;
@@ -281,6 +299,17 @@ export function PortalAlumno({
   profesionalFotoUrl: string | null;
   /** Video-mensaje del profe para el alumno (solo URL, campo seguro). */
   mensajeVideoUrl: string | null;
+  /** Fecha desde la que la cuota está congelada (null = sin congelar). */
+  congeladoDesde: string | null;
+  /** Clases grupales del alumno (solo campos seguros). */
+  clasesAlumno: Array<{
+    nombre: string;
+    dia_semana: number;
+    hora: string;
+    profesionalNombre: string | null;
+  }>;
+  /** Fechas (YYYY-MM-DD) con asistencia presente a clases. */
+  diasAsistidos: string[];
 }) {
   const [video, setVideo] = useState<{ id: string; titulo: string } | null>(
     null,
@@ -308,10 +337,15 @@ export function PortalAlumno({
     0,
   );
 
+  // Cuota congelada (Fase 4): la cuenta no se lee como vencida mientras dure
+  // el congelamiento (sin frase de vencida, sin pill de atraso, sin barra).
+  const congelada = Boolean(congeladoDesde);
   const cuotaInfo = resumenCuotaPortal(cuenta, hoy);
-  const fraseCuota = fraseCuotaPortal(cuenta, hoy, config?.alias);
+  const fraseCuota = congelada
+    ? null
+    : fraseCuotaPortal(cuenta, hoy, config?.alias);
   const progreso =
-    cuenta?.vence != null
+    !congelada && cuenta?.vence != null
       ? progresoCuota({
           vence: cuenta.vence,
           hoy,
@@ -351,7 +385,7 @@ export function PortalAlumno({
   let estadoPill: { texto: string; tono: "ok" | "warn" | "bad" } | null = null;
   let venceTexto: string | null = null;
   let faltaTexto: string | null = null;
-  if (cuotaInfo && diasRestantes !== null) {
+  if (!congelada && cuotaInfo && diasRestantes !== null) {
     const dias = Math.abs(diasRestantes);
     if (diasRestantes < 0) {
       estadoTitulo = `Tu cuota venció hace ${dias} ${dias === 1 ? "día" : "días"}`;
@@ -476,6 +510,12 @@ export function PortalAlumno({
             >
               {estadoTitulo}
             </h1>
+
+            {congelada && congeladoDesde && (
+              <p className="mt-1 text-sm opacity-90">
+                Tu cuota está congelada desde {formatFecha(congeladoDesde)}
+              </p>
+            )}
 
             {claseHoy && (
               <p className="mt-1 text-sm opacity-90">
@@ -683,6 +723,34 @@ export function PortalAlumno({
           )}
         </div>
 
+        {/* TUS CLASES (Fase 4) */}
+        {clasesAlumno.length > 0 && (
+          <div className="rounded-2xl border border-black/5 bg-white p-4">
+            <h2 className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+              Tus clases
+            </h2>
+            <div className="mt-2 divide-y divide-black/5">
+              {clasesAlumno.map((clase, index) => (
+                <div
+                  key={`${clase.nombre}-${clase.dia_semana}-${clase.hora}-${index}`}
+                  className="py-2.5"
+                >
+                  <p className="m-0 text-sm font-semibold text-neutral-900">
+                    {clase.nombre}
+                  </p>
+                  <p className="m-0 text-xs text-neutral-500">
+                    {etiquetaDiaSemana(clase.dia_semana)} ·{" "}
+                    {formatHora(clase.hora)}
+                    {clase.profesionalNombre
+                      ? ` · ${clase.profesionalNombre}`
+                      : ""}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* PROGRESO / MEDICIONES */}
         <div className="rounded-2xl border border-black/5 bg-white p-4">
           <h2 className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
@@ -731,6 +799,7 @@ export function PortalAlumno({
           <div className="mt-2">
             <DiasEntrenados
               completados={portal.completados}
+              diasAsistidos={diasAsistidos}
               nombrePorActividad={nombrePorActividad}
             />
           </div>

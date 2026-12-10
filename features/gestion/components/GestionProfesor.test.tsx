@@ -17,6 +17,10 @@ vi.mock("@/features/gym/actions/alumnos", () => ({
   eliminarAlumno: vi.fn(),
   regenerarCodigoAcceso: vi.fn(),
 }));
+vi.mock("@/features/gym/actions/congelamiento", () => ({
+  congelarCuota: vi.fn(),
+  descongelarCuota: vi.fn(),
+}));
 vi.mock("@/lib/ui/toast", () => ({ toast: vi.fn(), Toaster: () => null }));
 vi.mock("@/features/gym/components/RutinasGym", () => ({
   RutinasGym: () => <div data-testid="rutinas" />,
@@ -53,6 +57,7 @@ const ALUMNOS: GymAlumno[] = [
     profesional_id: null,
     grupo: null,
     mensaje_video_url: null,
+    congelado_desde: null,
     created_at: "2026-01-01T00:00:00Z",
     cliente: {
       nombre: "Ana",
@@ -78,6 +83,7 @@ const ALUMNOS: GymAlumno[] = [
     profesional_id: null,
     grupo: null,
     mensaje_video_url: null,
+    congelado_desde: null,
     created_at: "2026-01-02T00:00:00Z",
     cliente: {
       nombre: "Beto",

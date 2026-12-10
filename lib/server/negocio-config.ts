@@ -140,6 +140,14 @@ export interface PortalCuentaToken {
   frecuencia_intervalo: number | null;
 }
 
+/** Clase del alumno para el portal (solo campos seguros). */
+export interface PortalClase {
+  nombre: string;
+  dia_semana: number;
+  hora: string;
+  profesionalNombre: string | null;
+}
+
 export interface PortalExtra {
   configPublica: ConfigNegocio | null;
   negocioNombre: string;
@@ -151,6 +159,12 @@ export interface PortalExtra {
   profesionalFotoUrl: string | null;
   /** Video-mensaje del profe para el alumno (solo URL, campo seguro). */
   mensajeVideoUrl: string | null;
+  /** Fecha desde la que la cuota está congelada (Fase 4); null = sin congelar. */
+  congeladoDesde: string | null;
+  /** Clases grupales en las que está inscripto (solo campos seguros). */
+  clasesAlumno: PortalClase[];
+  /** Fechas (YYYY-MM-DD) con asistencia presente a clases. */
+  diasAsistidos: string[];
 }
 
 /**
@@ -228,6 +242,29 @@ export async function getPortalExtraPorToken(
       mensajeVideoUrl = null;
     }
 
+    // Congelamiento (Fase 4). Best-effort: si la columna todavía no existe
+    // (SQL pendiente) el portal sigue mostrando la cuota normal.
+    let congeladoDesde: string | null = null;
+    try {
+      const { data: congelado, error: errorCongelado } = await supabase
+        .from("gym_alumnos")
+        .select("congelado_desde")
+        .eq("portal_token", token)
+        .maybeSingle();
+      if (errorCongelado) {
+        console.error(
+          "[getPortalExtraPorToken] congelado_desde:",
+          errorCongelado.message,
+        );
+      } else {
+        congeladoDesde =
+          (congelado as { congelado_desde?: string | null } | null)
+            ?.congelado_desde ?? null;
+      }
+    } catch {
+      congeladoDesde = null;
+    }
+
     const config = await getConfigNegocioPorId(filaNegocio.id);
 
     const { data: cliente } = await supabase
@@ -264,6 +301,111 @@ export async function getPortalExtraPorToken(
       .maybeSingle();
     const claseHoy = turno ? { hora: (turno as { hora: string }).hora } : null;
 
+    // Clases grupales del alumno (Fase 4). Se leen recién después de validar
+    // token + slug y solo exponen campos seguros: nombre, día, hora y nombre
+    // del profe. Un error degrada a lista vacía (el portal sigue funcionando).
+    let clasesAlumno: PortalClase[] = [];
+    try {
+      const { data: inscripciones, error: errorInscripciones } = await supabase
+        .from("clase_inscripciones")
+        .select("clase_id")
+        .eq("negocio_id", filaNegocio.id)
+        .eq("alumno_id", filaAlumno.cliente_id);
+      if (errorInscripciones) {
+        console.error(
+          "[getPortalExtraPorToken] clase_inscripciones:",
+          errorInscripciones.message,
+        );
+      } else {
+        const claseIds = [
+          ...new Set(
+            ((inscripciones ?? []) as Array<{ clase_id: string }>).map(
+              (fila) => fila.clase_id,
+            ),
+          ),
+        ];
+        if (claseIds.length > 0) {
+          const { data: clases, error: errorClases } = await supabase
+            .from("clases_grupales")
+            .select("nombre, dia_semana, hora, profesional_id")
+            .eq("negocio_id", filaNegocio.id)
+            .eq("activo", true)
+            .in("id", claseIds);
+          if (errorClases) {
+            console.error(
+              "[getPortalExtraPorToken] clases_grupales:",
+              errorClases.message,
+            );
+          } else {
+            const filasClase = (clases ?? []) as Array<{
+              nombre: string;
+              dia_semana: number;
+              hora: string;
+              profesional_id: string | null;
+            }>;
+            const profeIds = [
+              ...new Set(
+                filasClase
+                  .map((fila) => fila.profesional_id)
+                  .filter((id): id is string => Boolean(id)),
+              ),
+            ];
+            const nombrePorProfe = new Map<string, string>();
+            if (profeIds.length > 0) {
+              const { data: profes } = await supabase
+                .from("profesionales")
+                .select("id, nombre")
+                .eq("negocio_id", filaNegocio.id)
+                .in("id", profeIds);
+              for (const profe of (profes ?? []) as Array<{
+                id: string;
+                nombre: string;
+              }>) {
+                nombrePorProfe.set(profe.id, profe.nombre);
+              }
+            }
+            clasesAlumno = filasClase.map((fila) => ({
+              nombre: fila.nombre,
+              dia_semana: fila.dia_semana,
+              hora: fila.hora,
+              profesionalNombre: fila.profesional_id
+                ? (nombrePorProfe.get(fila.profesional_id) ?? null)
+                : null,
+            }));
+          }
+        }
+      }
+    } catch {
+      clasesAlumno = [];
+    }
+
+    // Días con asistencia a clases (solo la fecha, sin datos sensibles).
+    let diasAsistidos: string[] = [];
+    try {
+      const { data: asistencias, error: errorAsistencias } = await supabase
+        .from("clase_asistencias")
+        .select("fecha")
+        .eq("negocio_id", filaNegocio.id)
+        .eq("alumno_id", filaAlumno.cliente_id)
+        .eq("presente", true);
+      if (errorAsistencias) {
+        console.error(
+          "[getPortalExtraPorToken] clase_asistencias:",
+          errorAsistencias.message,
+        );
+      } else {
+        diasAsistidos = [
+          ...new Set(
+            ((asistencias ?? []) as Array<{ fecha: string }>).map(
+              (fila) => fila.fecha,
+            ),
+          ),
+        ].sort((a, b) => b.localeCompare(a));
+      }
+    } catch {
+      diasAsistidos = [];
+    }
+
     return {
       configPublica: getConfigPublica(config),
       negocioNombre: filaNegocio.nombre,
@@ -272,6 +414,9 @@ export async function getPortalExtraPorToken(
       profesionalNombre,
       profesionalFotoUrl,
       mensajeVideoUrl,
+      congeladoDesde,
+      clasesAlumno,
+      diasAsistidos,
     };
   } catch {
     return null;

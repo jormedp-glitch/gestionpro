@@ -183,6 +183,28 @@ export async function registrarCobro(
     return { ok: false, error: "No se pudo registrar el cobro." };
   }
 
+  // Congelamiento (Fase 4): una cuota congelada no se cobra hasta descongelar.
+  // Best-effort: si la columna todavía no existe (SQL pendiente) no se bloquea
+  // el cobro, así la app sigue funcionando con su comportamiento previo.
+  try {
+    const { data: alumno, error: errorCongelado } = await supabase
+      .from("gym_alumnos")
+      .select("congelado_desde")
+      .eq("cliente_id", input.cliente_id)
+      .eq("negocio_id", negocio.id)
+      .maybeSingle<{ congelado_desde: string | null }>();
+    if (errorCongelado) {
+      console.error("[registrarCobro] congelamiento:", errorCongelado.message);
+    } else if (alumno?.congelado_desde) {
+      return { ok: false, error: "Descongelá primero." };
+    }
+  } catch (error) {
+    console.error(
+      "[registrarCobro] congelamiento:",
+      error instanceof Error ? error.message : "error",
+    );
+  }
+
   const { data: cobro, error: errorCobro } = await supabase
     .from("cobros")
     .insert({

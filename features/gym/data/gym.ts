@@ -31,6 +31,8 @@ export interface GymAlumno {
   grupo: string | null;
   /** Video-mensaje del profe para el alumno (Fase 2). */
   mensaje_video_url: string | null;
+  /** Fecha desde la que la cuota está congelada (Fase 4); null = sin congelar. */
+  congelado_desde: string | null;
   created_at: string;
   cliente: {
     nombre: string;

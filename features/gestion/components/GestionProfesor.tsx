@@ -7,7 +7,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { RutinasGym } from "@/features/gym/components/RutinasGym";
 import { BibliotecaEjercicios } from "@/features/gym/components/BibliotecaEjercicios";
 import { AlumnoModal } from "@/features/gym/components/AlumnoModal";
@@ -17,6 +17,17 @@ import {
   EnviarPortalBoton,
 } from "@/features/gym/components/AlumnosGym";
 import { RegistrarCobroModal } from "@/features/cobros/components/RegistrarCobroModal";
+import { GestionClases } from "@/features/clases/components/GestionClases";
+import type {
+  ClaseAsistencia,
+  ClaseGrupal,
+  ClaseInscripcion,
+} from "@/features/clases/data/clases";
+import {
+  congelarCuota,
+  descongelarCuota,
+  type CongelamientoActionResult,
+} from "@/features/gym/actions/congelamiento";
 import type {
   GymAlumno,
   GymAsignacion,
@@ -26,7 +37,7 @@ import type {
 } from "@/features/gym/data/gym";
 import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
-import { estadoPorVencimiento } from "@/lib/domain/cuotas";
+import { estadoAlumno } from "@/lib/domain/congelamiento";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
 import { mensajeCuotaVencida } from "@/lib/domain/mensajes";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
@@ -39,7 +50,13 @@ import { Input } from "@/lib/ui/input";
 import { toast, Toaster } from "@/lib/ui/toast";
 import { cn } from "@/lib/ui/utils";
 
-type Seccion = "alumnos" | "entrenamientos";
+type Seccion = "alumnos" | "entrenamientos" | "clases";
+
+const ETIQUETA_SECCION: Record<Seccion, string> = {
+  alumnos: "Alumnos",
+  entrenamientos: "Entrenamientos",
+  clases: "Clases",
+};
 
 const ETIQUETA_ESTADO: Record<string, { texto: string; clase: string }> = {
   activo: {
@@ -60,6 +77,11 @@ const ETIQUETA_ESTADO: Record<string, { texto: string; clase: string }> = {
     texto: "Sin vencimiento",
     clase: "bg-muted text-muted-foreground",
   },
+  // Cuota congelada: se muestra aparte, nunca como vencida (Fase 4).
+  congelada: {
+    texto: "Congelada",
+    clase: "bg-sky-400/15 text-sky-700 dark:text-sky-400",
+  },
 };
 
 const UNIDAD_FRECUENCIA: Record<string, string> = {
@@ -75,6 +97,73 @@ function textoFrecuencia(unidad: string | null, intervalo: number | null) {
   return n === 1 ? `Cada ${u}` : `Cada ${n} ${u}s`;
 }
 
+/** Congela o descongela la cuota de un alumno (Fase 4). */
+function CongelarBoton({
+  slug,
+  clienteId,
+  congelado,
+  showToast,
+}: {
+  slug: string;
+  clienteId: string;
+  congelado: boolean;
+  showToast: (msg: string) => void;
+}) {
+  const [state, formAction, pending] = useActionState(
+    congelado ? descongelarCuota : congelarCuota,
+    { ok: false } as CongelamientoActionResult,
+  );
+  const manejado = useRef(false);
+  const errorAvisado = useRef<CongelamientoActionResult | null>(null);
+
+  useEffect(() => {
+    if (!state.ok) {
+      manejado.current = false;
+      return;
+    }
+    if (manejado.current) return;
+    manejado.current = true;
+    showToast(congelado ? "Cuota descongelada ✓" : "Cuota congelada ✓");
+  }, [state, congelado, showToast]);
+
+  useEffect(() => {
+    if (!state.error || errorAvisado.current === state) return;
+    errorAvisado.current = state;
+    showToast(state.error);
+  }, [state, showToast]);
+
+  return (
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        if (
+          congelado &&
+          !window.confirm(
+            "¿Descongelar la cuota? Se sumarán los días congelados al vencimiento.",
+          )
+        ) {
+          e.preventDefault();
+        }
+      }}
+    >
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="cliente_id" value={clienteId} />
+      <button
+        type="submit"
+        disabled={pending}
+        className={cn(
+          "cursor-pointer rounded-lg border px-2.5 py-1 text-xs",
+          congelado
+            ? "border-sky-400/30 bg-sky-400/10 text-sky-700 dark:text-sky-400"
+            : "border-border bg-muted/40",
+        )}
+      >
+        {congelado ? "☀️ Descongelar" : "❄️ Congelar"}
+      </button>
+    </form>
+  );
+}
+
 export function GestionProfesor({
   slug,
   alumnos,
@@ -86,6 +175,9 @@ export function GestionProfesor({
   progreso = [],
   profesionales = [],
   gruposDisponibles = [],
+  clases = [],
+  inscripcionesClases = [],
+  asistenciasHoy = [],
 }: {
   slug: string;
   alumnos: GymAlumno[];
@@ -101,12 +193,18 @@ export function GestionProfesor({
   profesionales?: Profesional[];
   /** Grupos/categorías ya usados (datalist + filtro). */
   gruposDisponibles?: string[];
+  /** Clases grupales del negocio (Fase 4). */
+  clases?: ClaseGrupal[];
+  /** Inscripciones a clases grupales (Fase 4). */
+  inscripcionesClases?: ClaseInscripcion[];
+  /** Asistencias registradas hoy (Fase 4: pasar lista). */
+  asistenciasHoy?: ClaseAsistencia[];
 }) {
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [seccion, setSeccion] = useState<Seccion>("alumnos");
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState<
-    "todos" | "activo" | "vence_pronto" | "vencido"
+    "todos" | "activo" | "vence_pronto" | "vencido" | "congelada"
   >("todos");
   const [filtroProfe, setFiltroProfe] = useState("todos");
   const [filtroGrupo, setFiltroGrupo] = useState("todos");
@@ -135,23 +233,32 @@ export function GestionProfesor({
   const mostrarFiltroProfe = profesActivos.length >= 2;
   const mostrarFiltroGrupo = gruposDisponibles.length > 0;
   const ultimosCobros = cobros.slice(0, 5);
-  // Un alumno sin `vence` tiene su propio estado (gris), no "Al día".
+  // Un alumno sin `vence` tiene su propio estado (gris), no "Al día". El
+  // congelamiento gana sobre el vencimiento (Fase 4).
   const estadoDe = (a: GymAlumno) =>
-    a.cliente?.vence
-      ? estadoPorVencimiento(a.cliente.vence, hoy)
-      : ("sin_vencimiento" as const);
+    estadoAlumno(
+      {
+        vence: a.cliente?.vence ?? null,
+        congelado_desde: a.congelado_desde,
+      },
+      hoy,
+    );
   const conteos = { activo: 0, vence_pronto: 0, vencido: 0 };
   for (const alumno of alumnos) {
     const estado = estadoDe(alumno);
-    // Sin vencimiento no suma en ningún contador "Al día / Vence / Vencido".
-    if (estado !== "sin_vencimiento") conteos[estado] += 1;
+    // Sin vencimiento ni congelada no suman en los contadores de cuota.
+    if (estado !== "sin_vencimiento" && estado !== "congelada") {
+      conteos[estado] += 1;
+    }
   }
-  // Orden: vencidos, vence pronto, al día y, al final, sin vencimiento.
+  // Orden: vencidos, vence pronto, al día, congeladas y, al final, sin
+  // vencimiento.
   const prioridad = {
     vencido: 0,
     vence_pronto: 1,
     activo: 2,
-    sin_vencimiento: 3,
+    congelada: 3,
+    sin_vencimiento: 4,
   };
   const texto = busqueda.trim().toLowerCase();
   const alumnosFiltrados = alumnos
@@ -221,7 +328,7 @@ export function GestionProfesor({
             + Agregar
           </Button>
           <div className="flex gap-1 rounded-xl border border-border p-1">
-            {(["alumnos", "entrenamientos"] as const).map((valor) => (
+            {(["alumnos", "entrenamientos", "clases"] as const).map((valor) => (
               <button
                 key={valor}
                 type="button"
@@ -234,7 +341,7 @@ export function GestionProfesor({
                     : "text-muted-foreground",
                 )}
               >
-                {valor === "alumnos" ? "Alumnos" : "Entrenamientos"}
+                {ETIQUETA_SECCION[valor]}
               </button>
             ))}
           </div>
@@ -250,6 +357,19 @@ export function GestionProfesor({
             showToast={showToast}
           />
         </div>
+      ) : seccion === "clases" ? (
+        <GestionClases
+          slug={slug}
+          clases={clases}
+          inscripciones={inscripcionesClases}
+          asistenciasHoy={asistenciasHoy}
+          alumnos={alumnos.map((alumno) => ({
+            id: alumno.cliente_id,
+            nombre: alumno.cliente?.nombre ?? "Alumno",
+          }))}
+          profesionales={profesionales}
+          hoy={hoy}
+        />
       ) : (
         <>
           <div className="mb-4 grid grid-cols-3 gap-2">
@@ -304,40 +424,55 @@ export function GestionProfesor({
             className="mb-4"
           />
 
-          {(mostrarFiltroProfe || mostrarFiltroGrupo) && (
-            <div className="mb-4 flex flex-wrap gap-2">
-              {mostrarFiltroProfe && (
-                <select
-                  value={filtroProfe}
-                  onChange={(e) => setFiltroProfe(e.target.value)}
-                  aria-label="Filtrar por profe"
-                  className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  <option value="todos">Todos los profes</option>
-                  {profesActivos.map((profe) => (
-                    <option key={profe.id} value={profe.id}>
-                      {profe.nombre}
-                    </option>
-                  ))}
-                </select>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={filtroEstado === "congelada"}
+              onClick={() =>
+                setFiltroEstado(
+                  filtroEstado === "congelada" ? "todos" : "congelada",
+                )
+              }
+              className={cn(
+                "rounded-md border px-3 py-2 text-sm transition-colors",
+                filtroEstado === "congelada"
+                  ? "border-sky-400/40 bg-sky-400/10 text-sky-700 dark:text-sky-400"
+                  : "border-input bg-background",
               )}
-              {mostrarFiltroGrupo && (
-                <select
-                  value={filtroGrupo}
-                  onChange={(e) => setFiltroGrupo(e.target.value)}
-                  aria-label="Filtrar por grupo"
-                  className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  <option value="todos">Todos los grupos</option>
-                  {gruposDisponibles.map((grupo) => (
-                    <option key={grupo} value={grupo}>
-                      {grupo}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          )}
+            >
+              ❄️ Congeladas
+            </button>
+            {mostrarFiltroProfe && (
+              <select
+                value={filtroProfe}
+                onChange={(e) => setFiltroProfe(e.target.value)}
+                aria-label="Filtrar por profe"
+                className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="todos">Todos los profes</option>
+                {profesActivos.map((profe) => (
+                  <option key={profe.id} value={profe.id}>
+                    {profe.nombre}
+                  </option>
+                ))}
+              </select>
+            )}
+            {mostrarFiltroGrupo && (
+              <select
+                value={filtroGrupo}
+                onChange={(e) => setFiltroGrupo(e.target.value)}
+                aria-label="Filtrar por grupo"
+                className="rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="todos">Todos los grupos</option>
+                {gruposDisponibles.map((grupo) => (
+                  <option key={grupo} value={grupo}>
+                    {grupo}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
 
           {alumnosFiltrados.length === 0 ? (
             <EmptyState
@@ -360,6 +495,7 @@ export function GestionProfesor({
                 const nombre = cliente?.nombre ?? "Sin nombre";
                 const estado = estadoDe(alumno);
                 const info = ETIQUETA_ESTADO[estado];
+                const congelado = estado === "congelada";
                 const asignacion = asignacionPorCliente.get(alumno.cliente_id);
                 const profeNombre = alumno.profesional_id
                   ? (nombreProfe.get(alumno.profesional_id) ?? null)
@@ -407,6 +543,12 @@ export function GestionProfesor({
                             {alumno.grupo ? `🏷️ ${alumno.grupo}` : ""}
                           </p>
                         )}
+                        {congelado && alumno.congelado_desde && (
+                          <p className="m-0 text-xs text-sky-700 dark:text-sky-400">
+                            ❄️ Congelada desde{" "}
+                            {formatFecha(alumno.congelado_desde)}
+                          </p>
+                        )}
                         <p className="m-0 text-sm">
                           {rutina ? (
                             <>
@@ -428,7 +570,11 @@ export function GestionProfesor({
                         <Button
                           variant="accent"
                           size="sm"
-                          onClick={() => setCobrarA(alumno)}
+                          onClick={() =>
+                            congelado
+                              ? showToast("Descongelá primero.")
+                              : setCobrarA(alumno)
+                          }
                           className="rounded-[10px] font-bold"
                         >
                           💵 Cobrar
@@ -467,6 +613,12 @@ export function GestionProfesor({
                       >
                         ✏️ Editar
                       </button>
+                      <CongelarBoton
+                        slug={slug}
+                        clienteId={alumno.cliente_id}
+                        congelado={congelado}
+                        showToast={showToast}
+                      />
                       <CopiarLinkPortalBoton
                         slug={slug}
                         portalToken={alumno.portal_token}

@@ -21,6 +21,11 @@ import {
   getProgresoDeNegocio,
   getRutinasDeNegocio,
 } from "@/features/gym/data/gym";
+import {
+  getAsistenciasDeFecha,
+  getClasesDeNegocio,
+  getInscripcionesDeNegocio,
+} from "@/features/clases/data/clases";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 import { getConfigNegocioPorId } from "@/lib/server/negocio-config";
 import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
@@ -60,6 +65,9 @@ export default async function GestionPage({
     progreso,
     profesionales,
     puestos,
+    clases,
+    inscripcionesClases,
+    asistenciasHoy,
   ] = await Promise.all([
     getCobrosDeNegocio(negocio.id),
     esPeluqueria ? getClientesDeNegocio(negocio.id) : Promise.resolve([]),
@@ -74,6 +82,9 @@ export default async function GestionPage({
     esGymCore ? getProgresoDeNegocio(negocio.id) : Promise.resolve([]),
     getProfesionalesDeNegocio(negocio.id),
     esPeluqueria ? getPuestosDeNegocio(negocio.id) : Promise.resolve([]),
+    esGymCore ? getClasesDeNegocio(negocio.id) : Promise.resolve([]),
+    esGymCore ? getInscripcionesDeNegocio(negocio.id) : Promise.resolve([]),
+    esGymCore ? getAsistenciasDeFecha(negocio.id, hoy) : Promise.resolve([]),
   ]);
 
   // Grupos/categorías ya usados por los alumnos (datalist + filtro del módulo).
@@ -131,6 +142,9 @@ export default async function GestionPage({
           progreso={progreso}
           profesionales={profesionales}
           gruposDisponibles={gruposDisponibles}
+          clases={clases}
+          inscripcionesClases={inscripcionesClases}
+          asistenciasHoy={asistenciasHoy}
         />
       )}
     </>

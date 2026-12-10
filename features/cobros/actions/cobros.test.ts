@@ -680,3 +680,65 @@ describe("registrarCobro · idempotencia por cobro_id", () => {
     expect(updates).toHaveLength(1);
   });
 });
+
+describe("registrarCobro · cuota congelada (Fase 4)", () => {
+  const DATOS = {
+    slug: "gym-test",
+    cliente_id: "cliente-1",
+    monto: "15000",
+    medio_pago: "efectivo",
+    fecha: "2026-09-25",
+  };
+  const CLIENTE = {
+    vence: "2026-08-01",
+    frecuencia_unidad: "mes",
+    frecuencia_intervalo: 1,
+  };
+
+  it("bloquea el cobro de una cuota congelada", async () => {
+    db.encolar("clientes", { data: CLIENTE, error: null });
+    db.encolar("gym_alumnos", {
+      data: { congelado_desde: "2026-09-01" },
+      error: null,
+    });
+
+    const result = await registrarCobro({ ok: false }, fd(DATOS));
+
+    expect(result).toEqual({ ok: false, error: "Descongelá primero." });
+    expect(db.consultas("cobros")).toHaveLength(0);
+    expect(mockRevalidatePath).not.toHaveBeenCalled();
+    // La verificación queda scopeada al negocio.
+    const guard = db.consultas("gym_alumnos")[0];
+    expect(guard.eq).toHaveBeenCalledWith("cliente_id", "cliente-1");
+    expect(guard.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
+  });
+
+  it("permite el cobro cuando la cuota no está congelada", async () => {
+    db.encolar("clientes", { data: CLIENTE, error: null });
+    db.encolar("gym_alumnos", {
+      data: { congelado_desde: null },
+      error: null,
+    });
+    db.encolar("cobros", { data: { id: "cobro-1" }, error: null });
+    db.encolar("clientes", { data: null, error: null });
+
+    const result = await registrarCobro({ ok: false }, fd(DATOS));
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("cobros")[0].insert).toHaveBeenCalled();
+  });
+
+  it("si la columna todavía no existe (error) no bloquea el cobro", async () => {
+    db.encolar("clientes", { data: CLIENTE, error: null });
+    db.encolar("gym_alumnos", {
+      data: null,
+      error: errorPostgrest("column congelado_desde does not exist", "42703"),
+    });
+    db.encolar("cobros", { data: { id: "cobro-1" }, error: null });
+    db.encolar("clientes", { data: null, error: null });
+
+    const result = await registrarCobro({ ok: false }, fd(DATOS));
+
+    expect(result).toEqual({ ok: true });
+  });
+});
