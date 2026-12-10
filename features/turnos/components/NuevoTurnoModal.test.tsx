@@ -146,6 +146,7 @@ describe("NuevoTurnoModal (lugar + recurrencia semanal)", () => {
           activo: true,
           orden: 1,
           created_at: "",
+          puesto_tipo: null,
         },
       ],
       turnosExistentes: [],

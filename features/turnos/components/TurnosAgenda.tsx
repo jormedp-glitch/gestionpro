@@ -46,6 +46,7 @@ import { cn } from "@/lib/ui/utils";
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
+import type { Puesto } from "@/features/puestos/data/puestos";
 
 /**
  * Botón de fila (#190): envía una Server Action de turno (slug + turno_id) y
@@ -135,6 +136,7 @@ export function TurnosAgenda({
   clientes,
   disciplina,
   profesionales,
+  puestos,
   entregas,
   onNuevoTurno,
   showToast,
@@ -155,6 +157,8 @@ export function TurnosAgenda({
   disciplina?: string | null;
   /** Equipo del negocio (Ronda 5): filtro y nombre por turno. */
   profesionales?: Profesional[];
+  /** Puestos físicos (Ronda 7): nombre del puesto reservado en cada turno. */
+  puestos?: Puesto[];
   /** Entregas prometidas de reparaciones: read-only, marcadas aparte. */
   entregas?: Array<{
     id: string;
@@ -179,6 +183,9 @@ export function TurnosAgenda({
   const profesionalesActivos = (profesionales ?? []).filter((p) => p.activo);
   const nombreProfesional = new Map(
     (profesionales ?? []).map((p) => [p.id, p.nombre]),
+  );
+  const nombrePuesto = new Map(
+    (puestos ?? []).map((puesto) => [puesto.id, puesto.nombre]),
   );
   const mostrarFiltroProfesional = profesionalesActivos.length >= 2;
 
@@ -396,6 +403,11 @@ export function TurnosAgenda({
                     · 🧑‍🔧 {nombreTecnico}
                   </span>
                 )}
+                {t.puesto_id && (
+                  <span className="ml-2 text-sm text-muted-foreground">
+                    · {nombrePuesto.get(t.puesto_id) ?? "Puesto"}
+                  </span>
+                )}
                 {/* Estado visible (#190): cancelado / no vino quedan en la
                     agenda y el color los distingue de un vistazo. */}
                 <span
@@ -563,6 +575,7 @@ export function TurnosAgenda({
           clientes={clientes}
           disciplina={disciplina}
           profesionales={profesionales}
+          puestos={puestos}
           onClose={() => setTurnoEnEdicion(null)}
           onToast={showToast}
         />

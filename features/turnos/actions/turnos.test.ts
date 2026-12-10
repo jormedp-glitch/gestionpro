@@ -952,3 +952,232 @@ describe("eliminarTurno (#190 · baja)", () => {
     expect(mockRevalidatePath).toHaveBeenCalledWith("/taller-test");
   });
 });
+
+describe("turnos · puestos (Ronda 7)", () => {
+  const SERVICIO_ID = "11111111-1111-4111-8111-111111111111";
+  const P1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const P2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const PROFESIONALES = [
+    { id: P1, nombre: "Ana" },
+    { id: P2, nombre: "Beto" },
+  ];
+  const SILLA_1 = { id: "silla-1", tipo: "silla" };
+  const SILLA_2 = { id: "silla-2", tipo: "silla" };
+  const LAVATORIO = { id: "lav-1", tipo: "lavatorio" };
+
+  it("con 0 puestos se comporta como siempre y guarda puesto_id null", async () => {
+    db.encolar("turnos", { data: [], error: null });
+    db.encolar("profesionales", { data: [], error: null });
+    db.encolar("servicios", {
+      data: { puesto_tipo: "silla" },
+      error: null,
+    });
+    db.encolar("puestos", { data: [], error: null });
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, servicio_id: SERVICIO_ID }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("puestos")[0].eq).toHaveBeenCalledWith(
+      "negocio_id",
+      "negocio-1",
+    );
+    expect(db.consultas("puestos")[0].eq).toHaveBeenCalledWith("activo", true);
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
+      expect.objectContaining({ puesto_id: null }),
+    ]);
+  });
+
+  it("servicio sin puesto tipo no consulta puestos y guarda null", async () => {
+    db.encolar("turnos", { data: [], error: null });
+    db.encolar("profesionales", { data: [], error: null });
+    db.encolar("servicios", { data: { puesto_tipo: null }, error: null });
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, servicio_id: SERVICIO_ID }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("puestos")).toHaveLength(0);
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
+      expect.objectContaining({ puesto_id: null }),
+    ]);
+  });
+
+  it("persona libre pero todas las sillas ocupadas → error sin insertar", async () => {
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: TURNO_BASE.fecha,
+          hora: "09:00",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: P1,
+          puesto_id: "silla-1",
+        },
+      ],
+      error: null,
+    });
+    db.encolar("profesionales", { data: PROFESIONALES, error: null });
+    db.encolar("servicios", { data: { puesto_tipo: "silla" }, error: null });
+    db.encolar("puestos", { data: [SILLA_1], error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, servicio_id: SERVICIO_ID }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("No hay silla disponible en ese horario.");
+    expect(db.consultas("turnos")).toHaveLength(1);
+  });
+
+  it("persona libre pero sin puesto del tipo requerido → error", async () => {
+    db.encolar("turnos", { data: [], error: null });
+    db.encolar("profesionales", { data: [], error: null });
+    db.encolar("servicios", { data: { puesto_tipo: "silla" }, error: null });
+    db.encolar("puestos", { data: [LAVATORIO], error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, servicio_id: SERVICIO_ID }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("No hay silla disponible en ese horario.");
+  });
+
+  it("puesto libre pero todas las personas ocupadas → error de persona", async () => {
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: TURNO_BASE.fecha,
+          hora: "09:00",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: P1,
+          puesto_id: null,
+        },
+      ],
+      error: null,
+    });
+    db.encolar("profesionales", { data: PROFESIONALES, error: null });
+    db.encolar("servicios", { data: { puesto_tipo: "silla" }, error: null });
+    db.encolar("puestos", { data: [SILLA_1], error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        servicio_id: SERVICIO_ID,
+        profesional_id: P1,
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe(
+      "Ese profesional ya tiene un turno en ese horario.",
+    );
+    expect(db.consultas("turnos")).toHaveLength(1);
+  });
+
+  it("asigna la primera silla libre (server-side)", async () => {
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: TURNO_BASE.fecha,
+          hora: "09:00",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: P1,
+          puesto_id: "silla-1",
+        },
+      ],
+      error: null,
+    });
+    db.encolar("profesionales", { data: PROFESIONALES, error: null });
+    db.encolar("servicios", { data: { puesto_tipo: "silla" }, error: null });
+    db.encolar("puestos", { data: [SILLA_1, SILLA_2], error: null });
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, servicio_id: SERVICIO_ID }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
+      expect.objectContaining({ puesto_id: "silla-2", profesional_id: P2 }),
+    ]);
+  });
+
+  it("la edición reasigna una silla libre y la incluye en el update", async () => {
+    db.encolar("turnos", {
+      data: { fecha: TURNO_BASE.fecha, hora: TURNO_BASE.hora },
+      error: null,
+    });
+    db.encolar("turnos", { data: [], error: null });
+    db.encolar("profesionales", { data: [], error: null });
+    db.encolar("servicios", { data: { puesto_tipo: "silla" }, error: null });
+    db.encolar("puestos", { data: [SILLA_1], error: null });
+    db.encolar("turnos", { data: null, error: null });
+
+    const result = await actualizarTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, turno_id: "turno-1", servicio_id: SERVICIO_ID }),
+    );
+
+    expect(result.ok).toBe(true);
+    const update = db.consultas("turnos")[2];
+    expect(update.update).toHaveBeenCalledWith(
+      expect.objectContaining({ puesto_id: "silla-1" }),
+    );
+    expect(update.eq).toHaveBeenCalledWith("id", "turno-1");
+    expect(update.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
+  });
+
+  it("la edición falla si no hay silla libre para la nueva fecha/hora", async () => {
+    db.encolar("turnos", {
+      data: { fecha: TURNO_BASE.fecha, hora: TURNO_BASE.hora },
+      error: null,
+    });
+    db.encolar("turnos", {
+      data: [
+        {
+          id: "otro",
+          fecha: TURNO_BASE.fecha,
+          hora: "09:00",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: P1,
+          puesto_id: "silla-1",
+        },
+      ],
+      error: null,
+    });
+    db.encolar("profesionales", { data: PROFESIONALES, error: null });
+    db.encolar("servicios", { data: { puesto_tipo: "silla" }, error: null });
+    db.encolar("puestos", { data: [SILLA_1], error: null });
+
+    const result = await actualizarTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        turno_id: "turno-1",
+        servicio_id: SERVICIO_ID,
+        profesional_id: P2,
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("No hay silla disponible en ese horario.");
+  });
+});

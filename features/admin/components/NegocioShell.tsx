@@ -38,6 +38,7 @@ import type { Turno } from "@/features/turnos/data/turnos";
 import type { Gasto } from "@/features/gastos/data/gastos";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
+import type { Puesto } from "@/features/puestos/data/puestos";
 import type {
   EquipoConCliente,
   HistorialReparacion,
@@ -72,6 +73,7 @@ export function NegocioShell({
   equipos,
   historialListos,
   profesionales,
+  puestos,
   vistaInicial,
 }: {
   slug: string;
@@ -102,6 +104,8 @@ export function NegocioShell({
   historialListos?: HistorialReparacion[];
   /** Equipo del negocio (Ronda 5): selector de profesional en la agenda. */
   profesionales?: Profesional[];
+  /** Puestos físicos (Ronda 7): disponibilidad y nombre en la agenda. */
+  puestos?: Puesto[];
   /** Vista con la que abre el shell (`?vista=`); por defecto dashboard. */
   vistaInicial?: Vista;
 }) {
@@ -197,6 +201,7 @@ export function NegocioShell({
             clientes={clientes}
             disciplina={negocio.disciplina}
             profesionales={profesionales}
+            puestos={puestos}
             entregas={equipos?.map((equipo) => ({
               id: equipo.id,
               fecha_estimada_entrega: equipo.fecha_estimada_entrega,
@@ -295,6 +300,7 @@ export function NegocioShell({
           clientes={clientes}
           disciplina={negocio.disciplina}
           profesionales={profesionales}
+          puestos={puestos}
           onClose={() => setModal(null)}
           onToast={showToast}
         />

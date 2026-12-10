@@ -84,6 +84,7 @@ describe("crearServicio", () => {
       precio: 12000.5,
       duracion_min: 30,
       activo: true,
+      puesto_tipo: null,
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith("/pelo-test/gestion");
   });
@@ -104,6 +105,46 @@ describe("crearServicio", () => {
 
     expect(db.consultas("servicios")[0].insert).toHaveBeenCalledWith(
       expect.objectContaining({ activo: false }),
+    );
+  });
+
+  it("persiste el puesto_tipo del servicio", async () => {
+    db.encolar("servicios", { data: null, error: null });
+
+    await crearServicio(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        nombre: "Color",
+        precio: "30000",
+        duracion_min: "90",
+        activo: "on",
+        puesto_tipo: "lavatorio",
+      }),
+    );
+
+    expect(db.consultas("servicios")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ puesto_tipo: "lavatorio" }),
+    );
+  });
+
+  it("puesto_tipo vacío se guarda como null", async () => {
+    db.encolar("servicios", { data: null, error: null });
+
+    await crearServicio(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        nombre: "Corte",
+        precio: "1000",
+        duracion_min: "30",
+        activo: "on",
+        puesto_tipo: "",
+      }),
+    );
+
+    expect(db.consultas("servicios")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ puesto_tipo: null }),
     );
   });
 
@@ -168,10 +209,35 @@ describe("actualizarServicio / eliminarServicio", () => {
       precio: 15000,
       duracion_min: 40,
       activo: false,
+      puesto_tipo: null,
     });
     expect(consulta.eq).toHaveBeenCalledWith(
       "id",
       "b3087001-8239-4d11-9440-6c9016a84297",
+    );
+    expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
+  });
+
+  it("actualiza el puesto_tipo por id y negocio", async () => {
+    db.encolar("servicios", { data: null, error: null });
+
+    const result = await actualizarServicio(
+      { ok: false },
+      fd({
+        slug: "pelo-test",
+        servicio_id: "b3087001-8239-4d11-9440-6c9016a84297",
+        nombre: "Corte",
+        precio: "12000",
+        duracion_min: "30",
+        activo: "on",
+        puesto_tipo: "silla",
+      }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    const consulta = db.consultas("servicios")[0];
+    expect(consulta.update).toHaveBeenCalledWith(
+      expect.objectContaining({ puesto_tipo: "silla" }),
     );
     expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
   });

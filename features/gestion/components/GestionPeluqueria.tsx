@@ -21,6 +21,8 @@ import { RegistrarCobroContextoModal } from "@/features/cobros/components/Regist
 import type { Turno } from "@/features/turnos/data/turnos";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import type { Cobro } from "@/features/cobros/data/cobros";
+import type { Profesional } from "@/features/profesionales/data/profesionales";
+import type { Puesto } from "@/features/puestos/data/puestos";
 import { diasDeLaSemana, sumarDias } from "@/lib/domain/agenda";
 import type { ConfigNegocio } from "@/lib/domain/config-negocio";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
@@ -134,6 +136,8 @@ export function GestionPeluqueria({
   hoy,
   ahora,
   configPublica,
+  profesionales,
+  puestos,
 }: {
   slug: string;
   negocioNombre: string;
@@ -146,6 +150,10 @@ export function GestionPeluqueria({
   ahora: string;
   /** Config pública del negocio (dirección para recordatorios). */
   configPublica: ConfigNegocio | null;
+  /** Equipo del negocio: selector de profesional en el alta/edición. */
+  profesionales: Profesional[];
+  /** Puestos físicos (peluquería): disponibilidad en el alta/edición. */
+  puestos: Puesto[];
 }) {
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [busqueda, setBusqueda] = useState("");
@@ -349,6 +357,7 @@ export function GestionPeluqueria({
             slug={slug}
             servicios={servicios}
             onToast={showToast}
+            mostrarPuesto
           />
         </div>
       )}
@@ -678,6 +687,8 @@ export function GestionPeluqueria({
           turnosExistentes={turnos}
           servicios={servicios}
           clientes={clientes}
+          profesionales={profesionales}
+          puestos={puestos}
           onClose={() => setNuevoTurno(false)}
           onToast={showToast}
         />
@@ -693,6 +704,8 @@ export function GestionPeluqueria({
           turnosExistentes={turnos}
           servicios={servicios}
           clientes={clientes}
+          profesionales={profesionales}
+          puestos={puestos}
           onClose={() => setEditar(null)}
           onToast={showToast}
         />

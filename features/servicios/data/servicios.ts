@@ -18,6 +18,8 @@ export interface Servicio {
   activo: boolean;
   orden: number;
   created_at: string;
+  /** Puesto físico que requiere el servicio (peluquería). */
+  puesto_tipo: "silla" | "lavatorio" | "otro" | null;
 }
 
 /** Servicios del negocio ordenados para mostrar (orden y luego nombre). */

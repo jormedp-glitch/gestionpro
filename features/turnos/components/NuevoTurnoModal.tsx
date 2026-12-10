@@ -44,11 +44,12 @@ import {
   ICONO_TIPO_TURNO,
   TIPOS_TURNO,
   esTipoTurno,
-  hayDisponibilidad,
   type TipoTurno,
 } from "@/lib/domain/turnos";
 import { mostrarSelectorProfesional } from "@/lib/domain/profesionales";
+import { hayTurnoDisponible } from "@/lib/domain/puestos";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
+import type { Puesto } from "@/features/puestos/data/puestos";
 import { Button } from "@/lib/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/lib/ui/dialog";
 import { Input } from "@/lib/ui/input";
@@ -130,6 +131,7 @@ export function NuevoTurnoModal({
   turno,
   turnosExistentes,
   profesionales,
+  puestos,
   servicios,
   clientes,
   disciplina,
@@ -177,6 +179,8 @@ export function NuevoTurnoModal({
   }>;
   /** Equipo del negocio: selector de profesional (solo con 2+ activos). */
   profesionales?: Profesional[];
+  /** Puestos físicos del negocio (Ronda 7); 0 puestos no cambia la agenda. */
+  puestos?: Puesto[];
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
@@ -262,6 +266,10 @@ export function NuevoTurnoModal({
   );
   const serviciosDisponibles = Boolean(servicios && servicios.length > 0);
   const servicioSeleccionado = servicios?.find((s) => s.id === form.servicioId);
+  // Puesto que exige el servicio elegido (Ronda 7). Sin puestos cargados o sin
+  // tipo requerido se mantiene el comportamiento histórico.
+  const puestosActivos = (puestos ?? []).filter((p) => p.activo);
+  const tipoRequerido = servicioSeleccionado?.puesto_tipo ?? null;
   const clienteSeleccionado = form.clienteId !== "";
   const mostrarClienteSeleccionado =
     clienteSeleccionado && Boolean(clientes && clientes.length > 0);
@@ -283,11 +291,13 @@ export function NuevoTurnoModal({
   const slotsOcupados = new Set(
     HORAS.filter(
       (slot) =>
-        !hayDisponibilidad(
+        !hayTurnoDisponible(
           { fecha: form.fecha, hora: slot, duracion: duracionSlot },
           turnosExistentes ?? [],
           profesionalesParaAgenda,
           profesionalId || null,
+          puestosActivos,
+          tipoRequerido,
           turno?.id,
         ),
     ),

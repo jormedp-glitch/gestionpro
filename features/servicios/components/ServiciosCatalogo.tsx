@@ -17,6 +17,7 @@ import {
 } from "@/features/servicios/actions/servicios";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import { formatARS } from "@/lib/domain/formato";
+import { etiquetaTipoPuesto } from "@/lib/domain/puestos";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -29,15 +30,20 @@ import {
 import { EmptyState } from "@/lib/ui/empty-state";
 import { Input } from "@/lib/ui/input";
 
+const CLASE_SELECT =
+  "flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
+
 /** Formulario de alta/edición de un servicio. */
 function ServicioModal({
   slug,
   servicio,
+  mostrarPuesto,
   onClose,
   onToast,
 }: {
   slug: string;
   servicio?: Servicio;
+  mostrarPuesto: boolean;
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
@@ -109,6 +115,27 @@ function ServicioModal({
               defaultValue={servicio?.duracion_min ?? ""}
             />
           </div>
+          {mostrarPuesto && (
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="servicio-puesto"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Necesita
+              </label>
+              <select
+                id="servicio-puesto"
+                name="puesto_tipo"
+                defaultValue={servicio?.puesto_tipo ?? ""}
+                className={CLASE_SELECT}
+              >
+                <option value="">Ninguno</option>
+                <option value="silla">Silla</option>
+                <option value="lavatorio">Lavatorio</option>
+                <option value="otro">Otro</option>
+              </select>
+            </div>
+          )}
           <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
             <input type="hidden" name="activo" value="false" />
             <input
@@ -208,10 +235,12 @@ export function ServiciosCatalogo({
   slug,
   servicios,
   onToast,
+  mostrarPuesto = false,
 }: {
   slug: string;
   servicios: Servicio[];
   onToast: (msg: string) => void;
+  mostrarPuesto?: boolean;
 }) {
   const [modal, setModal] = useState<null | { servicio?: Servicio }>(null);
 
@@ -262,6 +291,9 @@ export function ServiciosCatalogo({
                   </div>
                   <p className="m-0 text-sm text-muted-foreground">
                     {formatARS(servicio.precio)} · {servicio.duracion_min} min
+                    {mostrarPuesto && servicio.puesto_tipo
+                      ? ` · ${etiquetaTipoPuesto(servicio.puesto_tipo)}`
+                      : ""}
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-1.5">
@@ -290,6 +322,7 @@ export function ServiciosCatalogo({
         <ServicioModal
           slug={slug}
           servicio={modal.servicio}
+          mostrarPuesto={mostrarPuesto}
           onClose={() => setModal(null)}
           onToast={onToast}
         />

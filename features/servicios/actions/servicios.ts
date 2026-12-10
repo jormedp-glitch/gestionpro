@@ -19,6 +19,17 @@ function esActivo(valor: string | undefined): boolean {
   return valor !== "false";
 }
 
+const tipoPuestoSchema = z.enum(["silla", "lavatorio", "otro"]);
+
+/** "" (o ausente) se guarda como null: el servicio no requiere puesto. */
+function puestoNormalizado(
+  valor: string | undefined,
+): "silla" | "lavatorio" | "otro" | null {
+  return valor === "silla" || valor === "lavatorio" || valor === "otro"
+    ? valor
+    : null;
+}
+
 const servicioBaseSchema = z.object({
   slug: z.string().min(1),
   nombre: z.string().trim().min(1, "Completá el nombre"),
@@ -28,6 +39,7 @@ const servicioBaseSchema = z.object({
     .int()
     .positive("La duración debe ser mayor a 0"),
   activo: z.string().optional(),
+  puesto_tipo: z.union([z.literal(""), tipoPuestoSchema]).optional(),
 });
 
 const crearServicioSchema = servicioBaseSchema;
@@ -66,6 +78,7 @@ export async function crearServicio(
     precio: input.precio,
     duracion_min: input.duracion_min,
     activo: esActivo(input.activo),
+    puesto_tipo: puestoNormalizado(input.puesto_tipo),
   });
   if (error) {
     console.error("[crearServicio] insert:", error.message);
@@ -97,6 +110,7 @@ export async function actualizarServicio(
       precio: input.precio,
       duracion_min: input.duracion_min,
       activo: esActivo(input.activo),
+      puesto_tipo: puestoNormalizado(input.puesto_tipo),
     })
     .eq("id", input.servicio_id)
     .eq("negocio_id", negocio.id);

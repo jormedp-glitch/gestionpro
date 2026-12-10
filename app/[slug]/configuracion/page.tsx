@@ -11,6 +11,8 @@ import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 import { ConfigNegocio } from "@/features/config/components/ConfigNegocio";
 import { EquipoConfig } from "@/features/profesionales/components/EquipoConfig";
 import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
+import { PuestosConfig } from "@/features/puestos/components/PuestosConfig";
+import { getPuestosDeNegocio } from "@/features/puestos/data/puestos";
 import { getConfigNegocioPorId } from "@/lib/server/negocio-config";
 
 export default async function ConfiguracionPage({
@@ -23,6 +25,8 @@ export default async function ConfiguracionPage({
   await requireOwner(negocio.id);
   const config = await getConfigNegocioPorId(negocio.id);
   const profesionales = await getProfesionalesDeNegocio(negocio.id);
+  const puestos =
+    negocio.rubro === "peluqueria" ? await getPuestosDeNegocio(negocio.id) : [];
 
   return (
     <>
@@ -38,6 +42,9 @@ export default async function ConfiguracionPage({
         rubro={negocio.rubro}
         profesionales={profesionales}
       />
+      {negocio.rubro === "peluqueria" && (
+        <PuestosConfig slug={slug} puestos={puestos} />
+      )}
     </>
   );
 }

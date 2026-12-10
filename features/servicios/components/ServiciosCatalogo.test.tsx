@@ -31,6 +31,7 @@ const SERVICIOS: Servicio[] = [
     activo: true,
     orden: 1,
     created_at: "2026-01-01T00:00:00Z",
+    puesto_tipo: null,
   },
 ];
 
@@ -108,6 +109,43 @@ describe("ServiciosCatalogo", () => {
       servicio_id: "s1",
       nombre: "Corte",
     });
+  });
+
+  it("muestra el selector de puesto solo con mostrarPuesto", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <ServiciosCatalogo
+        slug="pelo-test"
+        servicios={SERVICIOS}
+        onToast={vi.fn()}
+        mostrarPuesto
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "+ Servicio" }));
+    const select = screen.getByLabelText("Necesita");
+    expect(select).toBeInTheDocument();
+    await user.selectOptions(select, "silla");
+    await user.type(screen.getByLabelText("Nombre del servicio"), "Barba");
+    await user.type(screen.getByLabelText("Precio"), "6000");
+    await user.type(screen.getByLabelText("Duración en minutos"), "20");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+
+    await waitFor(() => expect(crearServicio).toHaveBeenCalled());
+    const [, formData] = vi.mocked(crearServicio).mock.calls[0];
+    expect(Object.fromEntries(formData)).toMatchObject({
+      puesto_tipo: "silla",
+    });
+
+    rerender(
+      <ServiciosCatalogo
+        slug="pelo-test"
+        servicios={SERVICIOS}
+        onToast={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "+ Servicio" }));
+    expect(screen.queryByLabelText("Necesita")).not.toBeInTheDocument();
   });
 
   it("elimina un servicio tras confirmar", async () => {

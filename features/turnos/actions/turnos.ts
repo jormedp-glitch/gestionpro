@@ -41,6 +41,12 @@ import {
   minutosDeHora,
   profesionalLibre,
 } from "@/lib/domain/turnos";
+import {
+  esTipoPuesto,
+  etiquetaTipoPuesto,
+  primerPuestoLibreDeTipo,
+  type TipoPuesto,
+} from "@/lib/domain/puestos";
 export type TurnoActionResult = {
   ok: boolean;
   error?: string;
@@ -130,6 +136,60 @@ const cancelarTurnoSchema = turnoIdSchema.extend({
   serie_id: idOpcional,
 });
 
+type SupabaseServer = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Tipo de puesto que exige el servicio elegido (peluquería). Sin servicio o
+ * sin `puesto_tipo` → null: el turno no consume puesto. Ante error (p. ej. base
+ * previa a la migración) devuelve null para no cambiar el comportamiento.
+ */
+async function tipoPuestoDelServicio(
+  supabase: SupabaseServer,
+  negocioId: string,
+  servicioId: string | undefined,
+): Promise<TipoPuesto | null> {
+  if (!servicioId) return null;
+  const { data, error } = await supabase
+    .from("servicios")
+    .select("puesto_tipo")
+    .eq("id", servicioId)
+    .eq("negocio_id", negocioId)
+    .maybeSingle<{ puesto_tipo: string | null }>();
+  if (error) {
+    console.error("[turnos] puesto_tipo:", error.message);
+    return null;
+  }
+  const valor = data?.puesto_tipo ?? "";
+  return esTipoPuesto(valor) ? valor : null;
+}
+
+/**
+ * Puestos activos del negocio (solo id/tipo: el orden define la prioridad).
+ * Ante error se trata como [] para que rubros sin puestos sigan igual.
+ */
+async function puestosActivosDelNegocio(
+  supabase: SupabaseServer,
+  negocioId: string,
+): Promise<Array<{ id: string; tipo: TipoPuesto; activo: boolean }>> {
+  const { data, error } = await supabase
+    .from("puestos")
+    .select("id, tipo")
+    .eq("negocio_id", negocioId)
+    .eq("activo", true)
+    .order("nombre");
+  if (error) {
+    console.error("[turnos] puestos:", error.message);
+    return [];
+  }
+  return ((data ?? []) as Array<{ id: string; tipo: string }>).map(
+    (puesto) => ({
+      id: puesto.id,
+      tipo: puesto.tipo as TipoPuesto,
+      activo: true,
+    }),
+  );
+}
+
 /**
  * Alta de turno (R9): valida con zod, inserta con estado "confirmado" y
  * revalida la ruta del shell. El waUrl del mensaje de confirmación (R3/R4)
@@ -214,7 +274,7 @@ export async function crearTurno(
   const duracionNueva = input.duracion ?? 60;
   const { data: ocupados, error: errorOcupados } = await supabase
     .from("turnos")
-    .select("id, fecha, hora, duracion, estado, profesional_id")
+    .select("id, fecha, hora, duracion, estado, profesional_id, puesto_id")
     .eq("negocio_id", negocio.id)
     .in("fecha", fechasSerie)
     .neq("estado", "cancelado");
@@ -229,6 +289,7 @@ export async function crearTurno(
     duracion: number | null;
     estado: string | null;
     profesional_id: string | null;
+    puesto_id: string | null;
   }>;
 
   // Profesionales activos del negocio. Con 0 se mantiene el comportamiento
@@ -248,6 +309,17 @@ export async function crearTurno(
     nombre: string;
   }>;
   const nombrePorId = new Map(profesionales.map((p) => [p.id, p.nombre]));
+
+  // Puesto requerido por el servicio elegido (Ronda 7). Sin tipo requerido no
+  // se consultan puestos: el comportamiento es el de siempre.
+  const tipoRequerido = await tipoPuestoDelServicio(
+    supabase,
+    negocio.id,
+    input.servicio_id,
+  );
+  const puestos = tipoRequerido
+    ? await puestosActivosDelNegocio(supabase, negocio.id)
+    : [];
 
   // A qué profesional va cada fecha de la serie.
   const profesionalPorFecha = new Map<string, string | null>();
@@ -310,6 +382,28 @@ export async function crearTurno(
     ? (nombrePorId.get(profesionalPrimera) ?? null)
     : null;
 
+  // Puesto por fecha. Solo cuando el negocio tiene puestos y el servicio exige
+  // un tipo; se asigna el primero libre (server-side), como "Cualquiera" para
+  // profesionales. Sin puestos no se reserva nada (comportamiento histórico).
+  const puestoPorFecha = new Map<string, string | null>();
+  if (puestos.length > 0 && tipoRequerido) {
+    for (const fecha of fechasSerie) {
+      const puesto = primerPuestoLibreDeTipo(
+        puestos,
+        tipoRequerido,
+        { fecha, hora: input.hora, duracion: duracionNueva },
+        existentes,
+      );
+      if (!puesto) {
+        return {
+          ok: false,
+          error: `No hay ${etiquetaTipoPuesto(tipoRequerido).toLowerCase()} disponible en ese horario.`,
+        };
+      }
+      puestoPorFecha.set(fecha, puesto);
+    }
+  }
+
   // Cliente: si viene id, se reutiliza. Si el formulario marcó "cliente
   // nuevo", se crea la fila en clientes para que el turno quede vinculado.
   let clienteId = input.cliente_id ?? null;
@@ -356,6 +450,7 @@ export async function crearTurno(
     notas: input.notas || "",
     lugar: input.lugar || null,
     profesional_id: profesionalPorFecha.get(fecha) ?? null,
+    puesto_id: puestoPorFecha.get(fecha) ?? null,
   }));
 
   let errorInsert = (await supabase.from("turnos").insert(filas)).error;
@@ -363,7 +458,9 @@ export async function crearTurno(
     // Entornos sin la migración manual de tipo/serie_id/acceso_token: si
     // PostgREST rechaza por columna inexistente, se reintenta UNA vez sin esas
     // columnas. En producción (con el SQL corrido) no se ejecuta este fallback.
-    const faltantes = (["tipo", "serie_id", "acceso_token"] as const).filter(
+    const faltantes = (
+      ["tipo", "serie_id", "acceso_token", "puesto_id"] as const
+    ).filter(
       (columna) =>
         (errorInsert?.message ?? "").includes(`'${columna}'`) ||
         (errorInsert?.message ?? "").includes(`"${columna}"`),
@@ -506,7 +603,7 @@ export async function actualizarTurno(
   const duracionNueva = input.duracion ?? 60;
   const { data: ocupados, error: errorOcupados } = await supabase
     .from("turnos")
-    .select("id, fecha, hora, duracion, estado, profesional_id")
+    .select("id, fecha, hora, duracion, estado, profesional_id, puesto_id")
     .eq("negocio_id", negocio.id)
     .eq("fecha", input.fecha)
     .neq("estado", "cancelado")
@@ -522,6 +619,7 @@ export async function actualizarTurno(
     duracion: number | null;
     estado: string | null;
     profesional_id: string | null;
+    puesto_id: string | null;
   }>;
 
   const { data: profesionalesData, error: errorProfesionales } = await supabase
@@ -542,6 +640,33 @@ export async function actualizarTurno(
     nombre: string;
   }>;
   const nombrePorId = new Map(profesionales.map((p) => [p.id, p.nombre]));
+
+  // Puesto requerido por el servicio elegido (Ronda 7). Sin tipo requerido no
+  // se consultan puestos y se limpia el puesto del turno (null).
+  const tipoRequerido = await tipoPuestoDelServicio(
+    supabase,
+    negocio.id,
+    input.servicio_id,
+  );
+  const puestos = tipoRequerido
+    ? await puestosActivosDelNegocio(supabase, negocio.id)
+    : [];
+  let puestoId: string | null = null;
+  if (puestos.length > 0 && tipoRequerido) {
+    puestoId = primerPuestoLibreDeTipo(
+      puestos,
+      tipoRequerido,
+      { fecha: input.fecha, hora: input.hora, duracion: duracionNueva },
+      existentes,
+      input.turno_id,
+    );
+    if (!puestoId) {
+      return {
+        ok: false,
+        error: `No hay ${etiquetaTipoPuesto(tipoRequerido).toLowerCase()} disponible en ese horario.`,
+      };
+    }
+  }
 
   let profesionalId: string | null = null;
   if (profesionales.length === 0) {
@@ -614,6 +739,7 @@ export async function actualizarTurno(
       lugar: input.lugar || null,
       tipo,
       profesional_id: profesionalId,
+      puesto_id: puestoId,
     })
     .eq("id", input.turno_id)
     .eq("negocio_id", negocio.id);
