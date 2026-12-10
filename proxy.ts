@@ -6,9 +6,10 @@ import { esRutaPublica } from "@/lib/domain/rutas-publicas";
 /**
  * Optimistic route gate (Next 16 proxy.ts — middleware.ts is deprecated).
  * Real enforcement happens in the DAL + RLS (fase 1, WU-2+).
- * Public: /login, /[slug]/seguimiento/[orden], /[slug]/portal/[token] y los
- * favicons por negocio (branding público, discovery #197); la decisión vive en
- * `esRutaPublica` (lib/domain/rutas-publicas). Protected: everything else.
+ * Public: /login, /[slug]/seguimiento/[orden], /[slug]/portal/[token],
+ * /[slug]/turno/[token] y los favicons por negocio (branding público, discovery
+ * #197); la decisión vive en `esRutaPublica` (lib/domain/rutas-publicas).
+ * Protected: everything else.
  */
 function carryCookies(
   target: NextResponse,

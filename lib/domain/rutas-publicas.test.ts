@@ -14,6 +14,7 @@ describe("esRutaPublica", () => {
     "/login",
     "/taller-x/seguimiento/1234",
     `/taller-x/portal/${TOKEN}`,
+    `/taller-x/turno/${TOKEN}`,
     "/taller-x/icon",
   ])("permite %s sin sesión", (pathname) => {
     expect(esRutaPublica(pathname)).toBe(true);
@@ -24,6 +25,9 @@ describe("esRutaPublica", () => {
     "/taller-x",
     "/taller-x/reparaciones",
     "/taller-x/portal",
+    "/taller-x/seguimiento",
+    "/taller-x/turno",
+    "/turno",
     "/portal",
     "/login/extra",
     "/taller-x/reparaciones/portal",

@@ -2,8 +2,9 @@
 //
 // Focused test of the optimistic gate's public-path decision (proxy.ts →
 // esRutaPublica). Business favicons (/[slug]/icon...) are public branding
-// (discovery #197, fix in P5 addendum) and the student portal
-// (/[slug]/portal/[token], token = capability) must be reachable without a
+// (discovery #197, fix in P5 addendum), the student portal
+// (/[slug]/portal/[token], token = capability) and the public turn page
+// (/[slug]/turno/[token], Phase 2 WhatsApp link) must be reachable without a
 // session too. Every other route stays protected.
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -54,6 +55,19 @@ describe("proxy: public and protected paths", () => {
 
   it("still protects /[slug]/portal without a token (redirect to /login)", async () => {
     const res = await proxy(req("/taller-x/portal"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/login");
+  });
+
+  it("allows /[slug]/turno/[token] without a session", async () => {
+    const res = await proxy(
+      req("/taller-x/turno/3f2504e0-4f89-41d3-9a0c-0305e82c3301"),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("still protects /[slug]/turno without a token (redirect to /login)", async () => {
+    const res = await proxy(req("/taller-x/turno"));
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toContain("/login");
   });
