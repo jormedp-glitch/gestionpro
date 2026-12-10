@@ -92,6 +92,12 @@ export default async function PortalAlumnoPage({
   // ante un token desconocido.
   if (!esTokenUuid(token)) return <NoDisponible />;
 
+  // El token es la capacidad, pero por sí solo no alcanza: el negocio dueño
+  // del alumno tiene que tener el slug de la URL. Se valida ANTES de leer el
+  // RPC (que busca solo por token) para no mostrar datos de otro negocio.
+  const extra = await getPortalExtraPorToken(slug, token);
+  if (!extra) return <NoDisponible />;
+
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("obtener_portal_alumno", {
     p_token: token,
@@ -101,10 +107,8 @@ export default async function PortalAlumnoPage({
   const portal = data as PortalAlumnoData | null;
   if (!portal) return <NoDisponible />;
 
-  // Datos extra validados por el mismo token: config, cuenta y clase de hoy.
-  // Degradan a null si no están disponibles (sin romper la página).
-  const extra = await getPortalExtraPorToken(slug, token);
-  const cuenta: PortalCuenta | null = portal.cuenta ?? extra?.cuenta ?? null;
+  // Cuenta y clase de hoy salen del helper ya validado por slug.
+  const cuenta: PortalCuenta | null = portal.cuenta ?? extra.cuenta ?? null;
 
   // Fecha "hoy" en America/Argentina/Buenos_Aires: se calcula acá y viaja como
   // prop para que el HTML y la hidratación coincidan.

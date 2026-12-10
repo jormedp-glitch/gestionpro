@@ -41,6 +41,12 @@ export default async function SeguimientoPage({
 
   if (!esTokenUuid(token)) return <EnlaceVencido />;
 
+  // El token es la capacidad, pero por sí solo no alcanza: el slug y el orden
+  // de la URL tienen que corresponder al equipo. Se valida ANTES de leer el
+  // RPC (que busca solo por token) para no mostrar datos de otro negocio.
+  const extra = await getDatosSeguimientoPorToken(slug, orden, token);
+  if (!extra) return <EnlaceVencido />;
+
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("obtener_seguimiento_publico", {
     p_token: token,
@@ -50,9 +56,8 @@ export default async function SeguimientoPage({
   const fila = (Array.isArray(data) ? data[0] : data) as
     SeguimientoPublico | undefined;
   if (!fila) return <EnlaceVencido />;
-
-  // Cobros + config pública validados por el mismo token (degradado si falta).
-  const extra = await getDatosSeguimientoPorToken(slug, orden, token);
+  // Defensa extra: el equipo devuelto por el RPC debe ser el de la URL.
+  if (fila.numero_orden !== orden) return <EnlaceVencido />;
 
   return (
     <SeguimientoContenido

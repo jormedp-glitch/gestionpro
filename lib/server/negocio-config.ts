@@ -233,7 +233,12 @@ interface EquipoToken {
   precioFinal: number | null;
 }
 
-/** Busca el equipo por token + orden + slug, validando todo junto. */
+/**
+ * Busca el equipo por token + orden + slug, validando todo junto. El token
+ * por sí solo no alcanza: el equipo tiene que pertenecer al negocio cuyo slug
+ * viene en la URL y su `numero_orden` tiene que coincidir con el de la URL.
+ * Ante cualquier discrepancia devuelve null (la página muestra "no válido").
+ */
 async function buscarEquipoPorToken(
   slug: string,
   orden: string,
@@ -243,7 +248,7 @@ async function buscarEquipoPorToken(
     const supabase = admin();
     const { data: equipo, error: errorEquipo } = await supabase
       .from("equipos")
-      .select("id, negocio_id, estado, presupuesto, precio_final")
+      .select("id, negocio_id, numero_orden, estado, presupuesto, precio_final")
       .eq("acceso_token", token)
       .eq("numero_orden", orden)
       .maybeSingle();
@@ -251,10 +256,13 @@ async function buscarEquipoPorToken(
     const filaEquipo = equipo as {
       id: string;
       negocio_id: string;
+      numero_orden: string;
       estado: string;
       presupuesto: number | null;
       precio_final: number | null;
     };
+    // El orden de la URL debe ser el del equipo dueño del token.
+    if (filaEquipo.numero_orden !== orden) return null;
 
     const { data: negocio, error: errorNegocio } = await supabase
       .from("negocios")
@@ -263,6 +271,7 @@ async function buscarEquipoPorToken(
       .maybeSingle();
     if (errorNegocio || !negocio) return null;
     const filaNegocio = negocio as { id: string; nombre: string; slug: string };
+    // El negocio dueño del equipo debe tener el slug de la URL.
     if (filaNegocio.slug !== slug) return null;
 
     // Config tolerante: si la columna falta, seguimiento sigue funcionando.
@@ -281,7 +290,12 @@ async function buscarEquipoPorToken(
   }
 }
 
-/** Datos extra del seguimiento público (cobros + config), validados por token. */
+/**
+ * Datos extra del seguimiento público (cobros + config), validados por
+ * token + slug + orden. Devuelve null SOLO cuando el acceso no es válido (para
+ * que la página muestre "Enlace no válido"); un error al leer cobros degrada a
+ * lista vacía en vez de ocultar un enlace legítimo.
+ */
 export async function getDatosSeguimientoPorToken(
   slug: string,
   orden: string,
@@ -301,7 +315,9 @@ export async function getDatosSeguimientoPorToken(
       .select("monto")
       .eq("negocio_id", equipo.negocioId)
       .eq("equipo_id", equipo.equipoId);
-    if (error) return null;
+    if (error) {
+      console.error("[getDatosSeguimientoPorToken] cobros:", error.message);
+    }
     return {
       configPublica: getConfigPublica(equipo.config),
       negocioNombre: equipo.negocioNombre,
