@@ -39,6 +39,7 @@ import type { Gasto } from "@/features/gastos/data/gastos";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
 import type { Puesto } from "@/features/puestos/data/puestos";
+import type { Horarios } from "@/lib/domain/horarios";
 import type {
   EquipoConCliente,
   HistorialReparacion,
@@ -74,6 +75,7 @@ export function NegocioShell({
   historialListos,
   profesionales,
   puestos,
+  horarios,
   vistaInicial,
 }: {
   slug: string;
@@ -106,6 +108,8 @@ export function NegocioShell({
   profesionales?: Profesional[];
   /** Puestos físicos (Ronda 7): disponibilidad y nombre en la agenda. */
   puestos?: Puesto[];
+  /** Horarios de atención (Ronda 9): agenda, dashboard y alta de turnos. */
+  horarios?: Horarios | null;
   /** Vista con la que abre el shell (`?vista=`); por defecto dashboard. */
   vistaInicial?: Vista;
 }) {
@@ -179,6 +183,7 @@ export function NegocioShell({
               ahora={ahora}
               clientes={clientes}
               negocioNombre={negocio.nombre}
+              horarios={horarios}
             />
           ) : negocio.rubro === "profesor" ? (
             <DashboardProfesor
@@ -202,6 +207,8 @@ export function NegocioShell({
             disciplina={negocio.disciplina}
             profesionales={profesionales}
             puestos={puestos}
+            horarios={horarios}
+            esOwner={esOwner}
             entregas={equipos?.map((equipo) => ({
               id: equipo.id,
               fecha_estimada_entrega: equipo.fecha_estimada_entrega,
@@ -301,6 +308,8 @@ export function NegocioShell({
           disciplina={negocio.disciplina}
           profesionales={profesionales}
           puestos={puestos}
+          horarios={horarios}
+          esOwner={esOwner}
           onClose={() => setModal(null)}
           onToast={showToast}
         />

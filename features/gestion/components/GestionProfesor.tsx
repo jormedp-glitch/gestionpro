@@ -38,6 +38,7 @@ import type {
 import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
 import { estadoAlumno } from "@/lib/domain/congelamiento";
+import type { Horarios } from "@/lib/domain/horarios";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
 import { mensajeCuotaVencida } from "@/lib/domain/mensajes";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
@@ -178,6 +179,7 @@ export function GestionProfesor({
   clases = [],
   inscripcionesClases = [],
   asistenciasHoy = [],
+  horarios = null,
 }: {
   slug: string;
   alumnos: GymAlumno[];
@@ -199,6 +201,8 @@ export function GestionProfesor({
   inscripcionesClases?: ClaseInscripcion[];
   /** Asistencias registradas hoy (Fase 4: pasar lista). */
   asistenciasHoy?: ClaseAsistencia[];
+  /** Horarios de atención (Ronda 9): aviso en clases fuera de horario. */
+  horarios?: Horarios | null;
 }) {
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [seccion, setSeccion] = useState<Seccion>("alumnos");
@@ -369,6 +373,7 @@ export function GestionProfesor({
           }))}
           profesionales={profesionales}
           hoy={hoy}
+          horarios={horarios}
         />
       ) : (
         <>

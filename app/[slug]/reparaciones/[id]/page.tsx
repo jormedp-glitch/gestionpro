@@ -17,6 +17,7 @@ import { DetalleReparacion } from "@/features/reparaciones/components/DetalleRep
 import { getFotosDeEquipo } from "@/features/reparaciones/data/fotos";
 import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
 import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
+import { getConfigNegocioPorId } from "@/lib/server/negocio-config";
 
 export default async function DetalleReparacionPage({
   params,
@@ -33,11 +34,13 @@ export default async function DetalleReparacionPage({
     servicios,
     profesionales,
     fotos,
+    configNegocio,
   ] = await Promise.all([
     getEquipoDetalle(negocio.id, id),
     getServiciosDeNegocio(negocio.id),
     getProfesionalesDeNegocio(negocio.id),
     getFotosDeEquipo(negocio.id, id),
+    getConfigNegocioPorId(negocio.id),
   ]);
   if (!equipo) notFound();
 
@@ -64,6 +67,8 @@ export default async function DetalleReparacionPage({
         servicios={servicios}
         profesionales={profesionales}
         fotos={fotos}
+        horarios={configNegocio?.horarios ?? null}
+        esOwner={esOwner}
       />
     </>
   );

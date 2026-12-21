@@ -43,6 +43,7 @@ import {
   pasosSeguimiento,
 } from "@/lib/domain/seguimiento";
 import { formatARS, formatFechaHoraArgentina } from "@/lib/domain/formato";
+import { resumenHorarios } from "@/lib/domain/horarios";
 import { mensajeConsultaTaller } from "@/lib/domain/mensajes";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Acordeon } from "@/lib/ui/acordeon";
@@ -281,6 +282,15 @@ export function SeguimientoContenido({
           <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
             No fue posible realizar la reparación. Puede pasar a retirar su
             equipo sin costo.
+          </div>
+        )}
+
+        {config?.horarios && (
+          <div className="rounded-2xl border border-black/5 bg-white p-4 text-sm text-neutral-700">
+            <span className="font-semibold text-neutral-900">
+              Horario de atención:
+            </span>{" "}
+            {resumenHorarios(config.horarios)}
           </div>
         )}
 

@@ -18,7 +18,7 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useActionState } from "react";
 import { actualizarTurno, crearTurno } from "@/features/turnos/actions/turnos";
 import type { TurnoActionResult } from "@/features/turnos/actions/turnos";
@@ -32,6 +32,12 @@ import {
   MAX_REPETICIONES,
 } from "@/lib/domain/agenda";
 import { ultimoDiaMes } from "@/lib/domain/caja";
+import {
+  dentroDeHorario,
+  esDiaCerrado,
+  horasDisponibles,
+  type Horarios,
+} from "@/lib/domain/horarios";
 import {
   formatARS,
   formatHora,
@@ -81,34 +87,6 @@ const DIAS_SEMANA = [
   { valor: 6, etiqueta: "S", nombre: "Sábado" },
 ] as const;
 
-const HORAS = [
-  "08:00",
-  "08:30",
-  "09:00",
-  "09:30",
-  "10:00",
-  "10:30",
-  "11:00",
-  "11:30",
-  "12:00",
-  "12:30",
-  "13:00",
-  "13:30",
-  "14:00",
-  "14:30",
-  "15:00",
-  "15:30",
-  "16:00",
-  "16:30",
-  "17:00",
-  "17:30",
-  "18:00",
-  "18:30",
-  "19:00",
-  "19:30",
-  "20:00",
-];
-
 /**
  * Convierte "HH:MM" o "HH:MM:SS" a minutos desde las 00:00; null si no es una
  * hora válida. La columna `turnos.hora` es `time`: Supabase la devuelve con
@@ -135,6 +113,8 @@ export function NuevoTurnoModal({
   servicios,
   clientes,
   disciplina,
+  horarios,
+  esOwner = false,
   hoy = hoyArgentinaFecha(),
   ahora = horaArgentinaAhora(),
   onClose,
@@ -149,6 +129,10 @@ export function NuevoTurnoModal({
   clientes?: Array<{ id: string; nombre: string; telefono: string | null }>;
   /** Disciplina del negocio: valor editable por defecto del servicio del profe. */
   disciplina?: string | null;
+  /** Horarios de atención del negocio (Ronda 9). Sin config = default actual. */
+  horarios?: Horarios | null;
+  /** Solo el dueño puede forzar un turno fuera del horario configurado. */
+  esOwner?: boolean;
   /**
    * Fecha de hoy en Argentina (YYYY-MM-DD) y hora actual (HH:MM). Habitualmente
    * las resuelve el caller; por defecto se calculan al abrir el modal. Se
@@ -258,6 +242,7 @@ export function NuevoTurnoModal({
     modoInicial,
   );
   const manejado = useRef(false);
+  const forzarRef = useRef<HTMLInputElement>(null);
 
   const esTareaTaller = rubro === "servicio_tecnico" && tipo !== "turno";
   const profesionalesActivos = (profesionales ?? []).filter((p) => p.activo);
@@ -283,13 +268,18 @@ export function NuevoTurnoModal({
   });
 
   const duracionSlot = Math.max(15, Number(form.duracion || 60));
+  // Horas del día según los horarios configurados del negocio (Ronda 9). Sin
+  // configuración devuelve la lista histórica 08:00-20:00. Se recalcula al
+  // cambiar la fecha o el servicio (la duración del turno cuenta).
+  const horas = horasDisponibles(horarios ?? null, form.fecha, duracionSlot);
+  const diaCerrado = esDiaCerrado(horarios ?? null, form.fecha);
   // Disponibilidad por profesional (Ronda 5): sin profesionales configurados
   // cae al comportamiento histórico de choque global.
   const profesionalesParaAgenda = profesionalesActivos.map((p) => ({
     id: p.id,
   }));
   const slotsOcupados = new Set(
-    HORAS.filter(
+    horas.filter(
       (slot) =>
         !hayTurnoDisponible(
           { fecha: form.fecha, hora: slot, duracion: duracionSlot },
@@ -302,6 +292,41 @@ export function NuevoTurnoModal({
         ),
     ),
   );
+
+  // ¿El horario elegido cae fuera de la franja configurada? (Solo hay algo
+  // que validar si el negocio cargó horarios; sin config nunca se rechaza.)
+  const resultadoHorario =
+    horarios && form.hora !== ""
+      ? dentroDeHorario(horarios, form.fecha, form.hora, duracionSlot)
+      : { ok: true };
+  const conservaHorarioPropio =
+    editando &&
+    turno != null &&
+    form.fecha === turno.fecha &&
+    aMinutos(form.hora) === aMinutos(turno.hora) &&
+    duracionSlot === Math.max(15, Number(turno.duracion ?? 60));
+
+  /**
+   * Si el horario está fuera de la franja y el usuario es dueño, pide
+   * confirmación y reenvía con forzar=true. Un editor no puede forzar: el
+   * servidor rechazará el envío con el error claro.
+   */
+  function prepararEnvio(e: MouseEvent<HTMLButtonElement>) {
+    if (forzarRef.current) forzarRef.current.value = "";
+    if (!horarios || !form.hora || conservaHorarioPropio) return;
+    if (dentroDeHorario(horarios, form.fecha, form.hora, duracionSlot).ok) {
+      return;
+    }
+    if (!esOwner) return;
+    const confirmado = window.confirm(
+      "Este horario está fuera del horario de atención. ¿Cargarlo igual?",
+    );
+    if (!confirmado) {
+      e.preventDefault();
+      return;
+    }
+    if (forzarRef.current) forzarRef.current.value = "true";
+  }
   /**
    * En edición, la franja propia del turno nunca se bloquea: el usuario debe
    * poder guardar sin cambiar fecha/hora aunque ya haya pasado u otro turno
@@ -440,6 +465,7 @@ export function NuevoTurnoModal({
         <form action={formAction} className="flex flex-col gap-3">
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="hora" value={form.hora} />
+          <input type="hidden" name="forzar" ref={forzarRef} defaultValue="" />
           <input type="hidden" name="cliente_id" value={form.clienteId} />
           <input
             type="hidden"
@@ -752,46 +778,61 @@ export function NuevoTurnoModal({
             </div>
           )}
 
-          {/* Hora: botones de franjas; ocupadas y horas pasadas de hoy quedan
-              deshabilitadas. */}
+          {/* Hora: botones de franjas según los horarios del negocio; las
+              ocupadas y las horas pasadas de hoy quedan deshabilitadas. */}
           <div>
             <div className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
               Hora
             </div>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-              {HORAS.map((hora) => {
-                const ocupada = slotsOcupados.has(hora);
-                const propia = esFranjaPropia(hora);
-                const inicio = aMinutos(hora);
-                const pasada =
-                  esFechaHoy &&
-                  !propia &&
-                  inicio !== null &&
-                  minutosAhora !== null &&
-                  inicio <= minutosAhora;
-                const deshabilitada = (ocupada && !propia) || pasada;
-                const activa = form.hora === hora;
-                return (
-                  <button
-                    key={hora}
-                    type="button"
-                    disabled={deshabilitada}
-                    aria-pressed={activa}
-                    onClick={() => setCampo("hora", hora)}
-                    className={cn(
-                      "cursor-pointer rounded-lg border px-2 py-2 text-xs font-medium transition-colors",
-                      activa
-                        ? "border-accent bg-accent/15 text-accent-ink"
-                        : "border-border text-muted-foreground hover:bg-muted/50",
-                      deshabilitada &&
-                        "cursor-not-allowed border-border/40 bg-muted/40 text-muted-foreground/40 line-through opacity-60 hover:bg-muted/40",
-                    )}
-                  >
-                    {hora}
-                  </button>
-                );
-              })}
-            </div>
+            {diaCerrado ? (
+              <p className="m-0 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+                El negocio no atiende ese día
+              </p>
+            ) : horas.length === 0 ? (
+              <p className="m-0 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+                No hay horarios disponibles para este servicio.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                {horas.map((hora) => {
+                  const ocupada = slotsOcupados.has(hora);
+                  const propia = esFranjaPropia(hora);
+                  const inicio = aMinutos(hora);
+                  const pasada =
+                    esFechaHoy &&
+                    !propia &&
+                    inicio !== null &&
+                    minutosAhora !== null &&
+                    inicio <= minutosAhora;
+                  const deshabilitada = (ocupada && !propia) || pasada;
+                  const activa = form.hora === hora;
+                  return (
+                    <button
+                      key={hora}
+                      type="button"
+                      disabled={deshabilitada}
+                      aria-pressed={activa}
+                      onClick={() => setCampo("hora", hora)}
+                      className={cn(
+                        "cursor-pointer rounded-lg border px-2 py-2 text-xs font-medium transition-colors",
+                        activa
+                          ? "border-accent bg-accent/15 text-accent-ink"
+                          : "border-border text-muted-foreground hover:bg-muted/50",
+                        deshabilitada &&
+                          "cursor-not-allowed border-border/40 bg-muted/40 text-muted-foreground/40 line-through opacity-60 hover:bg-muted/40",
+                      )}
+                    >
+                      {hora}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {!resultadoHorario.ok && form.hora !== "" && (
+              <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                ⚠️ Este horario está fuera del horario de atención.
+              </p>
+            )}
             {horaOcupada && (
               <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
                 Ese horario ya está ocupado.
@@ -894,6 +935,7 @@ export function NuevoTurnoModal({
               disabled={
                 pending || !clienteValido || !servicioValido || !diasValido
               }
+              onClick={prepararEnvio}
               className="rounded-[10px] font-bold"
             >
               {pending

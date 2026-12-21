@@ -11,6 +11,7 @@
 
 import { z } from "zod";
 import { telefonoIncompleto } from "./wa";
+import { normalizarHorarios, type Horarios } from "./horarios";
 
 /** Configuración completa del negocio (persistida en `negocios.config`). */
 export interface ConfigNegocio {
@@ -28,6 +29,8 @@ export interface ConfigNegocio {
   direccion: string;
   /** Imagen de portada del hero público (solo URL https, opcional). */
   portadaUrl: string;
+  /** Horarios de atención (Ronda 9). Ausente = comportamiento default. */
+  horarios?: Horarios;
 }
 
 /** Configuración sin datos (negocio que nunca cargó nada). */
@@ -113,7 +116,7 @@ export const configNegocioSchema = z
 export function normalizarConfigNegocio(
   entrada: Partial<ConfigNegocio> | null | undefined,
 ): ConfigNegocio {
-  return {
+  const normalizada: ConfigNegocio = {
     whatsapp: (entrada?.whatsapp ?? "").trim(),
     alias: (entrada?.alias ?? "").trim(),
     titular: (entrada?.titular ?? "").trim(),
@@ -122,6 +125,49 @@ export function normalizarConfigNegocio(
     direccion: (entrada?.direccion ?? "").trim(),
     portadaUrl: (entrada?.portadaUrl ?? "").trim(),
   };
+  // Los horarios solo se incluyen si están cargados y son válidos: sin ellos
+  // la config queda igual que antes y el negocio usa el comportamiento default.
+  const horarios = normalizarHorarios(entrada?.horarios);
+  if (horarios) normalizada.horarios = horarios;
+  return normalizada;
+}
+
+/**
+ * Normaliza SOLO las claves presentes en la entrada (patch parcial). Se usa
+ * para mergear un guardado sobre la config existente sin pisar las claves que
+ * ese guardado no toca (p. ej. guardar los horarios no borra WhatsApp/alias).
+ */
+export function normalizarConfigParcial(
+  entrada: Partial<ConfigNegocio> | null | undefined,
+): Partial<ConfigNegocio> {
+  if (!entrada) return {};
+  const parcial: Partial<ConfigNegocio> = {};
+  if (entrada.whatsapp !== undefined) {
+    parcial.whatsapp = String(entrada.whatsapp).trim();
+  }
+  if (entrada.alias !== undefined) {
+    parcial.alias = String(entrada.alias).trim();
+  }
+  if (entrada.titular !== undefined) {
+    parcial.titular = String(entrada.titular).trim();
+  }
+  if (entrada.logoUrl !== undefined) {
+    parcial.logoUrl = String(entrada.logoUrl).trim();
+  }
+  if (entrada.color !== undefined) {
+    parcial.color = String(entrada.color).trim().toLowerCase();
+  }
+  if (entrada.direccion !== undefined) {
+    parcial.direccion = String(entrada.direccion).trim();
+  }
+  if (entrada.portadaUrl !== undefined) {
+    parcial.portadaUrl = String(entrada.portadaUrl).trim();
+  }
+  if (entrada.horarios !== undefined) {
+    const horarios = normalizarHorarios(entrada.horarios);
+    if (horarios) parcial.horarios = horarios;
+  }
+  return parcial;
 }
 
 /**

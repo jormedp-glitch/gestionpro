@@ -28,6 +28,7 @@ import type {
 } from "@/features/clases/data/clases";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
 import { diaDeSemana } from "@/lib/domain/agenda";
+import { dentroDeHorarioDia, type Horarios } from "@/lib/domain/horarios";
 import {
   DIAS_SEMANA,
   claseLlena,
@@ -596,6 +597,7 @@ export function GestionClases({
   alumnos,
   profesionales,
   hoy,
+  horarios = null,
 }: {
   slug: string;
   clases: ClaseGrupal[];
@@ -604,6 +606,8 @@ export function GestionClases({
   alumnos: Array<{ id: string; nombre: string }>;
   profesionales: Profesional[];
   hoy: string;
+  /** Horarios de atención (Ronda 9): aviso si la clase cae fuera del día. */
+  horarios?: Horarios | null;
 }) {
   const [filtroProfe, setFiltroProfe] = useState("todos");
   const [nuevaClase, setNuevaClase] = useState(false);
@@ -695,6 +699,16 @@ export function GestionClases({
                     ? (nombrePorProfe.get(clase.profesional_id) ?? null)
                     : null;
                   const esHoy = hoyDia !== null && clase.dia_semana === hoyDia;
+                  // Aviso (no bloqueante): con horarios configurados, la clase
+                  // cae fuera del horario de atención de su día.
+                  const fueraDeHorario = horarios
+                    ? !dentroDeHorarioDia(
+                        horarios,
+                        clase.dia_semana,
+                        clase.hora,
+                        clase.duracion_min,
+                      ).ok
+                    : false;
                   return (
                     <Card key={clase.id} className="p-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -717,6 +731,11 @@ export function GestionClases({
                               {clase.activo ? "Activa" : "Inactiva"}
                             </Badge>
                           </div>
+                          {fueraDeHorario && (
+                            <p className="m-0 mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                              ⚠️ Fuera del horario de atención del negocio
+                            </p>
+                          )}
                           <p className="m-0 mt-1 text-sm text-muted-foreground">
                             {formatHora(clase.hora)} · {clase.duracion_min} min
                             ·{" "}

@@ -9,6 +9,7 @@ import { requireOwner } from "@/lib/auth/dal";
 import { requireNegocio } from "@/lib/server/negocio";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 import { ConfigNegocio } from "@/features/config/components/ConfigNegocio";
+import { HorariosConfig } from "@/features/config/components/HorariosConfig";
 import { EquipoConfig } from "@/features/profesionales/components/EquipoConfig";
 import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 import { PuestosConfig } from "@/features/puestos/components/PuestosConfig";
@@ -37,6 +38,7 @@ export default async function ConfiguracionPage({
         activa="configuracion"
       />
       <ConfigNegocio slug={slug} config={config} />
+      <HorariosConfig slug={slug} horarios={config?.horarios ?? null} />
       <EquipoConfig
         slug={slug}
         rubro={negocio.rubro}

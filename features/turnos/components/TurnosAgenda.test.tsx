@@ -25,6 +25,7 @@ vi.mock("@/features/turnos/actions/turnos", () => ({
 
 import { TurnosAgenda } from "./TurnosAgenda";
 import type { Turno } from "@/features/turnos/data/turnos";
+import type { Horarios } from "@/lib/domain/horarios";
 
 const HOY = "2026-09-28"; // lunes
 
@@ -149,6 +150,106 @@ describe("TurnosAgenda (#189 · agenda navegable)", () => {
     await user.click(screen.getByRole("button", { name: "+ Nuevo turno" }));
 
     expect(onNuevoTurno).toHaveBeenCalledWith("2026-10-05");
+  });
+});
+
+describe("TurnosAgenda (horarios de atención configurables)", () => {
+  // Lunes a viernes abiertos; sábado y domingo cerrados.
+  const HORARIOS: Horarios = {
+    dias: {
+      "0": { abierto: false },
+      "1": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "2": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "3": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "4": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "5": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "6": { abierto: false },
+    },
+  };
+
+  it("oculta los días cerrados sin turnos ni entregas", () => {
+    render(
+      <TurnosAgenda
+        slug="taller-test"
+        rubro="peluqueria"
+        negocioNombre="Taller Test"
+        turnos={TURNOS}
+        hoy={HOY}
+        ahora="23:59"
+        horarios={HORARIOS}
+        onNuevoTurno={vi.fn()}
+        showToast={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("LUN")).toBeInTheDocument();
+    expect(screen.getByText("VIE")).toBeInTheDocument();
+    // Sábado y domingo cerrados quedan fuera de la tira.
+    expect(screen.queryByText("SÁB")).not.toBeInTheDocument();
+    expect(screen.queryByText("DOM")).not.toBeInTheDocument();
+  });
+
+  it("muestra un día cerrado si tiene turnos ese día", () => {
+    render(
+      <TurnosAgenda
+        slug="taller-test"
+        rubro="peluqueria"
+        negocioNombre="Taller Test"
+        turnos={[
+          ...TURNOS,
+          turno({
+            id: "t-dom",
+            fecha: "2026-10-04",
+            hora: "10:00",
+            cliente_nombre: "Domingo",
+          }),
+        ]}
+        hoy={HOY}
+        ahora="23:59"
+        horarios={HORARIOS}
+        onNuevoTurno={vi.fn()}
+        showToast={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("DOM")).toBeInTheDocument();
+    expect(screen.queryByText("SÁB")).not.toBeInTheDocument();
+  });
+
+  it("muestra un día cerrado si tiene una entrega prometida", () => {
+    render(
+      <TurnosAgenda
+        slug="taller-test"
+        rubro="servicio_tecnico"
+        negocioNombre="Taller Test"
+        turnos={[]}
+        hoy={HOY}
+        ahora="00:00"
+        horarios={HORARIOS}
+        entregas={[
+          {
+            id: "e1",
+            fecha_estimada_entrega: "2026-10-03", // sábado cerrado
+            estado: "en_reparacion",
+            numero_orden: "0042",
+            categoria: "Notebook",
+            marca: "Lenovo",
+            clientes: { nombre: "Ana", telefono: "11" },
+          },
+        ]}
+        onNuevoTurno={vi.fn()}
+        showToast={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("SÁB")).toBeInTheDocument();
+    expect(screen.queryByText("DOM")).not.toBeInTheDocument();
+  });
+
+  it("sin horarios configurados mantiene el comportamiento histórico", () => {
+    renderAgenda();
+    expect(screen.queryByText("DOM")).not.toBeInTheDocument();
+    expect(screen.getByText("SÁB")).toBeInTheDocument();
   });
 });
 

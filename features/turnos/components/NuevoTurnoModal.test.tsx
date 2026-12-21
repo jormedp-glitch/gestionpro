@@ -5,7 +5,7 @@
 // las Server Actions mockeadas (mismo patrón que TurnosAgenda.test.tsx): no
 // hay DB ni red, solo se verifica el form que se envía.
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,6 +21,7 @@ vi.mock("@/features/turnos/actions/turnos", () => ({
 
 import { NuevoTurnoModal } from "./NuevoTurnoModal";
 import type { Turno } from "@/features/turnos/data/turnos";
+import type { Horarios } from "@/lib/domain/horarios";
 
 const HOY = "2026-09-28";
 
@@ -333,6 +334,152 @@ describe("NuevoTurnoModal (horas pasadas y fechas)", () => {
     const fecha = screen.getByLabelText("Fecha del turno");
     expect(fecha).toHaveValue("2026-09-01");
     expect(fecha).not.toHaveAttribute("min");
+  });
+});
+
+describe("NuevoTurnoModal (horarios de atención por negocio)", () => {
+  // Lunes 9-13, martes cerrado, miércoles 14-18, sábado 9-13.
+  const HORARIOS: Horarios = {
+    dias: {
+      "0": { abierto: false },
+      "1": { abierto: true, desde: "09:00", hasta: "13:00" },
+      "2": { abierto: false },
+      "3": { abierto: true, desde: "14:00", hasta: "18:00" },
+      "4": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "5": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "6": { abierto: true, desde: "09:00", hasta: "13:00" },
+    },
+  };
+
+  it("muestra solo las horas de la franja del día configurado", () => {
+    renderModal({ rubro: "peluqueria", horarios: HORARIOS });
+
+    expect(screen.getByRole("button", { name: "09:00" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "12:00" })).toBeInTheDocument();
+    // 12:30 + 60 se pasaría del cierre 13:00 y 08:00 está fuera de la franja.
+    expect(
+      screen.queryByRole("button", { name: "12:30" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "08:00" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "13:00" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("recalcula las horas al cambiar la fecha", () => {
+    renderModal({ rubro: "peluqueria", horarios: HORARIOS });
+    expect(screen.getByRole("button", { name: "09:00" })).toBeInTheDocument();
+
+    // Miércoles 2026-09-30: franja 14:00-18:00.
+    fireEvent.change(screen.getByLabelText("Fecha del turno"), {
+      target: { value: "2026-09-30" },
+    });
+
+    expect(screen.getByRole("button", { name: "14:00" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "17:00" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "09:00" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "17:30" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("recalcula al cambiar el servicio porque la duración cuenta", async () => {
+    const user = userEvent.setup();
+    renderModal({
+      rubro: "peluqueria",
+      horarios: HORARIOS,
+      servicios: [
+        {
+          id: "s1",
+          negocio_id: "negocio-1",
+          nombre: "Corte",
+          precio: 12000,
+          duracion_min: 60,
+          activo: true,
+          orden: 1,
+          created_at: "",
+          puesto_tipo: null,
+        },
+        {
+          id: "s2",
+          negocio_id: "negocio-1",
+          nombre: "Tinte",
+          precio: 20000,
+          duracion_min: 120,
+          activo: true,
+          orden: 2,
+          created_at: "",
+          puesto_tipo: null,
+        },
+      ],
+    });
+
+    // Con duración 60, 12:00 entra justo (termina 13:00).
+    expect(screen.getByRole("button", { name: "12:00" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Tinte/ }));
+
+    // Con duración 120, 11:00 es la última que termina a las 13:00.
+    expect(screen.getByRole("button", { name: "11:00" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "11:30" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "12:00" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("día cerrado: muestra el mensaje y no ofrece horas", () => {
+    renderModal({
+      rubro: "peluqueria",
+      fechaInicial: "2026-09-29", // martes cerrado
+      horarios: HORARIOS,
+    });
+
+    expect(
+      screen.getByText("El negocio no atiende ese día"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "09:00" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("dueño: confirma fuera de horario y reenvía con forzar=true", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    let enviado: FormData | null = null;
+    mockActualizarTurno.mockImplementation(
+      async (_prev: unknown, formData: FormData) => {
+        enviado = formData;
+        return { ok: true };
+      },
+    );
+
+    renderModal({
+      rubro: "peluqueria",
+      // Turno existente a las 15:00 (válido el lunes).
+      turno: { ...TURNO, hora: "15:00", duracion: 30 },
+      horarios: HORARIOS,
+      esOwner: true,
+    });
+
+    // Se mueve a sábado (9-13): 15:00 queda fuera del horario.
+    fireEvent.change(screen.getByLabelText("Fecha del turno"), {
+      target: { value: "2026-10-03" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+    await waitFor(() => expect(mockActualizarTurno).toHaveBeenCalled());
+    expect(confirm).toHaveBeenCalledWith(
+      "Este horario está fuera del horario de atención. ¿Cargarlo igual?",
+    );
+    expect((enviado as FormData | null)?.get("forzar")).toBe("true");
+    confirm.mockRestore();
   });
 });
 

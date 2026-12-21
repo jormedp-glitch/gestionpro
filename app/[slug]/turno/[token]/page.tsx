@@ -12,6 +12,7 @@ import Image from "next/image";
 import { getTurnoPorToken } from "@/lib/server/negocio-config";
 import { esTokenUuid } from "@/features/portal/contrato";
 import { formatFecha, formatHora } from "@/lib/domain/formato";
+import { resumenHorarios } from "@/lib/domain/horarios";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { buttonVariants } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -110,6 +111,15 @@ export default async function TurnoPublicoPage({
               </p>
             </div>
           </div>
+
+          {turno.horarios && (
+            <p className="m-0 text-sm text-muted-foreground">
+              <span className="font-medium text-neutral-900">
+                Horario de atención:
+              </span>{" "}
+              {resumenHorarios(turno.horarios)}
+            </p>
+          )}
 
           {turno.direccion && (
             <div>

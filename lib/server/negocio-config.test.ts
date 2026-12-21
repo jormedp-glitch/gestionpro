@@ -25,7 +25,9 @@ import {
   getDatosSeguimientoPorToken,
   getPortalExtraPorToken,
   getTurnoPorToken,
+  guardarConfigNegocio,
 } from "./negocio-config";
+import type { Horarios } from "@/lib/domain/horarios";
 
 const TOKEN = "11111111-1111-4111-8111-111111111111";
 
@@ -571,5 +573,114 @@ describe("getTurnoPorToken — token + slug", () => {
     const resultado = await getTurnoPorToken("cirowhite", TOKEN);
 
     expect(resultado).toBeNull();
+  });
+
+  it("con horarios configurados → los expone como campo seguro", async () => {
+    const horarios: Horarios = {
+      dias: {
+        "0": { abierto: false },
+        "1": { abierto: true, desde: "09:00", hasta: "19:00" },
+        "2": { abierto: true, desde: "09:00", hasta: "19:00" },
+        "3": { abierto: true, desde: "09:00", hasta: "19:00" },
+        "4": { abierto: true, desde: "09:00", hasta: "19:00" },
+        "5": { abierto: true, desde: "09:00", hasta: "19:00" },
+        "6": { abierto: true, desde: "09:00", hasta: "13:00" },
+      },
+    };
+    db.encolar("turnos", { data: turnoFila(), error: null });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("negocios", {
+      data: { config: { whatsapp: "11 5555-1234", horarios } },
+      error: null,
+    });
+
+    const resultado = await getTurnoPorToken("cirowhite", TOKEN);
+
+    expect(resultado?.horarios).toEqual(horarios);
+    expect(resultado?.whatsapp).toBe("11 5555-1234");
+  });
+});
+
+describe("guardarConfigNegocio · merge de config (no borra claves)", () => {
+  const HORARIOS: Horarios = {
+    dias: {
+      "0": { abierto: false },
+      "1": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "2": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "3": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "4": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "5": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "6": { abierto: false },
+    },
+  };
+
+  it("guardar la config pública (sin horarios) preserva los horarios existentes", async () => {
+    db.encolar("negocios", {
+      data: { config: { whatsapp: "viejo", horarios: HORARIOS } },
+      error: null,
+    });
+    db.encolar("negocios", { data: null, error: null }); // update
+
+    const resultado = await guardarConfigNegocio("neg-1", {
+      whatsapp: "11 5555-1234",
+      alias: "",
+      titular: "",
+      logoUrl: "",
+      color: "",
+      direccion: "",
+      portadaUrl: "",
+    });
+
+    expect(resultado).toEqual({ ok: true });
+    const update = db.consultas("negocios")[1].update;
+    expect(update).toHaveBeenCalledWith({
+      config: expect.objectContaining({
+        whatsapp: "11 5555-1234",
+        horarios: HORARIOS,
+      }),
+    });
+  });
+
+  it("guardar SOLO horarios no borra WhatsApp, alias, titular, logo, portada, color ni dirección", async () => {
+    const existente = {
+      whatsapp: "11 5555-1234",
+      alias: "gestionpro.mp",
+      titular: "Ana Pérez",
+      logoUrl: "https://cdn.test/logo.png",
+      portadaUrl: "https://cdn.test/portada.jpg",
+      color: "#a78bfa",
+      direccion: "San Martín 123",
+    };
+    db.encolar("negocios", { data: { config: existente }, error: null });
+    db.encolar("negocios", { data: null, error: null }); // update
+
+    const resultado = await guardarConfigNegocio("neg-1", {
+      horarios: HORARIOS,
+    });
+
+    expect(resultado).toEqual({ ok: true });
+    const payload = db.consultas("negocios")[1].update.mock.calls[0][0] as {
+      config: Record<string, unknown>;
+    };
+    expect(payload.config).toEqual({ ...existente, horarios: HORARIOS });
+  });
+
+  it("preserva claves desconocidas de config que este guardado no toca", async () => {
+    db.encolar("negocios", {
+      data: { config: { whatsapp: "11 5555-1234", otraClave: "valor" } },
+      error: null,
+    });
+    db.encolar("negocios", { data: null, error: null });
+
+    const resultado = await guardarConfigNegocio("neg-1", {
+      horarios: HORARIOS,
+    });
+
+    expect(resultado.ok).toBe(true);
+    const payload = db.consultas("negocios")[1].update.mock.calls[0][0] as {
+      config: Record<string, unknown>;
+    };
+    expect(payload.config.otraClave).toBe("valor");
+    expect(payload.config.whatsapp).toBe("11 5555-1234");
   });
 });

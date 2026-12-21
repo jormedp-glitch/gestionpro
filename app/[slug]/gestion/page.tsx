@@ -96,10 +96,8 @@ export default async function GestionPage({
     ),
   ].sort((a, b) => a.localeCompare(b));
 
-  // Config pública para los recordatorios de peluquería (dirección, etc.).
-  const configPeluqueria = esPeluqueria
-    ? await getConfigNegocioPorId(negocio.id)
-    : null;
+  // Config del negocio (JSONB): dirección/recordatorios y horarios de atención.
+  const configNegocio = await getConfigNegocioPorId(negocio.id);
 
   const user = await getSessionUser();
   const esOwner = user ? await isOwner(user.id, negocio.id) : false;
@@ -126,9 +124,11 @@ export default async function GestionPage({
           cobros={cobros}
           hoy={hoy}
           ahora={ahora}
-          configPublica={configPeluqueria}
+          configPublica={configNegocio}
           profesionales={profesionales}
           puestos={puestos}
+          horarios={configNegocio?.horarios ?? null}
+          esOwner={esOwner}
         />
       ) : (
         <GestionProfesor
@@ -145,6 +145,7 @@ export default async function GestionPage({
           clases={clases}
           inscripcionesClases={inscripcionesClases}
           asistenciasHoy={asistenciasHoy}
+          horarios={configNegocio?.horarios ?? null}
         />
       )}
     </>

@@ -25,6 +25,7 @@ import type { Profesional } from "@/features/profesionales/data/profesionales";
 import type { Puesto } from "@/features/puestos/data/puestos";
 import { diasDeLaSemana, sumarDias } from "@/lib/domain/agenda";
 import type { ConfigNegocio } from "@/lib/domain/config-negocio";
+import type { Horarios } from "@/lib/domain/horarios";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import { etiquetaMedioPago } from "@/lib/domain/medios-pago";
 import {
@@ -138,6 +139,8 @@ export function GestionPeluqueria({
   configPublica,
   profesionales,
   puestos,
+  horarios,
+  esOwner = false,
 }: {
   slug: string;
   negocioNombre: string;
@@ -154,6 +157,10 @@ export function GestionPeluqueria({
   profesionales: Profesional[];
   /** Puestos físicos (peluquería): disponibilidad en el alta/edición. */
   puestos: Puesto[];
+  /** Horarios de atención del negocio (Ronda 9). */
+  horarios?: Horarios | null;
+  /** Solo el dueño puede forzar turnos fuera del horario. */
+  esOwner?: boolean;
 }) {
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
   const [busqueda, setBusqueda] = useState("");
@@ -689,6 +696,8 @@ export function GestionPeluqueria({
           clientes={clientes}
           profesionales={profesionales}
           puestos={puestos}
+          horarios={horarios}
+          esOwner={esOwner}
           onClose={() => setNuevoTurno(false)}
           onToast={showToast}
         />
@@ -706,6 +715,8 @@ export function GestionPeluqueria({
           clientes={clientes}
           profesionales={profesionales}
           puestos={puestos}
+          horarios={horarios}
+          esOwner={esOwner}
           onClose={() => setEditar(null)}
           onToast={showToast}
         />

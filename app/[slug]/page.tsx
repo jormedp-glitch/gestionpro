@@ -14,6 +14,7 @@ import { getTurnosDeNegocio } from "@/features/turnos/data/turnos";
 import { getServiciosDeNegocio } from "@/features/servicios/data/servicios";
 import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 import { getPuestosDeNegocio } from "@/features/puestos/data/puestos";
+import { getConfigNegocioPorId } from "@/lib/server/negocio-config";
 import { getGastosDeNegocio } from "@/features/gastos/data/gastos";
 import {
   getEquiposDeNegocio,
@@ -94,6 +95,7 @@ export default async function NegocioPage({
     historialListos,
     profesionales,
     puestos,
+    configNegocio,
   ] = await Promise.all([
     getClientesDeNegocio(negocio.id),
     getTurnosDeNegocio(negocio.id),
@@ -115,6 +117,8 @@ export default async function NegocioPage({
     getProfesionalesDeNegocio(negocio.id),
     // Puestos físicos (Ronda 7): solo peluquería; 0 puestos no cambia la UI.
     esPeluqueria ? getPuestosDeNegocio(negocio.id) : Promise.resolve([]),
+    // Horarios de atención (Ronda 9): config del negocio (JSONB).
+    getConfigNegocioPorId(negocio.id),
   ]);
 
   const hoy = hoyArgentina();
@@ -160,6 +164,7 @@ export default async function NegocioPage({
       historialListos={historialListos}
       profesionales={profesionales}
       puestos={puestos}
+      horarios={configNegocio?.horarios ?? null}
       vistaInicial={vistaInicial}
     />
   );

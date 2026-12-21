@@ -13,10 +13,17 @@
 
 import { useState } from "react";
 import {
+  diaDeSemana,
   diasDeLaSemana,
   diasEntreFechas,
   sumarDias,
 } from "@/lib/domain/agenda";
+import {
+  esDiaCerrado,
+  minutosDisponiblesDelDia,
+  resumenHorarios,
+  type Horarios,
+} from "@/lib/domain/horarios";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import {
   mensajeReactivacion,
@@ -43,12 +50,6 @@ const HORARIO_PELUQUERIA = {
 /** Días sin visita a partir de los cuales se considera "no vuelve". */
 const DIAS_SIN_VOLVER = 45;
 
-/** Día de la semana (0=domingo) de una fecha YYYY-MM-DD. */
-function diaDeSemana(fecha: string): number {
-  const [anio, mes, dia] = fecha.split("-").map(Number);
-  return new Date(Date.UTC(anio, mes - 1, dia)).getUTCDay();
-}
-
 export function DashboardPeluqueria({
   slug,
   turnos,
@@ -57,6 +58,7 @@ export function DashboardPeluqueria({
   ahora,
   clientes,
   negocioNombre,
+  horarios,
 }: {
   slug: string;
   turnos: Turno[];
@@ -66,6 +68,8 @@ export function DashboardPeluqueria({
   ahora: string;
   clientes: Cliente[];
   negocioNombre: string;
+  /** Horarios de atención (Ronda 9): si existen, pisan la constante histórica. */
+  horarios?: Horarios | null;
 }) {
   const [verTodosInactivos, setVerTodosInactivos] = useState(false);
   const mesActual = hoy.slice(0, 7);
@@ -81,27 +85,37 @@ export function DashboardPeluqueria({
   // Turnos confirmados ya vencidos sin resolver: plata sin cerrar.
   const turnosSinCerrar = turnos.filter((t) => sinCerrar(t, hoy, ahora)).length;
 
+  // Día abierto según la configuración del negocio o, si no hay horarios
+  // cargados, la constante histórica (lunes a sábado).
+  function diaAbierto(fecha: string): boolean {
+    if (horarios) return !esDiaCerrado(horarios, fecha);
+    const dia = diaDeSemana(fecha);
+    return dia !== null && HORARIO_PELUQUERIA.dias.includes(dia);
+  }
+
   // Ocupación de la semana visible (lunes a domingo), sin cancelados y solo
-  // en días abiertos: un turno de domingo no suma porque no hay minutos
+  // en días abiertos: un turno de un día cerrado no suma porque no hay minutos
   // disponibles ese día (si no, la ocupación podría pasar de 100%). Un turno
   // sin duración cae al default histórico de 60 minutos.
   const turnosSemana = turnos.filter(
     (t) =>
       fechasSemana.has(t.fecha) &&
       t.estado !== "cancelado" &&
-      HORARIO_PELUQUERIA.dias.includes(diaDeSemana(t.fecha)),
+      diaAbierto(t.fecha),
   );
   const minutosOcupados = turnosSemana.reduce(
     (total, t) => total + Number(t.duracion ?? 60),
     0,
   );
-  const diasAbiertos = semana.filter((d) =>
-    HORARIO_PELUQUERIA.dias.includes(diaDeSemana(d.fecha)),
-  ).length;
-  const minutosDisponibles =
-    diasAbiertos *
-    (HORARIO_PELUQUERIA.cierre - HORARIO_PELUQUERIA.apertura) *
-    60;
+  const minutosDisponibles = horarios
+    ? semana.reduce((total, d) => {
+        const dia = diaDeSemana(d.fecha);
+        if (dia === null) return total;
+        return total + (minutosDisponiblesDelDia(horarios, dia) ?? 0);
+      }, 0)
+    : semana.filter((d) => diaAbierto(d.fecha)).length *
+      (HORARIO_PELUQUERIA.cierre - HORARIO_PELUQUERIA.apertura) *
+      60;
   const ocupacion =
     minutosDisponibles > 0
       ? Math.round((minutosOcupados / minutosDisponibles) * 100)
@@ -269,8 +283,9 @@ export function DashboardPeluqueria({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Ocupación calculada con horario {HORARIO_PELUQUERIA.apertura} a{" "}
-        {HORARIO_PELUQUERIA.cierre} hs, lunes a sábado.
+        {horarios
+          ? `Ocupación calculada con el horario de atención configurado: ${resumenHorarios(horarios)}.`
+          : `Ocupación calculada con horario ${HORARIO_PELUQUERIA.apertura} a ${HORARIO_PELUQUERIA.cierre} hs, lunes a sábado.`}
       </p>
 
       <Card className="mt-5 p-4 sm:p-6">

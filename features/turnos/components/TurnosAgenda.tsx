@@ -27,6 +27,7 @@ import {
 import type { TurnoActionResult } from "@/features/turnos/actions/turnos";
 import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
 import { diaDeSemana, diasDeLaSemana, sumarDias } from "@/lib/domain/agenda";
+import { esDiaCerrado, type Horarios } from "@/lib/domain/horarios";
 import { claseEstadoTurno } from "@/lib/domain/estados-turno";
 import { mensajeTurnoConfirmado } from "@/lib/domain/mensajes";
 import {
@@ -138,6 +139,8 @@ export function TurnosAgenda({
   profesionales,
   puestos,
   entregas,
+  horarios,
+  esOwner = false,
   onNuevoTurno,
   showToast,
 }: {
@@ -159,6 +162,10 @@ export function TurnosAgenda({
   profesionales?: Profesional[];
   /** Puestos físicos (Ronda 7): nombre del puesto reservado en cada turno. */
   puestos?: Puesto[];
+  /** Horarios de atención (Ronda 9): oculta días cerrados sin agenda. */
+  horarios?: Horarios | null;
+  /** Solo el dueño puede forzar turnos fuera del horario. */
+  esOwner?: boolean;
   /** Entregas prometidas de reparaciones: read-only, marcadas aparte. */
   entregas?: Array<{
     id: string;
@@ -208,16 +215,19 @@ export function TurnosAgenda({
     turnosPorFecha.set(t.fecha, (turnosPorFecha.get(t.fecha) ?? 0) + 1);
   }
 
-  // Sin configuración de horario, el domingo se muestra solo si tiene agenda
-  // (turnos o entregas prometidas). El resto de la semana siempre se ve.
-  const semanaVisible = semana.filter(
-    (d) =>
-      diaDeSemana(d.fecha) !== 0 ||
+  // Con horarios configurados se ocultan los días cerrados salvo que tengan
+  // agenda (turnos o entregas prometidas). Sin configuración se mantiene el
+  // comportamiento histórico: el domingo se muestra solo si tiene agenda.
+  const semanaVisible = semana.filter((d) => {
+    const tieneActividad =
       turnosPorFecha.has(d.fecha) ||
       (entregas ?? []).some(
         (e) => e.fecha_estimada_entrega === d.fecha && e.estado !== "entregado",
-      ),
-  );
+      );
+    if (tieneActividad) return true;
+    if (horarios) return !esDiaCerrado(horarios, d.fecha);
+    return diaDeSemana(d.fecha) !== 0;
+  });
 
   return (
     <div>
@@ -576,6 +586,8 @@ export function TurnosAgenda({
           disciplina={disciplina}
           profesionales={profesionales}
           puestos={puestos}
+          horarios={horarios}
+          esOwner={esOwner}
           onClose={() => setTurnoEnEdicion(null)}
           onToast={showToast}
         />

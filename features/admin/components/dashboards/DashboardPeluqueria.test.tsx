@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { DashboardPeluqueria } from "./DashboardPeluqueria";
 import type { Cliente } from "@/features/clientes/data/clientes";
 import type { Turno } from "@/features/turnos/data/turnos";
+import type { Horarios } from "@/lib/domain/horarios";
 
 const HOY = "2026-12-07"; // lunes
 const MANANA = "2026-12-08";
@@ -55,10 +56,12 @@ function renderDashboard({
   turnos = [],
   clientes = [],
   ingresoMes = 0,
+  horarios,
 }: {
   turnos?: Turno[];
   clientes?: Cliente[];
   ingresoMes?: number;
+  horarios?: Horarios | null;
 } = {}) {
   return render(
     <DashboardPeluqueria
@@ -69,6 +72,7 @@ function renderDashboard({
       turnos={turnos}
       clientes={clientes}
       negocioNombre="Peluquería Test"
+      horarios={horarios}
     />,
   );
 }
@@ -175,6 +179,47 @@ describe("DashboardPeluqueria · KPIs", () => {
     renderDashboard();
 
     expect(screen.queryByText(/Alertas de cobro/)).not.toBeInTheDocument();
+  });
+});
+
+describe("DashboardPeluqueria · horarios configurados (Ronda 9)", () => {
+  it("calcula la ocupación y el texto con los horarios del negocio", () => {
+    const horarios: Horarios = {
+      dias: {
+        "0": { abierto: false },
+        "1": { abierto: true, desde: "10:00", hasta: "14:00" },
+        "2": { abierto: true, desde: "10:00", hasta: "14:00" },
+        "3": { abierto: true, desde: "10:00", hasta: "14:00" },
+        "4": { abierto: true, desde: "10:00", hasta: "14:00" },
+        "5": { abierto: true, desde: "10:00", hasta: "14:00" },
+        "6": { abierto: true, desde: "09:00", hasta: "13:00" },
+      },
+    };
+    renderDashboard({
+      horarios,
+      turnos: [
+        // Lunes y martes (abiertos): 60 + 60 = 120 min ocupados.
+        turno({ id: "t1", fecha: HOY, hora: "10:00", duracion: 60 }),
+        turno({ id: "t2", fecha: MANANA, hora: "11:00", duracion: 60 }),
+        // Domingo cerrado: no suma ocupación.
+        turno({
+          id: "t3",
+          fecha: "2026-12-13",
+          hora: "10:00",
+          duracion: 120,
+        }),
+      ],
+    });
+
+    // Lun-Vie 4 h cada uno (1200) + Sáb 4 h (240) = 1440 min disponibles.
+    const ocupacion = screen.getByText("Ocupación de la semana").parentElement;
+    expect(ocupacion).toHaveTextContent("8%");
+    expect(ocupacion).toHaveTextContent("120 / 1440 min");
+    expect(
+      screen.getByText(
+        /Ocupación calculada con el horario de atención configurado: Lun a Vie 10:00-14:00 · Sáb 9:00-13:00/,
+      ),
+    ).toBeInTheDocument();
   });
 });
 

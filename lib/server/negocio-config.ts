@@ -17,9 +17,11 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import {
   normalizarConfigNegocio,
+  normalizarConfigParcial,
   getConfigPublica,
   type ConfigNegocio,
 } from "@/lib/domain/config-negocio";
+import type { Horarios } from "@/lib/domain/horarios";
 import {
   decisionAprobacionCliente,
   puedeTransicionar,
@@ -61,15 +63,44 @@ export async function getConfigNegocioPorId(
   }
 }
 
-/** Guarda la configuración (valida el llamador con requireOwner antes). */
+/**
+ * Guarda la configuración (valida el llamador con requireOwner antes).
+ * MERGEA el patch sobre `negocios.config` existente: guardar la config pública
+ * no borra `horarios` y guardar los horarios no borra WhatsApp, alias,
+ * titular, logo, portada, color ni dirección.
+ */
 export async function guardarConfigNegocio(
   negocioId: string,
-  config: ConfigNegocio,
+  config: Partial<ConfigNegocio>,
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    const { error } = await admin()
+    const supabase = admin();
+    const { data: actual, error: errorLectura } = await supabase
       .from("negocios")
-      .update({ config: normalizarConfigNegocio(config) })
+      .select("config")
+      .eq("id", negocioId)
+      .maybeSingle();
+    if (errorLectura) {
+      console.error("[guardarConfigNegocio] lectura:", errorLectura.message);
+      return {
+        ok: false,
+        error:
+          "No se pudo guardar la configuración. Falta aplicar el SQL de docs/ronda3-sql.md.",
+      };
+    }
+    const crudo =
+      actual && typeof actual === "object" && "config" in actual
+        ? (actual as { config?: unknown }).config
+        : null;
+    const configActual =
+      crudo && typeof crudo === "object"
+        ? (crudo as Record<string, unknown>)
+        : {};
+    const merged = { ...configActual, ...normalizarConfigParcial(config) };
+
+    const { error } = await supabase
+      .from("negocios")
+      .update({ config: merged })
       .eq("id", negocioId);
     if (error) {
       console.error("[guardarConfigNegocio]", error.message);
@@ -432,6 +463,8 @@ export interface TurnoPublicoToken {
   hora: string;
   direccion: string | null;
   whatsapp: string | null;
+  /** Horarios configurados (campo seguro); ausente si el negocio no cargó. */
+  horarios?: Horarios;
 }
 
 /**
@@ -498,6 +531,7 @@ export async function getTurnoPorToken(
       hora: filaTurno.hora,
       direccion: config?.direccion?.trim() || null,
       whatsapp: config?.whatsapp?.trim() || null,
+      ...(config?.horarios ? { horarios: config.horarios } : {}),
     };
   } catch {
     return null;

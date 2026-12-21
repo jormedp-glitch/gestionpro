@@ -16,7 +16,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
+import { getSessionUser, isOwner } from "@/lib/auth/dal";
 import { mensajeTurnoConfirmado } from "@/lib/domain/mensajes";
+import {
+  descripcionHorarioDia,
+  dentroDeHorario,
+  leerHorariosDeConfig,
+  type Horarios,
+} from "@/lib/domain/horarios";
 import {
   formatFecha,
   formatHora,
@@ -109,6 +116,8 @@ const crearTurnoSchema = z.object({
   dias: z.string().trim().optional(),
   // "1" = generar la serie hasta el último día del mes de `fecha`.
   hasta_fin_mes: z.string().optional(),
+  // Forzar un turno fuera del horario de atención (solo el dueño).
+  forzar: z.string().optional(),
 });
 
 const completarTurnoSchema = z.object({
@@ -137,6 +146,44 @@ const cancelarTurnoSchema = turnoIdSchema.extend({
 });
 
 type SupabaseServer = Awaited<ReturnType<typeof createClient>>;
+
+/** True si el pedido viene con forzar=true/1. */
+function pidioForzar(forzar: string | undefined): boolean {
+  return forzar === "true" || forzar === "1";
+}
+
+/** True solo si la sesión actual es owner del negocio. */
+async function esDuenoDelNegocio(negocioId: string): Promise<boolean> {
+  const user = await getSessionUser();
+  if (!user) return false;
+  return isOwner(user.id, negocioId);
+}
+
+/** Mensaje claro de rechazo con el horario del día que no cumple. */
+function errorFueraDeHorario(horarios: Horarios, fecha: string): string {
+  return `Fuera del horario de atención (${descripcionHorarioDia(horarios, fecha)})`;
+}
+
+/**
+ * Lee `negocios.config.horarios` del negocio (solo campos de horario). Ante
+ * error o configuración ausente devuelve null: sin horarios no se valida.
+ */
+async function horariosDelNegocio(
+  supabase: SupabaseServer,
+  negocioId: string,
+): Promise<Horarios | null> {
+  try {
+    const { data, error } = await supabase
+      .from("negocios")
+      .select("config")
+      .eq("id", negocioId)
+      .maybeSingle<{ config: unknown }>();
+    if (error || !data) return null;
+    return leerHorariosDeConfig(data.config);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Tipo de puesto que exige el servicio elegido (peluquería). Sin servicio o
@@ -215,6 +262,17 @@ export async function crearTurno(
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
 
+  // Forzar fuera de horario es privilegio exclusivo del dueño: si un editor
+  // manda forzar=true se rechaza aunque el horario no esté configurado.
+  const forzar = pidioForzar(input.forzar);
+  if (forzar && !(await esDuenoDelNegocio(negocio.id))) {
+    return {
+      ok: false,
+      error:
+        "Solo el dueño puede cargar un turno fuera del horario de atención.",
+    };
+  }
+
   const tipo = input.tipo ?? "turno";
   const esTareaTaller = tipo !== "turno";
   const servicio = input.servicio?.trim() ?? "";
@@ -263,6 +321,21 @@ export async function crearTurno(
   // Validación server-side (no solo UI): nada de fechas/horas pasadas ni
   // solapamientos con turnos no cancelados del negocio. En una serie se
   // informa la fecha exacta que choca.
+  const duracionNueva = input.duracion ?? 60;
+
+  // Horario de atención (Ronda 9): solo si el negocio tiene horarios
+  // configurados. Sin configuración no se valida (comportamiento histórico).
+  if (!forzar) {
+    const horarios = await horariosDelNegocio(supabase, negocio.id);
+    if (horarios) {
+      for (const fecha of fechasSerie) {
+        if (!dentroDeHorario(horarios, fecha, input.hora, duracionNueva).ok) {
+          return { ok: false, error: errorFueraDeHorario(horarios, fecha) };
+        }
+      }
+    }
+  }
+
   const hoy = hoyArgentina();
   const ahora = horaArgentina();
   if (esTurnoPasado(input.fecha, input.hora, hoy, ahora)) {
@@ -271,7 +344,6 @@ export async function crearTurno(
       error: "No podés agendar un turno en una fecha u hora pasada.",
     };
   }
-  const duracionNueva = input.duracion ?? 60;
   const { data: ocupados, error: errorOcupados } = await supabase
     .from("turnos")
     .select("id, fecha, hora, duracion, estado, profesional_id, puesto_id")
@@ -564,6 +636,15 @@ export async function actualizarTurno(
           : "Completá el título de la tarea.",
     };
   }
+
+  const forzar = pidioForzar(input.forzar);
+  if (forzar && !(await esDuenoDelNegocio(negocio.id))) {
+    return {
+      ok: false,
+      error:
+        "Solo el dueño puede cargar un turno fuera del horario de atención.",
+    };
+  }
   if (tipo === "turno" && !input.cliente_id && !input.cliente_nombre?.trim()) {
     return { ok: false, error: "Elegí un cliente." };
   }
@@ -573,10 +654,10 @@ export async function actualizarTurno(
   // con otro turno no cancelado del negocio.
   const { data: actual, error: errorActual } = await supabase
     .from("turnos")
-    .select("fecha, hora")
+    .select("fecha, hora, duracion")
     .eq("id", input.turno_id)
     .eq("negocio_id", negocio.id)
-    .maybeSingle<{ fecha: string; hora: string }>();
+    .maybeSingle<{ fecha: string; hora: string; duracion?: number | null }>();
   if (errorActual || !actual) {
     console.error(
       "[actualizarTurno] actual:",
@@ -601,6 +682,30 @@ export async function actualizarTurno(
   }
 
   const duracionNueva = input.duracion ?? 60;
+  const conservaDuracion = (actual.duracion ?? duracionNueva) === duracionNueva;
+  const conservaTurno = conservaFechaHora && conservaDuracion;
+
+  // Horario de atención (Ronda 9): un turno existente que conserva su
+  // fecha/hora/duración se puede seguir editando aunque quede fuera del
+  // horario nuevo. Si se mueve/cambia, se valida (salvo forzar del dueño).
+  if (!forzar && !conservaTurno) {
+    const horarios = await horariosDelNegocio(supabase, negocio.id);
+    if (horarios) {
+      const resultado = dentroDeHorario(
+        horarios,
+        input.fecha,
+        input.hora,
+        duracionNueva,
+      );
+      if (!resultado.ok) {
+        return {
+          ok: false,
+          error: errorFueraDeHorario(horarios, input.fecha),
+        };
+      }
+    }
+  }
+
   const { data: ocupados, error: errorOcupados } = await supabase
     .from("turnos")
     .select("id, fecha, hora, duracion, estado, profesional_id, puesto_id")

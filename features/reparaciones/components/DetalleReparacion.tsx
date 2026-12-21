@@ -63,6 +63,7 @@ import type { EquipoFoto } from "@/features/reparaciones/data/fotos";
 import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Servicio } from "@/features/servicios/data/servicios";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
+import type { Horarios } from "@/lib/domain/horarios";
 
 export function DetalleReparacion({
   slug,
@@ -74,6 +75,8 @@ export function DetalleReparacion({
   servicios,
   profesionales,
   fotos,
+  horarios,
+  esOwner = false,
 }: {
   slug: string;
   rubro: string;
@@ -88,6 +91,10 @@ export function DetalleReparacion({
   profesionales: Profesional[];
   /** Fotos de ingreso/reparado (Fase 2, tabla equipo_fotos). */
   fotos: EquipoFoto[];
+  /** Horarios de atención del negocio (Ronda 9) para el alta de turno. */
+  horarios?: Horarios | null;
+  /** Solo el dueño puede forzar turnos fuera del horario. */
+  esOwner?: boolean;
 }) {
   const router = useRouter();
   const servicio = equipo.servicio_id
@@ -894,6 +901,8 @@ export function DetalleReparacion({
             ...valoresTurnoDesdeEquipo(equipo),
             clienteId: equipo.cliente_id ?? "",
           }}
+          horarios={horarios}
+          esOwner={esOwner}
           onClose={() => setMostrarAgendar(false)}
           onToast={showToast}
         />

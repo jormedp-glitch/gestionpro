@@ -11,7 +11,9 @@ import {
   esUrlHttp,
   getConfigPublica,
   normalizarConfigNegocio,
+  normalizarConfigParcial,
 } from "./config-negocio";
+import type { Horarios } from "./horarios";
 
 const VACIA = {
   whatsapp: "",
@@ -151,5 +153,51 @@ describe("getConfigPublica / normalizarConfigNegocio", () => {
     expect(colorSeguro({ color: "#abc" })).toBe("#abc");
     expect(colorSeguro({ color: "red" })).toBeNull();
     expect(colorSeguro(null)).toBeNull();
+  });
+});
+
+describe("horarios en la configuración", () => {
+  const HORARIOS: Horarios = {
+    dias: {
+      "0": { abierto: false },
+      "1": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "2": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "3": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "4": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "5": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "6": { abierto: true, desde: "09:00", hasta: "13:00" },
+    },
+  };
+
+  it("getConfigPublica incluye horarios cuando están cargados", () => {
+    const publica = getConfigPublica({
+      whatsapp: "11 5555-1234",
+      horarios: HORARIOS,
+    });
+    expect(publica?.horarios).toEqual(HORARIOS);
+    expect(publica?.whatsapp).toBe("11 5555-1234");
+  });
+
+  it("getConfigPublica devuelve null sin horarios ni otros datos", () => {
+    expect(getConfigPublica({})).toBeNull();
+  });
+
+  it("ignora horarios inválidos en vez de romper la config", () => {
+    const normalizada = normalizarConfigNegocio({
+      whatsapp: "11 5555-1234",
+      horarios: { dias: { "1": { abierto: true } } } as unknown as Horarios,
+    });
+    expect(normalizada.horarios).toBeUndefined();
+    expect(normalizada.whatsapp).toBe("11 5555-1234");
+  });
+
+  it("normalizarConfigParcial solo incluye las claves presentes (merge seguro)", () => {
+    expect(normalizarConfigParcial({ horarios: HORARIOS })).toEqual({
+      horarios: HORARIOS,
+    });
+    expect(normalizarConfigParcial({ whatsapp: " 11 5555-1234 " })).toEqual({
+      whatsapp: "11 5555-1234",
+    });
+    expect(normalizarConfigParcial(null)).toEqual({});
   });
 });

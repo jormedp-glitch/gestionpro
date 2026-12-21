@@ -10,10 +10,18 @@
 
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
-const { mockFrom, mockRequireNegocio, mockRevalidatePath } = vi.hoisted(() => ({
+const {
+  mockFrom,
+  mockRequireNegocio,
+  mockRevalidatePath,
+  mockGetSessionUser,
+  mockIsOwner,
+} = vi.hoisted(() => ({
   mockFrom: vi.fn(),
   mockRequireNegocio: vi.fn(),
   mockRevalidatePath: vi.fn(),
+  mockGetSessionUser: vi.fn(),
+  mockIsOwner: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -22,6 +30,11 @@ vi.mock("@/lib/supabase/server", () => ({
 
 vi.mock("@/lib/server/negocio", () => ({
   requireNegocio: mockRequireNegocio,
+}));
+
+vi.mock("@/lib/auth/dal", () => ({
+  getSessionUser: mockGetSessionUser,
+  isOwner: mockIsOwner,
 }));
 
 vi.mock("next/cache", () => ({
@@ -74,6 +87,8 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-09-25T12:00:00.000Z") });
   db = prepararMockSupabase(mockFrom);
   mockRequireNegocio.mockResolvedValue(NEGOCIO);
+  mockGetSessionUser.mockResolvedValue({ id: "user-1" });
+  mockIsOwner.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -950,6 +965,151 @@ describe("eliminarTurno (#190 · baja)", () => {
     expect(consulta.eq).toHaveBeenCalledWith("id", "turno-1");
     expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
     expect(mockRevalidatePath).toHaveBeenCalledWith("/taller-test");
+  });
+});
+
+describe("turnos · horarios de atención (Ronda 9)", () => {
+  const HORARIOS = {
+    dias: {
+      "0": { abierto: false },
+      "1": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "2": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "3": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "4": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "5": { abierto: true, desde: "09:00", hasta: "19:00" },
+      "6": { abierto: true, desde: "09:00", hasta: "13:00" },
+    },
+  };
+
+  it("con horarios configurados rechaza un turno fuera de la franja", async () => {
+    db.encolar("negocios", {
+      data: { config: { horarios: HORARIOS } },
+      error: null,
+    });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, hora: "07:00" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("Fuera del horario de atención (lun 9:00-19:00)");
+    expect(db.consultas("turnos")).toHaveLength(0);
+  });
+
+  it("sin horarios configurados no valida (acepta el mismo horario)", async () => {
+    encolarAltaTurno();
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, hora: "07:00" }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalled();
+  });
+
+  it("con horarios configurados acepta un turno dentro de la franja", async () => {
+    db.encolar("negocios", {
+      data: { config: { horarios: HORARIOS } },
+      error: null,
+    });
+    encolarAltaTurno();
+
+    const result = await crearTurno({ ok: false }, fd(TURNO_BASE));
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalled();
+  });
+
+  it("con horarios configurados rechaza un turno que cruza el corte", async () => {
+    const conCorte = {
+      dias: {
+        ...HORARIOS.dias,
+        "1": {
+          abierto: true,
+          desde: "09:00",
+          hasta: "19:00",
+          corte: { desde: "13:00", hasta: "15:00" },
+        },
+      },
+    };
+    db.encolar("negocios", {
+      data: { config: { horarios: conCorte } },
+      error: null,
+    });
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, hora: "12:30", duracion: "60" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("Fuera del horario de atención (lun 9:00-19:00)");
+  });
+
+  it("el dueño puede forzar fuera de horario y el turno se guarda", async () => {
+    mockIsOwner.mockResolvedValue(true);
+    encolarAltaTurno();
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, hora: "07:00", forzar: "true" }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("turnos")[1].insert).toHaveBeenCalledWith([
+      expect.objectContaining({ hora: "07:00" }),
+    ]);
+  });
+
+  it("un editor que manda forzar=true es rechazado por el servidor", async () => {
+    mockIsOwner.mockResolvedValue(false);
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, hora: "07:00", forzar: "true" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("Solo el dueño");
+    expect(db.consultas("turnos")).toHaveLength(0);
+  });
+
+  it("actualizarTurno valida el horario si se mueve el turno fuera de la franja", async () => {
+    db.encolar("negocios", {
+      data: { config: { horarios: HORARIOS } },
+      error: null,
+    });
+    db.encolar("turnos", {
+      data: { fecha: TURNO_BASE.fecha, hora: "09:00", duracion: 60 },
+      error: null,
+    });
+
+    const result = await actualizarTurno(
+      { ok: false },
+      fd({ ...TURNO_BASE, turno_id: "turno-1", hora: "20:00" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("Fuera del horario de atención (lun 9:00-19:00)");
+  });
+
+  it("actualizarTurno permite conservar un turno existente fuera del horario nuevo", async () => {
+    encolarEdicionTurno({ fecha: TURNO_BASE.fecha, hora: "07:00" });
+
+    const result = await actualizarTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        turno_id: "turno-1",
+        hora: "07:00",
+        duracion: "60",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(db.consultas("turnos")[2].update).toHaveBeenCalled();
   });
 });
 
