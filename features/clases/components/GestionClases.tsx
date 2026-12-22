@@ -35,7 +35,7 @@ import {
   clasesOrdenadas,
   etiquetaDiaSemana,
 } from "@/lib/domain/clases";
-import { formatHora } from "@/lib/domain/formato";
+import { formatFecha, formatHora } from "@/lib/domain/formato";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
@@ -551,7 +551,8 @@ function PasarListaDialog({
           Pasar lista · {clase.nombre}
         </DialogTitle>
         <p className="m-0 text-xs text-muted-foreground">
-          {etiquetaDiaSemana(clase.dia_semana)} {formatHora(clase.hora)} · {hoy}
+          {etiquetaDiaSemana(clase.dia_semana)} {formatHora(clase.hora)} ·{" "}
+          {formatFecha(hoy)}
         </p>
 
         {inscriptos.length === 0 ? (

@@ -594,7 +594,7 @@ export function GestionProfesor({
                             "rounded-[10px]",
                           )}
                         >
-                          {rutina ? "🔄 Cambiar rutina" : "🏋️ Asignar rutina"}
+                          📋 Ver ficha
                         </a>
                       </div>
                     </div>

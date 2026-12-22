@@ -104,6 +104,15 @@ export function ConfigNegocio({
         <form action={formAction} className="flex flex-col gap-4">
           <input type="hidden" name="slug" value={slug} />
 
+          <div>
+            <h2 className="m-0 font-serif text-[1.3rem]">
+              🏪 Datos del negocio
+            </h2>
+            <p className="m-0 mt-1 text-sm text-muted-foreground">
+              Contacto, transferencias, logo, portada y color de tu negocio.
+            </p>
+          </div>
+
           <Campo
             etiqueta="WhatsApp del negocio"
             htmlFor="config-whatsapp"
@@ -258,7 +267,7 @@ export function ConfigNegocio({
               disabled={pending}
               className="rounded-[10px] font-bold"
             >
-              {pending ? "Guardando..." : "Guardar configuración"}
+              {pending ? "Guardando..." : "Guardar datos del negocio"}
             </Button>
           </div>
         </form>

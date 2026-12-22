@@ -66,6 +66,16 @@ describe("Dialog (client, Radix)", () => {
     expect(trigger).toHaveFocus();
   });
 
+  it("limita la altura y permite scroll interno (botones siempre alcanzables)", async () => {
+    const user = userEvent.setup();
+    render(<ConfirmarDialog />);
+    await user.click(screen.getByRole("button", { name: "Confirmar" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-h-[90dvh]");
+    expect(dialog).toHaveClass("overflow-y-auto");
+  });
+
   it("cierra con el botón de nombre accesible 'Cerrar'", async () => {
     const user = userEvent.setup();
     render(<ConfirmarDialog />);

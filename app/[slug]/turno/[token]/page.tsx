@@ -7,17 +7,22 @@
 // servicio, fecha/hora, dirección y WhatsApp del negocio). No permite
 // cancelar ni reprogramar.
 
+import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { getTurnoPorToken } from "@/lib/server/negocio-config";
 import { esTokenUuid } from "@/features/portal/contrato";
+import {
+  aclararHex,
+  colorMarca,
+  colorTextoSobre,
+  oscurecerHex,
+} from "@/lib/domain/color";
 import { formatFecha, formatHora } from "@/lib/domain/formato";
 import { resumenHorarios } from "@/lib/domain/horarios";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
-import { buttonVariants } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
 import { EmptyState } from "@/lib/ui/empty-state";
-import { cn } from "@/lib/ui/utils";
 
 function NoDisponible() {
   return (
@@ -63,10 +68,30 @@ export default async function TurnoPublicoPage({
     ? buildWhatsAppLink(turno.whatsapp, mensaje)
     : null;
 
+  // Sistema de color por negocio (mismo criterio que portal y seguimiento).
+  const marca = colorMarca(turno.color);
+  const hero = oscurecerHex(marca, 0.6);
+  const marcaClara = aclararHex(marca, 0.88);
+  const textoMarca = colorTextoSobre(marca);
+  const textoHero = colorTextoSobre(hero);
+  const vars = {
+    "--marca": marca,
+    "--marca-clara": marcaClara,
+    "--hero": hero,
+    "--texto-marca": textoMarca,
+    "--texto-hero": textoHero,
+  } as unknown as CSSProperties;
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4 text-neutral-900">
-      <Card className="w-full max-w-sm overflow-hidden p-0">
-        <div className="bg-muted/50 px-6 py-8 text-center">
+    <div
+      className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4 text-neutral-900"
+      style={vars}
+    >
+      <Card className="w-full max-w-sm overflow-hidden rounded-2xl border-black/5 bg-white p-0">
+        <div
+          className="px-6 py-8 text-center"
+          style={{ backgroundColor: "var(--hero)", color: "var(--texto-hero)" }}
+        >
           {turno.profesionalFotoUrl && (
             <Image
               src={turno.profesionalFotoUrl}
@@ -80,14 +105,14 @@ export default async function TurnoPublicoPage({
           <h1 className="mt-3 font-serif text-[1.4rem] leading-tight">
             {anfitrion} te espera
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm opacity-85">
             Turno en {turno.negocioNombre}
           </p>
         </div>
 
         <div className="space-y-3 p-6">
           <div>
-            <p className="m-0 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+            <p className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
               Servicio
             </p>
             <p className="m-0 text-sm font-medium">{turno.servicio}</p>
@@ -95,7 +120,7 @@ export default async function TurnoPublicoPage({
 
           <div className="flex gap-6">
             <div>
-              <p className="m-0 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <p className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
                 Día
               </p>
               <p className="m-0 text-sm font-medium">
@@ -103,7 +128,7 @@ export default async function TurnoPublicoPage({
               </p>
             </div>
             <div>
-              <p className="m-0 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <p className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
                 Hora
               </p>
               <p className="m-0 text-sm font-medium">
@@ -113,7 +138,7 @@ export default async function TurnoPublicoPage({
           </div>
 
           {turno.horarios && (
-            <p className="m-0 text-sm text-muted-foreground">
+            <p className="m-0 text-sm text-neutral-600">
               <span className="font-medium text-neutral-900">
                 Horario de atención:
               </span>{" "}
@@ -123,7 +148,7 @@ export default async function TurnoPublicoPage({
 
           {turno.direccion && (
             <div>
-              <p className="m-0 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <p className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
                 Dirección
               </p>
               <p className="m-0 text-sm font-medium">{turno.direccion}</p>
@@ -135,16 +160,13 @@ export default async function TurnoPublicoPage({
               href={whatsappUrl}
               target="_blank"
               rel="noreferrer"
-              className={cn(
-                buttonVariants({ variant: "accent" }),
-                "w-full rounded-[10px] font-bold",
-              )}
+              className="flex min-h-11 w-full items-center justify-center rounded-full bg-[var(--marca)] px-4 text-sm font-semibold text-[var(--texto-marca)] no-underline transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none"
             >
               Hablar con {turno.negocioNombre}
             </a>
           )}
 
-          <p className="m-0 text-center text-xs text-muted-foreground">
+          <p className="m-0 text-center text-xs text-neutral-500">
             Guardá este link: siempre muestra los datos de tu turno.
           </p>
         </div>

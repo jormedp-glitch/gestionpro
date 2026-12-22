@@ -16,6 +16,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import {
+  colorSeguro,
   normalizarConfigNegocio,
   normalizarConfigParcial,
   getConfigPublica,
@@ -463,6 +464,8 @@ export interface TurnoPublicoToken {
   hora: string;
   direccion: string | null;
   whatsapp: string | null;
+  /** Color principal del negocio (hex seguro) o null si no cargó. */
+  color: string | null;
   /** Horarios configurados (campo seguro); ausente si el negocio no cargó. */
   horarios?: Horarios;
 }
@@ -531,6 +534,7 @@ export async function getTurnoPorToken(
       hora: filaTurno.hora,
       direccion: config?.direccion?.trim() || null,
       whatsapp: config?.whatsapp?.trim() || null,
+      color: colorSeguro(config),
       ...(config?.horarios ? { horarios: config.horarios } : {}),
     };
   } catch {

@@ -540,11 +540,34 @@ describe("getTurnoPorToken — token + slug", () => {
       hora: "10:30",
       direccion: "San Martín 123",
       whatsapp: "11 5555-1234",
+      color: null,
     });
     // Solo campos seguros: nunca el teléfono del cliente ni notas.
     expect(resultado).not.toHaveProperty("telefono");
     expect(JSON.stringify(resultado)).not.toContain("telefono");
     expect(JSON.stringify(resultado)).not.toContain("observaciones");
+  });
+
+  it("expone el color del negocio (solo si es un hex válido)", async () => {
+    db.encolar("turnos", { data: turnoFila(), error: null });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("negocios", {
+      data: { config: { color: "#12AB34" } },
+      error: null,
+    });
+
+    const conColor = await getTurnoPorToken("cirowhite", TOKEN);
+    expect(conColor?.color).toBe("#12ab34");
+
+    db.encolar("turnos", { data: turnoFila(), error: null });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("negocios", {
+      data: { config: { color: "no-es-color" } },
+      error: null,
+    });
+
+    const sinColorValido = await getTurnoPorToken("cirowhite", TOKEN);
+    expect(sinColorValido?.color).toBeNull();
   });
 
   it("token válido + slug de OTRO negocio → null", async () => {

@@ -93,6 +93,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -205,6 +207,51 @@ describe("crearTurno (Fase 2 · link público)", () => {
     expect(mensaje).toContain(`/taller-test/turno/${filas[0].acceso_token}`);
     // El link es el de la PRIMERA fecha, no el de las siguientes.
     expect(mensaje).not.toContain(`/turno/${filas[3].acceso_token}`);
+  });
+
+  it("usa NEXT_PUBLIC_APP_URL para armar el link absoluto del mensaje", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.ejemplo.com/");
+    encolarAltaTurno();
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        telefono: "11 5555-1234",
+        avisar: "on",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    const filas = db.consultas("turnos")[1].insert.mock.calls[0][0] as Array<{
+      acceso_token: string;
+    }>;
+    const mensaje = decodeURIComponent(result.waUrl ?? "");
+    expect(mensaje).toContain(
+      `https://app.ejemplo.com/taller-test/turno/${filas[0].acceso_token}`,
+    );
+  });
+
+  it("sin NEXT_PUBLIC_APP_URL el mensaje sale igual (sin link) y no rompe", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
+    // En una Server Action real no hay `window` (node); sin env no hay origen.
+    vi.stubGlobal("window", undefined);
+    encolarAltaTurno();
+
+    const result = await crearTurno(
+      { ok: false },
+      fd({
+        ...TURNO_BASE,
+        telefono: "11 5555-1234",
+        avisar: "on",
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    const mensaje = decodeURIComponent(result.waUrl ?? "");
+    expect(mensaje).toContain("Tu turno en *Taller Test*");
+    expect(mensaje).not.toContain("/turno/");
+    expect(mensaje).not.toContain("Podés ver tu turno");
   });
 
   it("incluye el nombre del profesional en el mensaje de confirmación", async () => {

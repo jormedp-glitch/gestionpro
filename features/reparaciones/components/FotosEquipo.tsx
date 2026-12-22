@@ -32,12 +32,22 @@ function FormularioAgregarFoto({
   slug: string;
   equipoId: string;
 }) {
-  const [state, action, pending] = useActionState(
-    agregarFotoEquipo,
-    RESULTADO_INICIAL,
-  );
   const [url, setUrl] = useState("");
   const [tipo, setTipo] = useState<"ingreso" | "reparado">("ingreso");
+  const [state, action, pending] = useActionState(
+    async (prev: FotoActionResult, formData: FormData) => {
+      const resultado = await agregarFotoEquipo(prev, formData);
+      // Limpia la carga para la siguiente foto. Se hace al confirmar la action
+      // (y no remontando por `key` o en un efecto) para que una revalidación
+      // tardía no pise la selección de tipo que el usuario ya eligió.
+      if (resultado.ok) {
+        setUrl("");
+        setTipo("ingreso");
+      }
+      return resultado;
+    },
+    RESULTADO_INICIAL,
+  );
   const ultimo = useRef<FotoActionResult | null>(null);
 
   useEffect(() => {
@@ -182,13 +192,7 @@ export function FotosEquipo({
       )}
 
       {fotos.length < MAX_FOTOS ? (
-        // Se remonta al cambiar la cantidad de fotos (tras agregar/eliminar):
-        // limpia la URL subida sin setState dentro de un efecto.
-        <FormularioAgregarFoto
-          key={fotos.length}
-          slug={slug}
-          equipoId={equipoId}
-        />
+        <FormularioAgregarFoto slug={slug} equipoId={equipoId} />
       ) : (
         <p className="m-0 mt-3 text-xs text-muted-foreground">
           Llegaste al máximo de {MAX_FOTOS} fotos.

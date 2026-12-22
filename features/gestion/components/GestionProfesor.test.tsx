@@ -238,10 +238,10 @@ describe("GestionProfesor", () => {
     expect(screen.getByLabelText("Vencimiento inicial")).not.toHaveValue("");
   });
 
-  it("enlaza a la ficha del alumno para asignar rutina", () => {
+  it("enlaza a la ficha del alumno con el botón Ver ficha", () => {
     renderModulo();
 
-    const links = screen.getAllByRole("link", { name: /Asignar rutina/ });
+    const links = screen.getAllByRole("link", { name: /Ver ficha/ });
     expect(links).toHaveLength(2);
     const hrefs = links.map((l) => l.getAttribute("href"));
     expect(hrefs).toEqual(
@@ -257,12 +257,7 @@ describe("GestionProfesor", () => {
 
     expect(screen.getByText("Inicial QA")).toBeInTheDocument();
     expect(screen.getByText(/Sesión 2\/4/)).toBeInTheDocument();
-    expect(
-      screen.getAllByRole("link", { name: /Cambiar rutina/ }),
-    ).toHaveLength(1);
-    expect(
-      screen.getAllByRole("link", { name: /Asignar rutina/ }),
-    ).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /Ver ficha/ })).toHaveLength(2);
   });
 
   it("ofrece el alta de alumno desde el estado vacío", async () => {

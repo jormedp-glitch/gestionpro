@@ -107,7 +107,7 @@ function FormularioEditar({
           disabled={pending}
           className="rounded-[10px] font-bold"
         >
-          {pending ? "Guardando..." : "Guardar"}
+          {pending ? "Guardando..." : "Guardar puesto"}
         </Button>
       </div>
     </form>

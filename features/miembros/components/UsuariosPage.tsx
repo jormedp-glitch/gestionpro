@@ -83,7 +83,7 @@ function CambiarRolForm({
         disabled={pending}
         className="h-8"
       >
-        {pending ? "..." : "Guardar"}
+        {pending ? "..." : "Guardar rol"}
       </Button>
       {!state.ok && state.error && (
         <span className="text-xs text-red-600 dark:text-red-400">

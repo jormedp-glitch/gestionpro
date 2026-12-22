@@ -42,7 +42,7 @@ import { progresoCuota, type FrecuenciaUnidad } from "@/lib/domain/cuotas";
 import { etiquetaDiaSemana } from "@/lib/domain/clases";
 import { preguntasFrecuentesPortal } from "@/lib/domain/faq";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
-import { categoriaImc, imc, type CategoriaImc } from "@/lib/domain/imc";
+import { imc } from "@/lib/domain/imc";
 import { mensajeConsultarProfe } from "@/lib/domain/mensajes";
 import { youtubeEmbedUrl, youtubeId } from "@/lib/domain/video";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
@@ -51,14 +51,6 @@ import { IconoPesa, IconoPlay, IconoWhatsApp } from "@/lib/ui/iconos";
 
 /** Máximo de nombres de actividad visibles por día (mismo criterio que R8). */
 const MAX_NOMBRES = 4;
-
-/** Etiqueta en español de la categoría OMS del IMC (R7). */
-const ETIQUETA_CATEGORIA: Record<CategoriaImc, string> = {
-  bajo: "Bajo",
-  normal: "Normal",
-  sobrepeso: "Sobrepeso",
-  obesidad: "Obesidad",
-};
 
 /** Resumen de una actividad: grupo muscular, series × repeticiones y descanso. */
 function detalleActividad(actividad: PortalActividad): string {
@@ -326,12 +318,6 @@ export function PortalAlumno({
       .map((actividad) => [actividad.id, actividad.nombre]),
   );
 
-  const ultimaMedicion = portal.progreso[0];
-  const valorImc =
-    ultimaMedicion && portal.alumno.altura_cm != null
-      ? imc(ultimaMedicion.peso, portal.alumno.altura_cm)
-      : null;
-
   const totalPagado = portal.pagos.reduce(
     (total, pago) => total + Number(pago.monto),
     0,
@@ -483,9 +469,6 @@ export function PortalAlumno({
             <p className="mt-2 text-sm opacity-80">
               {portal.alumno.nombre}
               {portal.alumno.objetivo ? ` · ${portal.alumno.objetivo}` : ""}
-              {valorImc != null
-                ? ` · IMC ${valorImc} (${ETIQUETA_CATEGORIA[categoriaImc(valorImc)]})`
-                : ""}
             </p>
 
             {profesionalNombre && (
@@ -849,7 +832,7 @@ export function PortalAlumno({
         <Acordeon items={faq} titulo="Preguntas frecuentes" />
 
         <p className="pb-2 text-center text-xs text-neutral-500">
-          Tu profe administra tu plan; esta página muestra tu progreso.
+          Tu profe arma tu plan; acá marcás tu progreso.
         </p>
       </div>
 

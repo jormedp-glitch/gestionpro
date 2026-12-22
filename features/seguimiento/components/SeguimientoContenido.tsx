@@ -42,7 +42,11 @@ import {
   fraseEstadoSeguimiento,
   pasosSeguimiento,
 } from "@/lib/domain/seguimiento";
-import { formatARS, formatFechaHoraArgentina } from "@/lib/domain/formato";
+import {
+  formatARS,
+  formatFecha,
+  formatFechaHoraArgentina,
+} from "@/lib/domain/formato";
 import { resumenHorarios } from "@/lib/domain/horarios";
 import { mensajeConsultaTaller } from "@/lib/domain/mensajes";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
@@ -439,7 +443,7 @@ export function SeguimientoContenido({
               <div className="flex justify-between gap-3">
                 <span className="text-neutral-600">Entrega estimada</span>
                 <span className="text-neutral-900">
-                  {equipo.fecha_estimada_entrega}
+                  {formatFecha(equipo.fecha_estimada_entrega)}
                 </span>
               </div>
             )}

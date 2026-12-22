@@ -366,7 +366,7 @@ export function DetalleReparacion({
           {equipo.fecha_estimada_entrega && (
             <>
               <span className="text-muted-foreground">Entrega est.</span>
-              <span>{equipo.fecha_estimada_entrega}</span>
+              <span>{formatFecha(equipo.fecha_estimada_entrega)}</span>
             </>
           )}
         </div>
@@ -603,7 +603,7 @@ export function DetalleReparacion({
               disabled={presupuestoPending}
               className="rounded-lg border border-border px-4 py-2 text-sm text-foreground transition-colors hover:bg-muted/60 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              {presupuestoPending ? "..." : "Guardar"}
+              {presupuestoPending ? "..." : "Guardar presupuesto"}
             </button>
             <button
               type="submit"

@@ -118,6 +118,15 @@ function renderDetalle(
   );
 }
 
+describe("DetalleReparacion (fechas visibles)", () => {
+  it("muestra la entrega estimada como dd/mm/yyyy y nunca ISO", () => {
+    renderDetalle({ ...EQUIPO, fecha_estimada_entrega: "2026-12-10" });
+
+    expect(screen.getByText("10/12/2026")).toBeInTheDocument();
+    expect(screen.queryByText("2026-12-10")).not.toBeInTheDocument();
+  });
+});
+
 describe("DetalleReparacion (#180: agendar turno desde la reparación)", () => {
   it("el botón abre el modal con los valores prellenados del equipo", async () => {
     const user = userEvent.setup();
@@ -341,7 +350,9 @@ describe("DetalleReparacion (punto 10: presupuesto en recibido)", () => {
       screen.getByRole("button", { name: /\+ Cargar presupuesto/ }),
     );
 
-    expect(screen.getByRole("button", { name: "Guardar" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Guardar presupuesto" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Guardar y enviar por WA" }),
     ).toBeInTheDocument();

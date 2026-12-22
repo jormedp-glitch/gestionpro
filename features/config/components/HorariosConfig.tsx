@@ -63,12 +63,31 @@ interface DiaEditable {
 
 type DiasEditable = Record<ClaveDia, DiaEditable>;
 
+/**
+ * Corte utilizable: HH:MM en ambos extremos y desde < hasta. Un corte vacío,
+ * incompleto o en 00:00 (datos viejos/inválidos) se trata como "sin corte" para
+ * no mostrar selectores vacíos ni dejar el checkbox tildado sin sentido.
+ */
+function corteValido(
+  corte: HorarioCorte | undefined | null,
+): HorarioCorte | undefined {
+  if (!corte || typeof corte !== "object") return undefined;
+  const desde = typeof corte.desde === "string" ? corte.desde.trim() : "";
+  const hasta = typeof corte.hasta === "string" ? corte.hasta.trim() : "";
+  if (!/^\d{2}:\d{2}$/.test(desde) || !/^\d{2}:\d{2}$/.test(hasta)) {
+    return undefined;
+  }
+  if (desde >= hasta) return undefined;
+  return { desde, hasta };
+}
+
 function clonarDia(dia: DiaEditable): DiaEditable {
+  const corte = corteValido(dia.corte);
   return {
     abierto: dia.abierto,
     desde: dia.desde,
     hasta: dia.hasta,
-    ...(dia.corte ? { corte: { ...dia.corte } } : {}),
+    ...(corte ? { corte } : {}),
   };
 }
 
@@ -80,11 +99,12 @@ function estadoInicial(horarios?: Horarios | null): DiasEditable {
       dias[clave] = clonarDia({ ...DIA_DEFAULT });
       continue;
     }
+    const corte = corteValido(guardado.corte);
     dias[clave] = {
       abierto: guardado.abierto,
       desde: guardado.desde ?? DIA_DEFAULT.desde,
       hasta: guardado.hasta ?? DIA_DEFAULT.hasta,
-      ...(guardado.corte ? { corte: { ...guardado.corte } } : {}),
+      ...(corte ? { corte } : {}),
     };
   }
   return dias;
@@ -99,11 +119,12 @@ function aHorarios(dias: DiasEditable): Horarios {
       serializados[clave] = { abierto: false };
       continue;
     }
+    const corte = corteValido(dia.corte);
     serializados[clave] = {
       abierto: true,
       desde: dia.desde,
       hasta: dia.hasta,
-      ...(dia.corte ? { corte: { ...dia.corte } } : {}),
+      ...(corte ? { corte } : {}),
     };
   }
   return { dias: serializados };
@@ -168,13 +189,12 @@ export function HorariosConfig({
     setDias((prev) => {
       const actual = prev[clave];
       if (activo) {
+        const corte = corteValido(actual.corte);
         return {
           ...prev,
           [clave]: {
             ...actual,
-            corte: actual.corte
-              ? { ...actual.corte }
-              : { desde: "13:00", hasta: "15:00" },
+            corte: corte ?? { desde: "13:00", hasta: "15:00" },
           },
         };
       }
@@ -190,7 +210,10 @@ export function HorariosConfig({
   function actualizarCorte(clave: ClaveDia, cambio: Partial<HorarioCorte>) {
     setDias((prev) => {
       const actual = prev[clave];
-      const corte = actual.corte ?? { desde: "13:00", hasta: "15:00" };
+      const corte = corteValido(actual.corte) ?? {
+        desde: "13:00",
+        hasta: "15:00",
+      };
       return {
         ...prev,
         [clave]: { ...actual, corte: { ...corte, ...cambio } },
@@ -261,6 +284,7 @@ export function HorariosConfig({
           <div className="flex flex-col gap-3">
             {DIAS_UI.map(({ clave, nombre }) => {
               const dia = dias[clave];
+              const corte = corteValido(dia.corte);
               return (
                 <div
                   key={clave}
@@ -310,7 +334,7 @@ export function HorariosConfig({
                       <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                         <input
                           type="checkbox"
-                          checked={Boolean(dia.corte)}
+                          checked={Boolean(corte)}
                           onChange={(e) =>
                             cambiarCorte(clave, e.target.checked)
                           }
@@ -318,18 +342,18 @@ export function HorariosConfig({
                         />
                         Cortar al mediodía
                       </label>
-                      {dia.corte && (
+                      {corte && (
                         <>
                           <SelectorHora
                             etiqueta={`${nombre} corte desde`}
-                            valor={dia.corte.desde}
+                            valor={corte.desde}
                             onCambio={(valor) =>
                               actualizarCorte(clave, { desde: valor })
                             }
                           />
                           <SelectorHora
                             etiqueta={`${nombre} corte hasta`}
-                            valor={dia.corte.hasta}
+                            valor={corte.hasta}
                             onCambio={(valor) =>
                               actualizarCorte(clave, { hasta: valor })
                             }
