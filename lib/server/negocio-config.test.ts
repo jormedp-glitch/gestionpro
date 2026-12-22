@@ -17,6 +17,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@supabase/supabase-js", () => ({ createClient: mockCreateClient }));
 
 import {
+  errorPostgrest,
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
@@ -401,6 +402,107 @@ describe("getPortalExtraPorToken — slug", () => {
     expect(resultado).not.toHaveProperty("telefono");
     expect(JSON.stringify(resultado)).not.toContain("telefono");
     expect(JSON.stringify(resultado)).not.toContain("notas");
+  });
+
+  it("clase de varios días → expone dias_semana (campo seguro)", async () => {
+    db.encolar("gym_alumnos", {
+      data: {
+        negocio_id: "neg-prof",
+        cliente_id: "cli-1",
+        profesional_id: null,
+      },
+      error: null,
+    });
+    db.encolar("gym_alumnos", {
+      data: { mensaje_video_url: null },
+      error: null,
+    });
+    db.encolar("negocios", { data: NEGOCIO_PROFE, error: null });
+    db.encolar("negocios", { data: { config: null }, error: null });
+    db.encolar("clientes", { data: null, error: null });
+    db.encolar("turnos", { data: null, error: null });
+    db.encolar("clase_inscripciones", {
+      data: [{ clase_id: "clase-1" }],
+      error: null,
+    });
+    db.encolar("clases_grupales", {
+      data: [
+        {
+          nombre: "Funcional",
+          dia_semana: 1,
+          dias_semana: [1, 3, 5],
+          hora: "09:00:00",
+          profesional_id: null,
+        },
+      ],
+      error: null,
+    });
+    db.encolar("clase_asistencias", { data: [], error: null });
+
+    const resultado = await getPortalExtraPorToken("qa-profesor", TOKEN);
+
+    expect(resultado?.clasesAlumno).toEqual([
+      {
+        nombre: "Funcional",
+        dia_semana: 1,
+        dias_semana: [1, 3, 5],
+        hora: "09:00:00",
+        profesionalNombre: null,
+      },
+    ]);
+  });
+
+  it("sin columna dias_semana (SQL sin correr) degrada a dia_semana sin romper", async () => {
+    db.encolar("gym_alumnos", {
+      data: {
+        negocio_id: "neg-prof",
+        cliente_id: "cli-1",
+        profesional_id: null,
+      },
+      error: null,
+    });
+    db.encolar("gym_alumnos", {
+      data: { mensaje_video_url: null },
+      error: null,
+    });
+    db.encolar("negocios", { data: NEGOCIO_PROFE, error: null });
+    db.encolar("negocios", { data: { config: null }, error: null });
+    db.encolar("clientes", { data: null, error: null });
+    db.encolar("turnos", { data: null, error: null });
+    db.encolar("clase_inscripciones", {
+      data: [{ clase_id: "clase-1" }],
+      error: null,
+    });
+    db.encolar("clases_grupales", {
+      data: null,
+      error: errorPostgrest(
+        "Could not find the 'dias_semana' column of 'clases_grupales' in the schema cache",
+      ),
+    });
+    db.encolar("clases_grupales", {
+      data: [
+        {
+          nombre: "Spinning",
+          dia_semana: 1,
+          hora: "18:00:00",
+          profesional_id: null,
+        },
+      ],
+      error: null,
+    });
+    db.encolar("clase_asistencias", { data: [], error: null });
+
+    const resultado = await getPortalExtraPorToken("qa-profesor", TOKEN);
+
+    expect(resultado?.clasesAlumno).toEqual([
+      {
+        nombre: "Spinning",
+        dia_semana: 1,
+        hora: "18:00:00",
+        profesionalNombre: null,
+      },
+    ]);
+    expect(db.consultas("clases_grupales")).toHaveLength(2);
   });
 
   it("congelado_desde → congeladoDesde (campo seguro)", async () => {

@@ -391,7 +391,37 @@ export function esDiaCerrado(
 }
 
 /**
- * Descripción corta del día para los mensajes de error:
+ * Franja de atención de un día de la semana (0=domingo ... 6=sábado):
+ * "9:00-19:00" o "cerrado". Sin horarios -> default 08:00-20:00.
+ */
+export function franjaHorariaDeDia(
+  horarios: Horarios | null | undefined,
+  dia: number,
+): string {
+  if (!horarios) {
+    return etiquetaFranja(FRANJA_DEFAULT.desde, FRANJA_DEFAULT.hasta);
+  }
+  const efectivo = diaEfectivo(horarios, dia);
+  if (!efectivo.configurado || !efectivo.abierto) return "cerrado";
+  return etiquetaFranja(efectivo.desde, efectivo.hasta);
+}
+
+/**
+ * Descripción corta de un día de la semana (0=domingo ... 6=sábado) para los
+ * mensajes de error: "lun 9:00-19:00" o "dom cerrado". Sin horarios -> default
+ * 08:00-20:00.
+ */
+export function descripcionHorarioDeDia(
+  horarios: Horarios | null | undefined,
+  dia: number,
+): string {
+  const nombre = DIA_MINUSCULA[dia] ?? "";
+  if (!nombre) return "";
+  return `${nombre} ${franjaHorariaDeDia(horarios, dia)}`;
+}
+
+/**
+ * Descripción corta del día de una fecha para los mensajes de error:
  * "lun 9:00-19:00" o "dom cerrado". Sin horarios -> default 08:00-20:00.
  */
 export function descripcionHorarioDia(
@@ -400,15 +430,7 @@ export function descripcionHorarioDia(
 ): string {
   const dia = diaDeSemana(fecha);
   if (dia === null) return "";
-  const nombre = DIA_MINUSCULA[dia] ?? "";
-  if (!horarios) {
-    return `${nombre} ${etiquetaFranja(FRANJA_DEFAULT.desde, FRANJA_DEFAULT.hasta)}`;
-  }
-  const efectivo = diaEfectivo(horarios, dia);
-  if (!efectivo.configurado || !efectivo.abierto) {
-    return `${nombre} cerrado`;
-  }
-  return `${nombre} ${etiquetaFranja(efectivo.desde, efectivo.hasta)}`;
+  return descripcionHorarioDeDia(horarios, dia);
 }
 
 /**

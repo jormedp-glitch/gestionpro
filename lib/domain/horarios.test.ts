@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  descripcionHorarioDeDia,
   descripcionHorarioDia,
   dentroDeHorario,
   dentroDeHorarioDia,
@@ -289,6 +290,14 @@ describe("descripcionHorarioDia y minutosDisponiblesDelDia", () => {
     expect(descripcionHorarioDia(NEGOCIO_TIPICO, LUNES)).toBe("lun 9:00-19:00");
     expect(descripcionHorarioDia(NEGOCIO_TIPICO, DOMINGO)).toBe("dom cerrado");
     expect(descripcionHorarioDia(null, LUNES)).toBe("lun 8:00-20:00");
+  });
+
+  it("describe un día de la semana directo (sin fecha)", () => {
+    expect(descripcionHorarioDeDia(NEGOCIO_TIPICO, 1)).toBe("lun 9:00-19:00");
+    expect(descripcionHorarioDeDia(NEGOCIO_TIPICO, 6)).toBe("sáb 9:00-13:00");
+    expect(descripcionHorarioDeDia(NEGOCIO_TIPICO, 0)).toBe("dom cerrado");
+    expect(descripcionHorarioDeDia(null, 1)).toBe("lun 8:00-20:00");
+    expect(descripcionHorarioDeDia(NEGOCIO_TIPICO, 9)).toBe("");
   });
 
   it("calcula los minutos disponibles descontando el corte", () => {

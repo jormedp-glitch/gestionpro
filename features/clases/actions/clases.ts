@@ -12,6 +12,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { faltaColumnaDias, normalizarDiasSemana } from "@/lib/domain/clases";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
@@ -25,15 +26,37 @@ const horaSchema = z
 /** Fecha YYYY-MM-DD (la del dominio; la validación real la hace la DB). */
 const fechaSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida");
 
+/** Un día enviado por el formulario (string o número) → entero 0..6. */
+const diaSchema = z
+  .union([z.number(), z.string()])
+  .transform((valor) =>
+    typeof valor === "string" && valor.trim() === ""
+      ? Number.NaN
+      : Number(valor),
+  )
+  .refine((valor) => Number.isInteger(valor) && valor >= 0 && valor <= 6, {
+    message: "Día inválido",
+  });
+
+/** Días de la semana: enteros 0..6, mínimo uno, sin repetidos; orden lunes..domingo. */
+const diasSemanaSchema = z
+  .array(diaSchema)
+  .min(1, "Elegí al menos un día")
+  .superRefine((dias, ctx) => {
+    if (new Set(dias).size !== dias.length) {
+      ctx.addIssue({
+        code: "custom",
+        message: "No repitas días",
+      });
+    }
+  })
+  .transform((dias) => normalizarDiasSemana(dias));
+
 const claseBaseSchema = z.object({
   slug: z.string().min(1, "Datos inválidos."),
   nombre: z.string().trim().min(1, "Completá el nombre").max(80),
   grupo: z.string().trim().max(60).optional(),
-  dia_semana: z.coerce
-    .number()
-    .int("Día inválido")
-    .min(0, "Día inválido")
-    .max(6, "Día inválido"),
+  dias_semana: diasSemanaSchema,
   hora: horaSchema,
   duracion_min: z.coerce.number().int().positive("Duración inválida"),
   cupo: z.coerce.number().int().positive("Cupo inválido"),
@@ -77,12 +100,32 @@ const marcarAsistenciaSchema = z.object({
   presente: z.enum(["true", "false"]).transform((valor) => valor === "true"),
 });
 
+/**
+ * Entradas del formulario con `dias_semana` armado a partir de los checkboxes
+ * (varias entradas con el mismo nombre). Si viene un formulario viejo con
+ * `dia_semana` y sin checkboxes, se interpreta como un único día.
+ */
+function entradasDeClase(formData: FormData): Record<string, unknown> {
+  const entradas = Object.fromEntries(formData) as Record<string, unknown>;
+  const dias = formData.getAll("dias_semana").map((valor) => String(valor));
+  const diaLegacy = formData.get("dia_semana");
+  entradas.dias_semana = formData.has("dias_semana")
+    ? dias
+    : diaLegacy !== null && diaLegacy !== ""
+      ? [String(diaLegacy)]
+      : [];
+  return entradas;
+}
+
 /** Campos editables de una clase, normalizando opcionales a null. */
 function datosClase(input: z.infer<typeof claseBaseSchema>) {
+  const dias = input.dias_semana;
   return {
     nombre: input.nombre,
     grupo: input.grupo || null,
-    dia_semana: input.dia_semana,
+    // `dia_semana` conserva el PRIMER día (orden lunes..domingo) por compatibilidad.
+    dias_semana: dias,
+    dia_semana: dias[0] ?? 0,
     hora: input.hora,
     duracion_min: input.duracion_min,
     cupo: input.cupo,
@@ -90,11 +133,20 @@ function datosClase(input: z.infer<typeof claseBaseSchema>) {
   };
 }
 
+/** Copia de los datos sin `dias_semana` (fallback si la columna no existe aún). */
+function sinDiasSemana(
+  datos: Record<string, unknown>,
+): Record<string, unknown> {
+  const copia: Record<string, unknown> = { ...datos };
+  delete copia.dias_semana;
+  return copia;
+}
+
 export async function crearClase(
   _prev: ClaseActionResult,
   formData: FormData,
 ): Promise<ClaseActionResult> {
-  const parsed = claseBaseSchema.safeParse(Object.fromEntries(formData));
+  const parsed = claseBaseSchema.safeParse(entradasDeClase(formData));
   if (!parsed.success) {
     return {
       ok: false,
@@ -102,14 +154,23 @@ export async function crearClase(
     };
   }
   const input = parsed.data;
+  const datos = datosClase(input);
 
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
-  const { error } = await supabase.from("clases_grupales").insert({
+  let { error } = await supabase.from("clases_grupales").insert({
     negocio_id: negocio.id,
-    ...datosClase(input),
+    ...datos,
     activo: true,
   });
+  // SQL de la Ronda 9 sin correr: se guarda solo con `dia_semana` (primer día).
+  if (error && faltaColumnaDias(error.message)) {
+    ({ error } = await supabase.from("clases_grupales").insert({
+      negocio_id: negocio.id,
+      ...sinDiasSemana(datos),
+      activo: true,
+    }));
+  }
   if (error) {
     console.error("[crearClase] insert:", error.message);
     return { ok: false, error: "No se pudo agregar la clase." };
@@ -123,20 +184,34 @@ export async function actualizarClase(
   _prev: ClaseActionResult,
   formData: FormData,
 ): Promise<ClaseActionResult> {
-  const parsed = actualizarClaseSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { ok: false, error: "Datos inválidos." };
+  const parsed = actualizarClaseSchema.safeParse(entradasDeClase(formData));
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Datos inválidos.",
+    };
+  }
   const input = parsed.data;
+  const datos = {
+    ...datosClase(input),
+    ...(input.activo === undefined ? {} : { activo: input.activo }),
+  };
 
   const negocio = await requireNegocio(input.slug);
   const supabase = await createClient();
-  const { error } = await supabase
+  let { error } = await supabase
     .from("clases_grupales")
-    .update({
-      ...datosClase(input),
-      ...(input.activo === undefined ? {} : { activo: input.activo }),
-    })
+    .update(datos)
     .eq("id", input.id)
     .eq("negocio_id", negocio.id);
+  // SQL de la Ronda 9 sin correr: se guarda solo con `dia_semana` (primer día).
+  if (error && faltaColumnaDias(error.message)) {
+    ({ error } = await supabase
+      .from("clases_grupales")
+      .update(sinDiasSemana(datos))
+      .eq("id", input.id)
+      .eq("negocio_id", negocio.id));
+  }
   if (error) {
     console.error("[actualizarClase] update:", error.message);
     return { ok: false, error: "No se pudo guardar la clase." };

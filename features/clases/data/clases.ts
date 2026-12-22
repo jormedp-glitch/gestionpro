@@ -16,8 +16,10 @@ export interface ClaseGrupal {
   negocio_id: string;
   nombre: string;
   grupo: string | null;
-  /** 0=domingo ... 6=sábado. */
+  /** 0=domingo ... 6=sábado. Primer día de la clase (compatibilidad/orden). */
   dia_semana: number;
+  /** Todos los días de la clase (Ronda 9). Ausente/null = solo `dia_semana`. */
+  dias_semana?: number[] | null;
   /** Hora de inicio en formato HH:MM (columna `time`). */
   hora: string;
   duracion_min: number;

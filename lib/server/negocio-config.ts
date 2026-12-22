@@ -28,6 +28,7 @@ import {
   puedeTransicionar,
 } from "@/lib/domain/estados-reparacion";
 import type { EstadoReparacion } from "@/lib/domain/estados-reparacion";
+import { faltaColumnaDias } from "@/lib/domain/clases";
 import { hoyArgentina } from "@/lib/domain/formato";
 
 /** Cliente service-role (server-only). No se exporta. */
@@ -176,6 +177,8 @@ export interface PortalCuentaToken {
 export interface PortalClase {
   nombre: string;
   dia_semana: number;
+  /** Días de la clase (Ronda 9); ausente/null = solo `dia_semana`. */
+  dias_semana?: number[] | null;
   hora: string;
   profesionalNombre: string | null;
 }
@@ -357,12 +360,27 @@ export async function getPortalExtraPorToken(
           ),
         ];
         if (claseIds.length > 0) {
-          const { data: clases, error: errorClases } = await supabase
+          const columnasBase = "nombre, dia_semana, hora, profesional_id";
+          const primera = await supabase
             .from("clases_grupales")
-            .select("nombre, dia_semana, hora, profesional_id")
+            .select(`${columnasBase}, dias_semana`)
             .eq("negocio_id", filaNegocio.id)
             .eq("activo", true)
             .in("id", claseIds);
+          let clases: unknown = primera.data;
+          let errorClases = primera.error;
+          // SQL de la Ronda 9 sin correr: se reintenta sin `dias_semana` y la
+          // app usa `dia_semana` como único día (mismo fallback que el dominio).
+          if (errorClases && faltaColumnaDias(errorClases.message)) {
+            const reintento = await supabase
+              .from("clases_grupales")
+              .select(columnasBase)
+              .eq("negocio_id", filaNegocio.id)
+              .eq("activo", true)
+              .in("id", claseIds);
+            clases = reintento.data;
+            errorClases = reintento.error;
+          }
           if (errorClases) {
             console.error(
               "[getPortalExtraPorToken] clases_grupales:",
@@ -372,6 +390,7 @@ export async function getPortalExtraPorToken(
             const filasClase = (clases ?? []) as Array<{
               nombre: string;
               dia_semana: number;
+              dias_semana?: number[] | null;
               hora: string;
               profesional_id: string | null;
             }>;
@@ -399,6 +418,9 @@ export async function getPortalExtraPorToken(
             clasesAlumno = filasClase.map((fila) => ({
               nombre: fila.nombre,
               dia_semana: fila.dia_semana,
+              ...(Array.isArray(fila.dias_semana)
+                ? { dias_semana: fila.dias_semana }
+                : {}),
               hora: fila.hora,
               profesionalNombre: fila.profesional_id
                 ? (nombrePorProfe.get(fila.profesional_id) ?? null)

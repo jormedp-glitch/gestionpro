@@ -71,6 +71,23 @@ function claseValida(overrides: Record<string, string> = {}): FormData {
   });
 }
 
+/** FormData con los checkboxes `dias_semana` repetidos. */
+function claseConDias(
+  dias: Array<string | number>,
+  overrides: Record<string, string> = {},
+): FormData {
+  const form = fd({
+    slug: "gym-test",
+    nombre: "Funcional",
+    hora: "09:00",
+    duracion_min: "60",
+    cupo: "10",
+    ...overrides,
+  });
+  for (const dia of dias) form.append("dias_semana", String(dia));
+  return form;
+}
+
 let db: SupabaseMock;
 
 beforeEach(() => {
@@ -98,10 +115,86 @@ describe("crearClase", () => {
       negocio_id: "negocio-1",
       nombre: "Spinning",
       grupo: "Mañana",
+      dias_semana: [1],
       dia_semana: 1,
       hora: "09:00",
       duracion_min: 60,
       cupo: 12,
+      profesional_id: null,
+      activo: true,
+    });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/gym-test/gestion");
+  });
+
+  it("con 3 días guarda la lista ordenada y dia_semana = primer día (lunes..domingo)", async () => {
+    db.encolar("clases_grupales", { data: null, error: null });
+
+    const result = await crearClase({ ok: false }, claseConDias([5, 1, 3]));
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("clases_grupales")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dias_semana: [1, 3, 5],
+        dia_semana: 1,
+      }),
+    );
+  });
+
+  it("domingo + lunes: ordena lunes..domingo y guarda lunes como dia_semana", async () => {
+    db.encolar("clases_grupales", { data: null, error: null });
+
+    await crearClase({ ok: false }, claseConDias([0, 1]));
+
+    expect(db.consultas("clases_grupales")[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ dias_semana: [1, 0], dia_semana: 1 }),
+    );
+  });
+
+  it("sin días da error claro y no toca datos", async () => {
+    const result = await crearClase(
+      { ok: false },
+      claseConDias([], { slug: "gym-test" }),
+    );
+
+    expect(result).toEqual({ ok: false, error: "Elegí al menos un día" });
+    expect(mockRequireNegocio).not.toHaveBeenCalled();
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it("zod rechaza días repetidos, día 7 y días no numéricos", async () => {
+    const repetidos = await crearClase({ ok: false }, claseConDias([1, 1, 3]));
+    const siete = await crearClase({ ok: false }, claseConDias([7]));
+    const texto = await crearClase({ ok: false }, claseConDias(["lun"]));
+
+    expect(repetidos).toEqual({ ok: false, error: "No repitas días" });
+    expect(siete).toEqual({ ok: false, error: "Día inválido" });
+    expect(texto).toEqual({ ok: false, error: "Día inválido" });
+    expect(mockRequireNegocio).not.toHaveBeenCalled();
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it("sin columna dias_semana (SQL sin correr) reintenta solo con dia_semana", async () => {
+    db.encolar("clases_grupales", {
+      data: null,
+      error: errorPostgrest(
+        "Could not find the 'dias_semana' column of 'clases_grupales' in the schema cache",
+      ),
+    });
+    db.encolar("clases_grupales", { data: null, error: null });
+
+    const result = await crearClase({ ok: false }, claseConDias([1, 3, 5]));
+
+    expect(result).toEqual({ ok: true });
+    const inserts = db.consultas("clases_grupales");
+    expect(inserts).toHaveLength(2);
+    expect(inserts[1].insert).toHaveBeenCalledWith({
+      negocio_id: "negocio-1",
+      nombre: "Funcional",
+      grupo: null,
+      dia_semana: 1,
+      hora: "09:00",
+      duracion_min: 60,
+      cupo: 10,
       profesional_id: null,
       activo: true,
     });
@@ -168,6 +261,47 @@ describe("actualizarClase / alternarActivoClase", () => {
     );
     expect(consulta.eq).toHaveBeenCalledWith("id", CLASE);
     expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");
+  });
+
+  it("editar con 3 días actualiza dias_semana y dia_semana (primer día)", async () => {
+    db.encolar("clases_grupales", { data: null, error: null });
+
+    const result = await actualizarClase(
+      { ok: false },
+      claseConDias([3, 5, 1], { id: CLASE, activo: "true" }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("clases_grupales")[0].update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dias_semana: [1, 3, 5],
+        dia_semana: 1,
+        activo: true,
+      }),
+    );
+  });
+
+  it("editar sin columna dias_semana reintenta solo con dia_semana", async () => {
+    db.encolar("clases_grupales", {
+      data: null,
+      error: errorPostgrest('column "dias_semana" does not exist'),
+    });
+    db.encolar("clases_grupales", { data: null, error: null });
+
+    const result = await actualizarClase(
+      { ok: false },
+      claseConDias([0, 6], { id: CLASE }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    const updates = db.consultas("clases_grupales");
+    expect(updates).toHaveLength(2);
+    expect(updates[1].update).toHaveBeenCalledWith(
+      expect.objectContaining({ dia_semana: 6 }),
+    );
+    expect(updates[1].update.mock.calls[0][0]).not.toHaveProperty(
+      "dias_semana",
+    );
   });
 
   it("alterna activo scopeado al negocio", async () => {

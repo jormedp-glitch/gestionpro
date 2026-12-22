@@ -39,7 +39,7 @@ import {
 } from "@/lib/domain/color";
 import type { ConfigNegocio } from "@/lib/domain/config-negocio";
 import { progresoCuota, type FrecuenciaUnidad } from "@/lib/domain/cuotas";
-import { etiquetaDiaSemana } from "@/lib/domain/clases";
+import { diasDeClase, etiquetaDias } from "@/lib/domain/clases";
 import { preguntasFrecuentesPortal } from "@/lib/domain/faq";
 import { formatARS, formatFecha, formatHora } from "@/lib/domain/formato";
 import { imc } from "@/lib/domain/imc";
@@ -297,6 +297,7 @@ export function PortalAlumno({
   clasesAlumno: Array<{
     nombre: string;
     dia_semana: number;
+    dias_semana?: number[] | null;
     hora: string;
     profesionalNombre: string | null;
   }>;
@@ -718,11 +719,9 @@ export function PortalAlumno({
                   key={`${clase.nombre}-${clase.dia_semana}-${clase.hora}-${index}`}
                   className="py-2.5"
                 >
-                  <p className="m-0 text-sm font-semibold text-neutral-900">
-                    {clase.nombre}
-                  </p>
-                  <p className="m-0 text-xs text-neutral-500">
-                    {etiquetaDiaSemana(clase.dia_semana)} ·{" "}
+                  <p className="m-0 text-sm text-neutral-900">
+                    <span className="font-semibold">{clase.nombre}</span> ·{" "}
+                    {etiquetaDias(diasDeClase(clase))} ·{" "}
                     {formatHora(clase.hora)}
                     {clase.profesionalNombre
                       ? ` · ${clase.profesionalNombre}`

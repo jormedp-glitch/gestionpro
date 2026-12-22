@@ -28,12 +28,18 @@ import type {
 } from "@/features/clases/data/clases";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
 import { diaDeSemana } from "@/lib/domain/agenda";
-import { dentroDeHorarioDia, type Horarios } from "@/lib/domain/horarios";
+import type { Horarios } from "@/lib/domain/horarios";
 import {
   DIAS_SEMANA,
+  DIAS_SEMANA_CORTOS,
+  ORDEN_DIAS_SEMANA,
+  avisoFueraDeHorario,
+  claseEsHoy,
   claseLlena,
   clasesOrdenadas,
-  etiquetaDiaSemana,
+  diasDeClase,
+  etiquetaDias,
+  normalizarDiasSemana,
 } from "@/lib/domain/clases";
 import { formatFecha, formatHora } from "@/lib/domain/formato";
 import { Badge } from "@/lib/ui/badge";
@@ -47,14 +53,29 @@ import { cn } from "@/lib/ui/utils";
 
 const CLASE_ACTION_INICIAL = { ok: false } as ClaseActionResult;
 
-/** Clases agrupadas por día de la semana, solo con los días que tienen clases. */
+/** Días del formulario en orden lunes..domingo con etiqueta corta y larga. */
+const DIAS_FORM = ORDEN_DIAS_SEMANA.map((dia) => ({
+  dia,
+  corto: DIAS_SEMANA_CORTOS[dia],
+  largo: DIAS_SEMANA[dia],
+}));
+
+/**
+ * Clases agrupadas por día de la semana, solo con los días que tienen clases.
+ * Una clase de varios días aparece en el grupo de CADA uno de sus días.
+ */
 function agruparPorDia(
   clases: ClaseGrupal[],
 ): Array<{ dia: number; etiqueta: string; clases: ClaseGrupal[] }> {
   return DIAS_SEMANA.map((etiqueta, dia) => ({
     dia,
     etiqueta,
-    clases: clases.filter((clase) => clase.dia_semana === dia),
+    clases: clases
+      .filter((clase) => diasDeClase(clase).includes(dia))
+      .sort(
+        (a, b) =>
+          a.hora.localeCompare(b.hora) || a.nombre.localeCompare(b.nombre),
+      ),
   })).filter((grupo) => grupo.clases.length > 0);
 }
 
@@ -63,11 +84,13 @@ function ClaseFormDialog({
   slug,
   clase,
   profesionales,
+  horarios = null,
   onClose,
 }: {
   slug: string;
   clase?: ClaseGrupal | null;
   profesionales: Profesional[];
+  horarios?: Horarios | null;
   onClose: () => void;
 }) {
   const esEdicion = Boolean(clase);
@@ -76,6 +99,29 @@ function ClaseFormDialog({
     CLASE_ACTION_INICIAL,
   );
   const manejado = useRef(false);
+  // Editar una clase vieja carga su único día tildado; el alta arranca en lunes.
+  const [dias, setDias] = useState<number[]>(() =>
+    clase ? diasDeClase(clase) : [1],
+  );
+  const [hora, setHora] = useState(formatHora(clase?.hora ?? "09:00"));
+  const [duracion, setDuracion] = useState(String(clase?.duracion_min ?? 60));
+
+  function alternarDia(dia: number) {
+    setDias((actuales) =>
+      normalizarDiasSemana(
+        actuales.includes(dia)
+          ? actuales.filter((valor) => valor !== dia)
+          : [...actuales, dia],
+      ),
+    );
+  }
+
+  const horaValida = /^([01]\d|2[0-3]):[0-5]\d$/.test(hora);
+  const duracionNum = Number(duracion);
+  const avisoHorario =
+    horarios && horaValida && Number.isInteger(duracionNum) && duracionNum > 0
+      ? avisoFueraDeHorario(dias, hora, duracionNum, horarios)
+      : null;
 
   useEffect(() => {
     if (!state.ok) {
@@ -118,33 +164,50 @@ function ClaseFormDialog({
             defaultValue={clase?.grupo ?? ""}
           />
 
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-muted-foreground">
+              Días
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {DIAS_FORM.map(({ dia, corto, largo }) => {
+                const activo = dias.includes(dia);
+                return (
+                  <label
+                    key={dia}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition-colors",
+                      activo
+                        ? "border-accent bg-accent/10 text-accent-ink"
+                        : "border-input bg-background text-muted-foreground",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      name="dias_semana"
+                      value={dia}
+                      checked={activo}
+                      onChange={() => alternarDia(dia)}
+                      aria-label={largo}
+                      className="size-4 accent-accent"
+                    />
+                    {corto}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-              Día
-              <select
-                name="dia_semana"
-                defaultValue={String(clase?.dia_semana ?? 1)}
-                className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
-              >
-                {DIAS_SEMANA.map((dia, valor) => (
-                  <option key={dia} value={valor}>
-                    {dia}
-                  </option>
-                ))}
-              </select>
-            </label>
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               Hora
               <Input
                 type="time"
                 name="hora"
                 required
-                defaultValue={formatHora(clase?.hora ?? "09:00")}
+                value={hora}
+                onChange={(e) => setHora(e.target.value)}
               />
             </label>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               Duración (min)
               <Input
@@ -152,9 +215,13 @@ function ClaseFormDialog({
                 name="duracion_min"
                 min={1}
                 required
-                defaultValue={String(clase?.duracion_min ?? 60)}
+                value={duracion}
+                onChange={(e) => setDuracion(e.target.value)}
               />
             </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               Cupo
               <Input
@@ -165,23 +232,28 @@ function ClaseFormDialog({
                 defaultValue={String(clase?.cupo ?? 10)}
               />
             </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Profesor
+              <select
+                name="profesional_id"
+                defaultValue={clase?.profesional_id ?? ""}
+                className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+              >
+                <option value="">Sin asignar</option>
+                {profesActivos.map((profe) => (
+                  <option key={profe.id} value={profe.id}>
+                    {profe.nombre}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Profesor
-            <select
-              name="profesional_id"
-              defaultValue={clase?.profesional_id ?? ""}
-              className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
-            >
-              <option value="">Sin asignar</option>
-              {profesActivos.map((profe) => (
-                <option key={profe.id} value={profe.id}>
-                  {profe.nombre}
-                </option>
-              ))}
-            </select>
-          </label>
+          {avisoHorario && (
+            <p className="m-0 text-xs font-medium text-amber-700 dark:text-amber-400">
+              {avisoHorario}
+            </p>
+          )}
 
           {!state.ok && state.error && (
             <p className="m-0 text-sm text-red-600 dark:text-red-400">
@@ -551,7 +623,7 @@ function PasarListaDialog({
           Pasar lista · {clase.nombre}
         </DialogTitle>
         <p className="m-0 text-xs text-muted-foreground">
-          {etiquetaDiaSemana(clase.dia_semana)} {formatHora(clase.hora)} ·{" "}
+          {etiquetaDias(diasDeClase(clase))} {formatHora(clase.hora)} ·{" "}
           {formatFecha(hoy)}
         </p>
 
@@ -616,7 +688,7 @@ export function GestionClases({
   const [inscriptosDe, setInscriptosDe] = useState<ClaseGrupal | null>(null);
   const [pasandoLista, setPasandoLista] = useState<ClaseGrupal | null>(null);
 
-  const hoyDia = diaDeSemana(hoy);
+  const diaHoy = diaDeSemana(hoy);
   const nombrePorProfe = new Map(profesionales.map((p) => [p.id, p.nombre]));
   const inscriptosPorClase = new Map<string, number>();
   for (const inscripcion of inscripciones) {
@@ -699,17 +771,19 @@ export function GestionClases({
                   const profeNombre = clase.profesional_id
                     ? (nombrePorProfe.get(clase.profesional_id) ?? null)
                     : null;
-                  const esHoy = hoyDia !== null && clase.dia_semana === hoyDia;
-                  // Aviso (no bloqueante): con horarios configurados, la clase
-                  // cae fuera del horario de atención de su día.
-                  const fueraDeHorario = horarios
-                    ? !dentroDeHorarioDia(
-                        horarios,
-                        clase.dia_semana,
-                        clase.hora,
-                        clase.duracion_min,
-                      ).ok
-                    : false;
+                  const dias = diasDeClase(clase);
+                  // "Pasar lista" solo en el grupo del día de hoy y si la clase
+                  // se dicta hoy y está activa (desactivarla lo oculta).
+                  const esHoy = grupo.dia === diaHoy && claseEsHoy(clase, hoy);
+                  const puedePasarLista = clase.activo && esHoy;
+                  // Aviso (no bloqueante): días de la clase fuera del horario
+                  // de atención configurado para ESE día.
+                  const avisoHorario = avisoFueraDeHorario(
+                    dias,
+                    clase.hora,
+                    clase.duracion_min,
+                    horarios,
+                  );
                   return (
                     <Card key={clase.id} className="p-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -732,14 +806,14 @@ export function GestionClases({
                               {clase.activo ? "Activa" : "Inactiva"}
                             </Badge>
                           </div>
-                          {fueraDeHorario && (
+                          {avisoHorario && (
                             <p className="m-0 mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
-                              ⚠️ Fuera del horario de atención del negocio
+                              {avisoHorario}
                             </p>
                           )}
                           <p className="m-0 mt-1 text-sm text-muted-foreground">
-                            {formatHora(clase.hora)} · {clase.duracion_min} min
-                            ·{" "}
+                            {etiquetaDias(dias)} · {formatHora(clase.hora)} ·{" "}
+                            {clase.duracion_min} min ·{" "}
                             <span
                               className={cn(
                                 "font-medium",
@@ -771,7 +845,7 @@ export function GestionClases({
                         >
                           👥 Inscriptos
                         </button>
-                        {esHoy && (
+                        {puedePasarLista && (
                           <button
                             type="button"
                             onClick={() => setPasandoLista(clase)}
@@ -794,6 +868,7 @@ export function GestionClases({
         <ClaseFormDialog
           slug={slug}
           profesionales={profesionales}
+          horarios={horarios}
           onClose={() => setNuevaClase(false)}
         />
       )}
@@ -803,6 +878,7 @@ export function GestionClases({
           slug={slug}
           clase={editando}
           profesionales={profesionales}
+          horarios={horarios}
           onClose={() => setEditando(null)}
         />
       )}
