@@ -10,11 +10,14 @@
 
 export const LIMITE_IMAGEN_MB = 5;
 export const LIMITE_VIDEO_MB = 20;
+export const LIMITE_VIDEO_SEG = 60;
 
 export const MIME_IMAGEN = ["image/jpeg", "image/png", "image/webp"] as const;
-export const MIME_VIDEO = ["video/mp4", "video/webm"] as const;
+export const MIME_VIDEO = ["video/mp4", "video/quicktime"] as const;
 
 export type CategoriaMedia = "imagen" | "video";
+
+export type ResultadoValidacion = { ok: true } | { ok: false; error: string };
 
 /** Mapa MIME → extensión del archivo. */
 const EXTENSION_POR_MIME: Record<string, string> = {
@@ -22,7 +25,7 @@ const EXTENSION_POR_MIME: Record<string, string> = {
   "image/png": "png",
   "image/webp": "webp",
   "video/mp4": "mp4",
-  "video/webm": "webm",
+  "video/quicktime": "mov",
 };
 
 function normalizarMime(mime: string): string {
@@ -45,14 +48,40 @@ export function extensionDesdeMime(mime: string): string | null {
 }
 
 /**
- * Valida el MIME y el tamaño de un archivo contra su categoría. Los mensajes
- * de error son para mostrar al usuario (español rioplatense).
+ * Valida la duración de un video en segundos. Una duración no legible
+ * (null, undefined, NaN, infinita o <= 0) no bloquea la subida.
+ */
+export function validarDuracionVideo(
+  duracionSegundos: number | null | undefined,
+): ResultadoValidacion {
+  if (
+    duracionSegundos === null ||
+    duracionSegundos === undefined ||
+    !Number.isFinite(duracionSegundos) ||
+    duracionSegundos <= 0
+  ) {
+    return { ok: true };
+  }
+  if (duracionSegundos > LIMITE_VIDEO_SEG) {
+    return {
+      ok: false,
+      error: `El video dura más de ${LIMITE_VIDEO_SEG} segundos. Recortalo o elegí uno más corto.`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Valida el MIME, el tamaño y (opcionalmente) la duración de un archivo contra
+ * su categoría. Los mensajes de error son para mostrar al usuario (español
+ * rioplatense).
  */
 export function validarMedia(
   categoria: CategoriaMedia,
   mime: string,
   bytes: number,
-): { ok: true } | { ok: false; error: string } {
+  duracionSegundos?: number | null,
+): ResultadoValidacion {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return { ok: false, error: "El archivo está vacío o es inválido." };
   }
@@ -67,7 +96,7 @@ export function validarMedia(
     if (bytes > LIMITE_IMAGEN_MB * 1024 * 1024) {
       return {
         ok: false,
-        error: `La imagen supera el máximo de ${LIMITE_IMAGEN_MB} MB.`,
+        error: `La foto pesa más de ${LIMITE_IMAGEN_MB} MB. Probá con una más liviana.`,
       };
     }
     return { ok: true };
@@ -76,16 +105,16 @@ export function validarMedia(
   if (!esMimeVideo(mime)) {
     return {
       ok: false,
-      error: "Formato de video no permitido. Usá MP4 o WebM.",
+      error: "Formato de video no permitido. Usá MP4 o MOV.",
     };
   }
   if (bytes > LIMITE_VIDEO_MB * 1024 * 1024) {
     return {
       ok: false,
-      error: `El video supera el máximo de ${LIMITE_VIDEO_MB} MB.`,
+      error: `El video pesa más de ${LIMITE_VIDEO_MB} MB. Probá con uno más liviano.`,
     };
   }
-  return { ok: true };
+  return validarDuracionVideo(duracionSegundos);
 }
 
 /**

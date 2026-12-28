@@ -1,10 +1,10 @@
 // features/media/components/SubirArchivo.tsx
 //
 // Componente cliente para subir una foto o un video del negocio desde el
-// formulario. Flujo: valida MIME/tamaño en el cliente → (si es imagen)
-// comprime a WebP → pide una URL firmada al Server Action → sube el archivo con
-// `uploadToSignedUrl` del cliente de Supabase → avisa la URL pública con
-// `onCambio`.
+// formulario. Flujo: valida MIME/tamaño en el cliente → (video) lee la duración
+// de los metadatos y la valida → (si es imagen) comprime a WebP → pide una URL
+// firmada al Server Action → sube el archivo con `uploadToSignedUrl` del
+// cliente de Supabase → avisa la URL pública con `onCambio`.
 //
 // No reemplaza el input de URL: convive como alternativa. Mobile-first y con
 // los mismos tokens que Button/Card del resto de la app.
@@ -14,7 +14,14 @@
 import { useId, useState, type ChangeEvent } from "react";
 import { crearUrlSubida } from "@/features/media/actions/subida";
 import { comprimirImagen } from "@/features/media/comprimir-imagen";
-import { validarMedia, type CategoriaMedia } from "@/lib/domain/media";
+import { leerDuracionVideo } from "@/features/media/leer-duracion-video";
+import {
+  MIME_IMAGEN,
+  MIME_VIDEO,
+  validarDuracionVideo,
+  validarMedia,
+  type CategoriaMedia,
+} from "@/lib/domain/media";
 import { supabase } from "@/lib/supabase/client";
 import { buttonVariants } from "@/lib/ui/button";
 import { cn } from "@/lib/ui/utils";
@@ -22,8 +29,8 @@ import { cn } from "@/lib/ui/utils";
 const BUCKET = "negocio-media";
 
 const ACEPTA: Record<CategoriaMedia, string> = {
-  imagen: "image/jpeg,image/png,image/webp",
-  video: "video/mp4,video/webm",
+  imagen: MIME_IMAGEN.join(","),
+  video: MIME_VIDEO.join(","),
 };
 
 export function SubirArchivo({
@@ -63,6 +70,15 @@ export function SubirArchivo({
 
     setSubiendo(true);
     try {
+      if (categoria === "video") {
+        const duracion = await leerDuracionVideo(file);
+        const validacionDuracion = validarDuracionVideo(duracion);
+        if (!validacionDuracion.ok) {
+          setError(validacionDuracion.error);
+          return;
+        }
+      }
+
       let archivo: File = file;
       if (categoria === "imagen") {
         const comprimido = await comprimirImagen(file);

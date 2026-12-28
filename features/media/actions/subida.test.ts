@@ -107,6 +107,56 @@ describe("crearUrlSubida", () => {
     expect(mockFirmar).not.toHaveBeenCalled();
   });
 
+  it("rechaza video WebM (solo se permite MP4) sin firmar", async () => {
+    const result = await crearUrlSubida(
+      null,
+      fd({
+        slug: "gym-test",
+        categoria: "video",
+        mime: "video/webm",
+        bytes: String(1024),
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("Usá MP4 o MOV");
+    expect(mockFirmar).not.toHaveBeenCalled();
+  });
+
+  it("firma un video MOV (iPhone) válido", async () => {
+    const result = await crearUrlSubida(
+      null,
+      fd({
+        slug: "gym-test",
+        categoria: "video",
+        mime: "video/quicktime",
+        bytes: String(2 * 1024 * 1024),
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.path).toMatch(
+      new RegExp(`^${NEGOCIO.id}/[0-9a-f-]{36}\\.mov$`),
+    );
+  });
+
+  it("rechaza video de más de 20 MB sin firmar", async () => {
+    const result = await crearUrlSubida(
+      null,
+      fd({
+        slug: "gym-test",
+        categoria: "video",
+        mime: "video/mp4",
+        bytes: String(20 * 1024 * 1024 + 1),
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("20 MB");
+    expect(mockFirmar).not.toHaveBeenCalled();
+  });
+
   it("sin slug no pide membresía ni firma", async () => {
     const result = await crearUrlSubida(
       null,

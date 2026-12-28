@@ -7,11 +7,13 @@ import { describe, expect, it } from "vitest";
 import {
   LIMITE_IMAGEN_MB,
   LIMITE_VIDEO_MB,
+  LIMITE_VIDEO_SEG,
   calcularLadoReducido,
   esMimeImagen,
   esMimeVideo,
   extensionDesdeMime,
   rutaMedia,
+  validarDuracionVideo,
   validarMedia,
 } from "./media";
 
@@ -23,19 +25,20 @@ describe("esMimeImagen / esMimeVideo", () => {
     expect(esMimeImagen("image/png")).toBe(true);
     expect(esMimeImagen("image/webp")).toBe(true);
     expect(esMimeVideo("video/mp4")).toBe(true);
-    expect(esMimeVideo("video/webm")).toBe(true);
+    expect(esMimeVideo("video/quicktime")).toBe(true);
   });
 
-  it("rechaza MIME de otra categoría o desconocidos", () => {
+  it("rechaza MIME de otra categoría o no permitidos", () => {
     expect(esMimeImagen("video/mp4")).toBe(false);
     expect(esMimeVideo("image/png")).toBe(false);
     expect(esMimeImagen("application/pdf")).toBe(false);
-    expect(esMimeVideo("video/quicktime")).toBe(false);
+    expect(esMimeVideo("video/webm")).toBe(false);
   });
 
   it("normaliza mayúsculas y espacios", () => {
     expect(esMimeImagen("  IMAGE/JPEG ")).toBe(true);
-    expect(esMimeVideo("VIDEO/WEBM")).toBe(true);
+    expect(esMimeVideo("VIDEO/MP4")).toBe(true);
+    expect(esMimeVideo("VIDEO/QUICKTIME")).toBe(true);
   });
 });
 
@@ -45,11 +48,12 @@ describe("extensionDesdeMime", () => {
     expect(extensionDesdeMime("image/png")).toBe("png");
     expect(extensionDesdeMime("image/webp")).toBe("webp");
     expect(extensionDesdeMime("video/mp4")).toBe("mp4");
-    expect(extensionDesdeMime("video/webm")).toBe("webm");
+    expect(extensionDesdeMime("video/quicktime")).toBe("mov");
   });
 
   it("devuelve null para MIME no soportado", () => {
     expect(extensionDesdeMime("application/pdf")).toBeNull();
+    expect(extensionDesdeMime("video/webm")).toBeNull();
     expect(extensionDesdeMime("")).toBeNull();
   });
 });
@@ -75,7 +79,10 @@ describe("validarMedia", () => {
       LIMITE_IMAGEN_MB * MB + 1,
     );
     expect(pasado.ok).toBe(false);
-    if (!pasado.ok) expect(pasado.error).toContain("5 MB");
+    if (!pasado.ok)
+      expect(pasado.error).toBe(
+        "La foto pesa más de 5 MB. Probá con una más liviana.",
+      );
   });
 
   it("acepta video válido y respeta el límite exacto de 20 MB", () => {
@@ -84,13 +91,22 @@ describe("validarMedia", () => {
     });
     const pasado = validarMedia("video", "video/mp4", LIMITE_VIDEO_MB * MB + 1);
     expect(pasado.ok).toBe(false);
-    if (!pasado.ok) expect(pasado.error).toContain("20 MB");
+    if (!pasado.ok)
+      expect(pasado.error).toBe(
+        "El video pesa más de 20 MB. Probá con uno más liviano.",
+      );
   });
 
   it("rechaza video con MIME no permitido", () => {
-    const result = validarMedia("video", "video/quicktime", 1 * MB);
+    const result = validarMedia("video", "video/webm", 1 * MB);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toContain("Formato de video");
+    if (!result.ok) expect(result.error).toContain("Usá MP4 o MOV");
+  });
+
+  it("acepta video MOV de iPhone", () => {
+    expect(validarMedia("video", "video/quicktime", 1 * MB)).toEqual({
+      ok: true,
+    });
   });
 
   it("rechaza archivos vacíos o con tamaño inválido", () => {
@@ -100,6 +116,50 @@ describe("validarMedia", () => {
     });
     expect(validarMedia("video", "video/mp4", Number.NaN).ok).toBe(false);
     expect(validarMedia("imagen", "image/jpeg", -10).ok).toBe(false);
+  });
+
+  it("acepta o rechaza la duración del video pasada a validarMedia", () => {
+    expect(
+      validarMedia("video", "video/mp4", 1 * MB, LIMITE_VIDEO_SEG),
+    ).toEqual({ ok: true });
+    const largo = validarMedia(
+      "video",
+      "video/mp4",
+      1 * MB,
+      LIMITE_VIDEO_SEG + 1,
+    );
+    expect(largo.ok).toBe(false);
+    if (!largo.ok) expect(largo.error).toContain("60 segundos");
+    expect(validarMedia("video", "video/mp4", 1 * MB, null)).toEqual({
+      ok: true,
+    });
+  });
+});
+
+describe("validarDuracionVideo", () => {
+  it("acepta videos de hasta 60 segundos inclusive", () => {
+    expect(validarDuracionVideo(1)).toEqual({ ok: true });
+    expect(validarDuracionVideo(LIMITE_VIDEO_SEG)).toEqual({ ok: true });
+  });
+
+  it("rechaza videos de más de 60 segundos con mensaje claro", () => {
+    const result = validarDuracionVideo(LIMITE_VIDEO_SEG + 0.1);
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "El video dura más de 60 segundos. Recortalo o elegí uno más corto.",
+    });
+  });
+
+  it("no bloquea cuando la duración no se puede leer", () => {
+    expect(validarDuracionVideo(null)).toEqual({ ok: true });
+    expect(validarDuracionVideo(undefined)).toEqual({ ok: true });
+    expect(validarDuracionVideo(Number.NaN)).toEqual({ ok: true });
+    expect(validarDuracionVideo(Number.POSITIVE_INFINITY)).toEqual({
+      ok: true,
+    });
+    expect(validarDuracionVideo(0)).toEqual({ ok: true });
+    expect(validarDuracionVideo(-5)).toEqual({ ok: true });
   });
 });
 
