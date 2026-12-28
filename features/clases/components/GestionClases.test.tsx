@@ -4,7 +4,7 @@
 // de cupo es el de la lista única y "Pasar lista" solo se ofrece el día que
 // corresponde (y nunca en una clase desactivada).
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -18,10 +18,12 @@ vi.mock("@/features/clases/actions/clases", () => ({
 }));
 vi.mock("@/lib/ui/toast", () => ({ toast: vi.fn(), Toaster: () => null }));
 
+import { alternarActivoClase } from "@/features/clases/actions/clases";
 import type {
   ClaseGrupal,
   ClaseInscripcion,
 } from "@/features/clases/data/clases";
+import { toast } from "@/lib/ui/toast";
 import { GestionClases } from "./GestionClases";
 
 const CLASE_FUNCIONAL: ClaseGrupal = {
@@ -123,5 +125,35 @@ describe("GestionClases (varios días)", () => {
     expect(screen.getByLabelText("Lunes")).not.toBeChecked();
     expect(screen.getByLabelText("Miércoles")).toBeChecked();
     expect(screen.getByLabelText("Viernes")).not.toBeChecked();
+  });
+
+  it("al desactivar avisa 'Clase desactivada' y al activar 'Clase activada'", async () => {
+    const user = userEvent.setup();
+    vi.mocked(toast).mockClear();
+    vi.mocked(alternarActivoClase).mockResolvedValueOnce({
+      ok: true,
+      activo: false,
+    });
+    const { unmount } = renderClases(LUNES);
+
+    await user.click(screen.getAllByRole("button", { name: "Desactivar" })[0]);
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith("Clase desactivada", {
+        duration: 3000,
+      }),
+    );
+    unmount();
+
+    vi.mocked(toast).mockClear();
+    vi.mocked(alternarActivoClase).mockResolvedValueOnce({
+      ok: true,
+      activo: true,
+    });
+    renderClases(LUNES, [{ ...CLASE_FUNCIONAL, activo: false }]);
+
+    await user.click(screen.getAllByRole("button", { name: "Activar" })[0]);
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith("Clase activada", { duration: 3000 }),
+    );
   });
 });

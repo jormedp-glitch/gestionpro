@@ -312,7 +312,7 @@ describe("actualizarClase / alternarActivoClase", () => {
       fd({ slug: "gym-test", id: CLASE, activo: "false" }),
     );
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, activo: false });
     const consulta = db.consultas("clases_grupales")[0];
     expect(consulta.update).toHaveBeenCalledWith({ activo: false });
     expect(consulta.eq).toHaveBeenCalledWith("negocio_id", "negocio-1");

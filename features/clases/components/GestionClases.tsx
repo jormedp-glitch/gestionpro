@@ -306,10 +306,10 @@ function AlternarActivoBoton({
     }
     if (manejado.current) return;
     manejado.current = true;
-    toast(clase.activo ? "Clase desactivada" : "Clase activada", {
+    toast(state.activo ? "Clase activada" : "Clase desactivada", {
       duration: 3000,
     });
-  }, [state, clase.activo]);
+  }, [state]);
 
   useEffect(() => {
     if (state.error) toast(state.error, { duration: 3000 });

@@ -16,7 +16,12 @@ import { faltaColumnaDias, normalizarDiasSemana } from "@/lib/domain/clases";
 import { createClient } from "@/lib/supabase/server";
 import { requireNegocio } from "@/lib/server/negocio";
 
-export type ClaseActionResult = { ok: boolean; error?: string };
+export type ClaseActionResult = {
+  ok: boolean;
+  error?: string;
+  /** Estado resultante tras alternar activo (para el aviso de la UI). */
+  activo?: boolean;
+};
 
 /** Hora en formato HH:MM (00:00..23:59). */
 const horaSchema = z
@@ -244,7 +249,7 @@ export async function alternarActivoClase(
   }
 
   revalidatePath(`/${input.slug}/gestion`);
-  return { ok: true };
+  return { ok: true, activo: input.activo };
 }
 
 /** Maps the RPC status string to the action result. */

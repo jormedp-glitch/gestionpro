@@ -103,6 +103,20 @@ describe("mensajes de turnos y cobro (5 eventos)", () => {
     expect(msg).toContain("10:30hs");
   });
 
+  it("mensajeTurnoConfirmado: el link va en su propia línea y sin punto final", () => {
+    const link = "https://app.test/taller/turno/abc";
+    const msg = mensajeTurnoConfirmado(
+      "Taller X",
+      "Juan",
+      "12/09/2026",
+      "10:30",
+      "Ana",
+      link,
+    );
+    expect(msg).toContain(`Podés ver tu turno acá:\n${link}\n\n¡Te esperamos!`);
+    expect(msg).not.toContain(`${link}.`);
+  });
+
   it("mensajeDemora: demora de 30 min y nuevo horario", () => {
     const msg = mensajeDemora("Juan", "diagnóstico", "11:00");
     expect(msg).toContain("demora de 30 min");
