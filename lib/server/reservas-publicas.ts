@@ -21,6 +21,7 @@ import {
   reservasOnlineActivas,
   type ConfigReservasRubro,
 } from "@/lib/domain/reservas";
+import { leerHorariosDeConfig, type Horarios } from "@/lib/domain/horarios";
 import { sumarDias } from "@/lib/domain/agenda";
 
 function admin() {
@@ -52,6 +53,8 @@ export interface PaginaReservas {
   direccion: string | null;
   whatsapp: string | null;
   config: ConfigReservasRubro;
+  /** Horarios de atención configurados (para explicar días cerrados). */
+  horarios: Horarios | null;
   servicios: ServicioReservaPublica[];
   profesionales: ProfesionalReservaPublica[];
   /** Fecha mínima y máxima para elegir (hora de Tucumán, hoy..hoy+30). */
@@ -172,6 +175,7 @@ export async function getPaginaReservas(
     direccion: configPublica.direccion.trim() || null,
     whatsapp: configPublica.whatsapp.trim() || null,
     config,
+    horarios: leerHorariosDeConfig(crudo),
     servicios,
     profesionales,
     fechaMin: hoy,

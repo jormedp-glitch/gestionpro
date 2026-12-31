@@ -218,6 +218,137 @@ describe("NuevoTurnoModal (lugar + recurrencia semanal)", () => {
   });
 });
 
+describe("NuevoTurnoModal (motivo corto al no poder cargar el horario)", () => {
+  const ANA = {
+    id: "p1",
+    negocio_id: "negocio-1",
+    nombre: "Ana",
+    activo: true,
+    foto_url: null,
+    created_at: "",
+  };
+  const BETO = {
+    id: "p2",
+    negocio_id: "negocio-1",
+    nombre: "Beto",
+    activo: true,
+    foto_url: null,
+    created_at: "",
+  };
+  const JUAN = { ...ANA, id: "p1", nombre: "Juan" };
+
+  function servicioConPuesto(
+    puesto_tipo: "silla" | "lavatorio",
+    nombre: string,
+  ) {
+    return {
+      id: "s1",
+      negocio_id: "negocio-1",
+      nombre,
+      precio: 1000,
+      duracion_min: 60,
+      activo: true,
+      orden: 1,
+      created_at: "",
+      puesto_tipo,
+    };
+  }
+
+  function puesto(id: string, tipo: "silla" | "lavatorio", nombre: string) {
+    return {
+      id,
+      negocio_id: "negocio-1",
+      nombre,
+      tipo,
+      activo: true,
+      created_at: "",
+    };
+  }
+
+  it("muestra 'No hay silla libre' cuando el servicio exige silla y está ocupada", async () => {
+    const user = userEvent.setup();
+    renderModal({
+      rubro: "peluqueria",
+      servicios: [servicioConPuesto("silla", "Tinte")],
+      profesionales: [ANA, BETO],
+      puestos: [puesto("silla-1", "silla", "Silla 1")],
+      turnosExistentes: [
+        {
+          id: "t1",
+          fecha: HOY,
+          hora: "09:00",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: "p1",
+          puesto_id: "silla-1",
+        },
+      ],
+    });
+
+    // Sin servicio todavía, 09:00 está libre (Beto libre): se elige la hora.
+    await user.click(screen.getByRole("button", { name: "09:00" }));
+    // Ahora el servicio exige silla y la única silla está ocupada.
+    await user.click(screen.getByRole("button", { name: /Tinte/ }));
+
+    expect(screen.getByText("No hay silla libre")).toBeInTheDocument();
+  });
+
+  it("muestra 'No hay lavatorio libre' cuando el servicio exige lavatorio y está ocupado", async () => {
+    const user = userEvent.setup();
+    renderModal({
+      rubro: "peluqueria",
+      servicios: [servicioConPuesto("lavatorio", "Lavado")],
+      profesionales: [ANA, BETO],
+      puestos: [puesto("lav-1", "lavatorio", "Lavatorio 1")],
+      turnosExistentes: [
+        {
+          id: "t1",
+          fecha: HOY,
+          hora: "09:00",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: "p1",
+          puesto_id: "lav-1",
+        },
+      ],
+    });
+
+    await user.click(screen.getByRole("button", { name: "09:00" }));
+    await user.click(screen.getByRole("button", { name: /Lavado/ }));
+
+    expect(screen.getByText("No hay lavatorio libre")).toBeInTheDocument();
+  });
+
+  it("muestra 'Juan está ocupado' cuando el profesional elegido tiene un turno", async () => {
+    const user = userEvent.setup();
+    renderModal({
+      rubro: "peluqueria",
+      profesionales: [JUAN, BETO],
+      turnosExistentes: [
+        {
+          id: "t1",
+          fecha: HOY,
+          hora: "09:00",
+          duracion: 60,
+          estado: "confirmado",
+          profesional_id: "p1",
+          puesto_id: null,
+        },
+      ],
+    });
+
+    // Con "Cualquiera", 09:00 está disponible (Beto libre): se elige la hora.
+    await user.click(screen.getByRole("button", { name: "09:00" }));
+    // Al elegir a Juan (ocupado), el motivo nombra al profesional.
+    await user.selectOptions(
+      screen.getByLabelText("Profesional asignado"),
+      "p1",
+    );
+
+    expect(screen.getByText("Juan está ocupado")).toBeInTheDocument();
+  });
+});
+
 describe("NuevoTurnoModal (franjas ocupadas)", () => {
   it("bloquea 14:00 cuando hay turnos con hora HH:MM:SS superpuestos", () => {
     renderModal({
@@ -446,6 +577,21 @@ describe("NuevoTurnoModal (horarios de atención por negocio)", () => {
     expect(
       screen.queryByRole("button", { name: "09:00" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("muestra 'Fuera de horario' cuando el horario elegido no entra en la franja", () => {
+    renderModal({
+      rubro: "peluqueria",
+      turno: { ...TURNO, hora: "15:00", duracion: 30 },
+      horarios: HORARIOS,
+    });
+
+    // Sábado 9-13: las 15:00 del turno quedan fuera de la franja.
+    fireEvent.change(screen.getByLabelText("Fecha del turno"), {
+      target: { value: "2026-10-03" },
+    });
+
+    expect(screen.getByText("Fuera de horario")).toBeInTheDocument();
   });
 
   it("dueño: confirma fuera de horario y reenvía con forzar=true", async () => {

@@ -18,7 +18,13 @@ import {
   type ReservaActionResult,
 } from "@/features/reservas/actions/reservas";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
-import type { ConfigReservasRubro, PasoReserva } from "@/lib/domain/reservas";
+import type { Horarios } from "@/lib/domain/horarios";
+import {
+  mensajeSinHorariosReserva,
+  motivoSinHorariosReserva,
+  type ConfigReservasRubro,
+  type PasoReserva,
+} from "@/lib/domain/reservas";
 import { Input } from "@/lib/ui/input";
 import { cn } from "@/lib/ui/utils";
 
@@ -47,6 +53,7 @@ export function ReservarWizard({
   servicios,
   profesionales,
   config,
+  horarios,
   fechaMin,
   fechaMax,
 }: {
@@ -54,6 +61,7 @@ export function ReservarWizard({
   servicios: ServicioWizard[];
   profesionales: ProfesionalWizard[];
   config: ConfigReservasRubro;
+  horarios: Horarios | null;
   fechaMin: string;
   fechaMax: string;
 }) {
@@ -137,6 +145,13 @@ export function ReservarWizard({
   const indice = pasos.indexOf(paso);
   const esPrimero = indice <= 0;
   const esUltimo = indice === pasos.length - 1;
+  const sinHorarios =
+    paso === "hora" && !cargandoSlots && !errorSlots && slots.length === 0;
+  const mensajeVacio = sinHorarios
+    ? mensajeSinHorariosReserva(
+        motivoSinHorariosReserva(fecha, horarios, new Date()),
+      )
+    : null;
 
   function irSiguiente() {
     const siguiente = pasos[indice + 1];
@@ -319,10 +334,8 @@ export function ReservarWizard({
                 {errorSlots}
               </p>
             )}
-            {!cargandoSlots && !errorSlots && slots.length === 0 && (
-              <p className="m-0 text-sm text-neutral-500">
-                No hay horarios disponibles para ese día. Probá con otra fecha.
-              </p>
+            {mensajeVacio && (
+              <p className="m-0 text-sm text-neutral-500">{mensajeVacio}</p>
             )}
             {!cargandoSlots && !errorSlots && slots.length > 0 && (
               <div className="grid grid-cols-3 gap-2">

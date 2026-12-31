@@ -54,6 +54,7 @@ import {
 } from "@/lib/domain/turnos";
 import { mostrarSelectorProfesional } from "@/lib/domain/profesionales";
 import { hayTurnoDisponible } from "@/lib/domain/puestos";
+import { motivoTurnoNoCargable } from "@/lib/domain/motivos-turno";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
 import type { Puesto } from "@/features/puestos/data/puestos";
 import { Button } from "@/lib/ui/button";
@@ -160,6 +161,7 @@ export function NuevoTurnoModal({
     duracion?: number | null;
     estado?: string | null;
     profesional_id?: string | null;
+    puesto_id?: string | null;
   }>;
   /** Equipo del negocio: selector de profesional (solo con 2+ activos). */
   profesionales?: Profesional[];
@@ -341,10 +343,32 @@ export function NuevoTurnoModal({
   // Franjas de hoy que ya pasaron: solo aplican si la fecha elegida es hoy.
   const minutosAhora = aMinutos(ahora);
   const esFechaHoy = form.fecha === hoy;
-  const horaOcupada =
-    form.hora !== "" &&
-    slotsOcupados.has(form.hora) &&
-    !esFranjaPropia(form.hora);
+  // Motivo corto si el horario elegido no se puede cargar ("No hay silla
+  // libre", "Juan está ocupado", "Fuera de horario"). Reutiliza la lógica de
+  // disponibilidad de puestos.ts/turnos.ts vía motivos-turno.ts.
+  const motivoHora =
+    form.hora === ""
+      ? null
+      : esFranjaPropia(form.hora) && resultadoHorario.ok
+        ? null
+        : motivoTurnoNoCargable({
+            candidato: {
+              fecha: form.fecha,
+              hora: form.hora,
+              duracion: duracionSlot,
+            },
+            existentes: turnosExistentes ?? [],
+            profesionales: profesionalesActivos.map((p) => ({
+              id: p.id,
+              nombre: p.nombre,
+            })),
+            seleccionado: profesionalId || null,
+            puestos: puestosActivos,
+            tipoRequerido,
+            excluirId: turno?.id,
+            horarios: horarios ?? null,
+            conservaHorarioPropio: conservaHorarioPropio && resultadoHorario.ok,
+          });
 
   // Fechas de la serie. Profesor: días elegidos + semanas / fin de mes.
   // Otros rubros: turno puntual (sin repetición).
@@ -828,14 +852,12 @@ export function NuevoTurnoModal({
                 })}
               </div>
             )}
-            {!resultadoHorario.ok && form.hora !== "" && (
-              <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
-                ⚠️ Este horario está fuera del horario de atención.
-              </p>
-            )}
-            {horaOcupada && (
-              <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
-                Ese horario ya está ocupado.
+            {motivoHora && (
+              <p
+                role="status"
+                className="mt-1 text-xs text-amber-700 dark:text-amber-400"
+              >
+                {motivoHora}
               </p>
             )}
           </div>

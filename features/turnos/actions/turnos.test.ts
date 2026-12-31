@@ -876,9 +876,7 @@ describe("crearTurno · profesionales (Ronda 5)", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe(
-      "Ese profesional ya tiene un turno en ese horario.",
-    );
+    expect(result.error).toBe("Ana está ocupado");
     expect(db.consultas("turnos")).toHaveLength(1); // solo la lectura
   });
 
@@ -901,7 +899,7 @@ describe("crearTurno · profesionales (Ronda 5)", () => {
     const result = await crearTurno({ ok: false }, fd(TURNO_BASE));
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe("No hay disponibilidad para ese horario.");
+    expect(result.error).toBe("No hay profesionales libres");
   });
 });
 
@@ -1040,7 +1038,7 @@ describe("turnos · horarios de atención (Ronda 9)", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe("Fuera del horario de atención (lun 9:00-19:00)");
+    expect(result.error).toBe("Fuera de horario");
     expect(db.consultas("turnos")).toHaveLength(0);
   });
 
@@ -1092,7 +1090,7 @@ describe("turnos · horarios de atención (Ronda 9)", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe("Fuera del horario de atención (lun 9:00-19:00)");
+    expect(result.error).toBe("Fuera de horario");
   });
 
   it("el dueño puede forzar fuera de horario y el turno se guarda", async () => {
@@ -1139,7 +1137,7 @@ describe("turnos · horarios de atención (Ronda 9)", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe("Fuera del horario de atención (lun 9:00-19:00)");
+    expect(result.error).toBe("Fuera de horario");
   });
 
   it("actualizarTurno permite conservar un turno existente fuera del horario nuevo", async () => {
@@ -1241,7 +1239,7 @@ describe("turnos · puestos (Ronda 7)", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe("No hay silla disponible en ese horario.");
+    expect(result.error).toBe("No hay silla libre");
     expect(db.consultas("turnos")).toHaveLength(1);
   });
 
@@ -1257,7 +1255,7 @@ describe("turnos · puestos (Ronda 7)", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe("No hay silla disponible en ese horario.");
+    expect(result.error).toBe("No hay silla libre");
   });
 
   it("puesto libre pero todas las personas ocupadas → error de persona", async () => {
@@ -1289,9 +1287,7 @@ describe("turnos · puestos (Ronda 7)", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe(
-      "Ese profesional ya tiene un turno en ese horario.",
-    );
+    expect(result.error).toBe("Ana está ocupado");
     expect(db.consultas("turnos")).toHaveLength(1);
   });
 
@@ -1385,6 +1381,6 @@ describe("turnos · puestos (Ronda 7)", () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toBe("No hay silla disponible en ese horario.");
+    expect(result.error).toBe("No hay silla libre");
   });
 });

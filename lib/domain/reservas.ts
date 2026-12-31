@@ -19,7 +19,12 @@
 
 import { diaDeSemana, diasEntreFechas } from "./agenda";
 import { diasDeClase } from "./clases";
-import { FRANJA_DEFAULT, horasDisponibles, type Horarios } from "./horarios";
+import {
+  esDiaCerrado,
+  FRANJA_DEFAULT,
+  horasDisponibles,
+  type Horarios,
+} from "./horarios";
 import {
   primerPuestoLibreDeTipo,
   type TipoPuesto,
@@ -684,6 +689,45 @@ export function slotsDelDiaReserva(
     slots.push(horaDesdeMinutos(minuto));
   }
   return slots;
+}
+
+/** Por qué un día no tiene ningún horario disponible para reservar online. */
+export type MotivoSinHorariosReserva =
+  "hoy_anticipacion" | "dia_cerrado" | "dia_completo";
+
+/**
+ * Distingue el motivo de una lista de horarios vacía (reusa la hora de
+ * Tucumán y `esDiaCerrado` de horarios):
+ * - hoy (Tucumán) con el día abierto → ya no entran por la anticipación de 2 h
+ *   (o porque pasó el horario de hoy);
+ * - día cerrado en horarios de atención → el local no atiende;
+ * - cualquier otro caso → el día está completo.
+ * Mismos textos para todos los rubros.
+ */
+export function motivoSinHorariosReserva(
+  fecha: string,
+  horarios: Horarios | null | undefined,
+  ahora: Date = new Date(),
+): MotivoSinHorariosReserva {
+  const hoy = fechaHoraTucuman(ahora).fecha;
+  const cerrado = esDiaCerrado(horarios, fecha);
+  if (fecha === hoy && !cerrado) return "hoy_anticipacion";
+  if (cerrado) return "dia_cerrado";
+  return "dia_completo";
+}
+
+const MENSAJES_SIN_HORARIOS: Record<MotivoSinHorariosReserva, string> = {
+  hoy_anticipacion:
+    "Hoy ya no quedan horarios disponibles. Para que podamos prepararnos, las reservas online se hacen con al menos 2 horas de anticipación. Probá con mañana u otro día.",
+  dia_cerrado: "Ese día el local no atiende. Elegí otro día.",
+  dia_completo: "Ese día ya no quedan horarios libres. Probá con otra fecha.",
+};
+
+/** Texto de UI cuando la disponibilidad del día elegido viene vacía. */
+export function mensajeSinHorariosReserva(
+  motivo: MotivoSinHorariosReserva,
+): string {
+  return MENSAJES_SIN_HORARIOS[motivo];
 }
 
 export interface EntradaDisponibilidadReserva extends Omit<

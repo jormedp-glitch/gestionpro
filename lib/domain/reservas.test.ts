@@ -31,6 +31,8 @@ import {
   fechaHoraTucuman,
   honeypotLleno,
   mensajeRechazoReserva,
+  mensajeSinHorariosReserva,
+  motivoSinHorariosReserva,
   normalizarTelefonoReserva,
   puedeActivarReservasOnline,
   puedeCancelarReserva,
@@ -1044,5 +1046,89 @@ describe("'Reservas nuevas' (marca online + contador)", () => {
         "2026-12-31T02:55:00Z",
       ),
     ).toBe(0);
+  });
+});
+
+describe("mensaje cuando la disponibilidad viene vacía (3 casos)", () => {
+  // 2026-12-30 21:30 en Tucumán (UTC ya es 31/12).
+  const AHORA = new Date("2026-12-31T00:30:00Z");
+  const HOY = "2026-12-30"; // miércoles (día 3)
+  // Solo el miércoles (día 3) está abierto.
+  const HORARIOS = horariosComo({
+    "3": { desde: "09:00", hasta: "18:00" },
+  });
+
+  it("caso 1: HOY (Tucumán) con el día abierto → anticipación de 2 h", () => {
+    expect(motivoSinHorariosReserva(HOY, HORARIOS, AHORA)).toBe(
+      "hoy_anticipacion",
+    );
+    expect(mensajeSinHorariosReserva("hoy_anticipacion")).toBe(
+      "Hoy ya no quedan horarios disponibles. Para que podamos prepararnos, las reservas online se hacen con al menos 2 horas de anticipación. Probá con mañana u otro día.",
+    );
+  });
+
+  it("caso 1 cerca de la medianoche: 'hoy' es la fecha local de Tucumán", () => {
+    // 2026-12-31 23:50 en Tucumán.
+    const casiMedianoche = new Date("2027-01-01T02:50:00Z");
+    const abiertosJueves = horariosComo({
+      "4": { desde: "09:00", hasta: "18:00" },
+    });
+    expect(
+      motivoSinHorariosReserva("2026-12-31", abiertosJueves, casiMedianoche),
+    ).toBe("hoy_anticipacion");
+    // El día siguiente (ya no es hoy) abierto no usa el mensaje de hoy.
+    const abiertosViernes = horariosComo({
+      "5": { desde: "09:00", hasta: "18:00" },
+    });
+    expect(
+      motivoSinHorariosReserva("2027-01-01", abiertosViernes, casiMedianoche),
+    ).toBe("dia_completo");
+  });
+
+  it("caso 2: día cerrado en horarios de atención → no atiende", () => {
+    // Jueves 31/12 no está abierto en HORARIOS (solo el miércoles).
+    expect(motivoSinHorariosReserva("2026-12-31", HORARIOS, AHORA)).toBe(
+      "dia_cerrado",
+    );
+    // Hoy pero cerrado también es "no atiende".
+    const abiertosOtroDia = horariosComo({
+      "4": { desde: "09:00", hasta: "18:00" },
+    });
+    expect(motivoSinHorariosReserva(HOY, abiertosOtroDia, AHORA)).toBe(
+      "dia_cerrado",
+    );
+    expect(mensajeSinHorariosReserva("dia_cerrado")).toBe(
+      "Ese día el local no atiende. Elegí otro día.",
+    );
+  });
+
+  it("caso 3: otro día abierto sin horarios libres → día completo", () => {
+    // Miércoles 06/01/2027 abierto, futuro y sin cupos.
+    expect(motivoSinHorariosReserva("2027-01-06", HORARIOS, AHORA)).toBe(
+      "dia_completo",
+    );
+    expect(mensajeSinHorariosReserva("dia_completo")).toBe(
+      "Ese día ya no quedan horarios libres. Probá con otra fecha.",
+    );
+  });
+
+  it("sin horarios configurados: hoy → anticipación; futuro → día completo", () => {
+    expect(motivoSinHorariosReserva(HOY, null, AHORA)).toBe("hoy_anticipacion");
+    expect(motivoSinHorariosReserva("2027-01-06", null, AHORA)).toBe(
+      "dia_completo",
+    );
+  });
+
+  it("el texto no depende del rubro: la función no recibe rubro", () => {
+    // Peluquería y profe usan las mismas tres cadenas (misma función pura).
+    expect(mensajeSinHorariosReserva("hoy_anticipacion")).toContain(
+      "2 horas de anticipación",
+    );
+    expect(mensajeSinHorariosReserva("dia_cerrado")).toContain(
+      "el local no atiende",
+    );
+    expect(mensajeSinHorariosReserva("dia_completo")).toContain(
+      "no quedan horarios libres",
+    );
   });
 });

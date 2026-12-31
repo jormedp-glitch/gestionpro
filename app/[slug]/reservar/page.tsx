@@ -95,6 +95,7 @@ export default async function ReservarPage({
               precio: servicio.precio,
             }))}
             profesionales={datos.profesionales}
+            horarios={datos.horarios}
             fechaMin={datos.fechaMin}
             fechaMax={datos.fechaMax}
           />

@@ -109,6 +109,7 @@ describe("getPaginaReservas", () => {
     expect(pagina?.direccion).toBe("Calle 1");
     expect(pagina?.whatsapp).toBe("11 5555-1234");
     expect(pagina?.config.pideProfesional).toBe(true);
+    expect(pagina?.horarios).toBeNull();
     expect(pagina?.servicios).toEqual([
       {
         id: "s1",

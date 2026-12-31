@@ -19,11 +19,15 @@ import { requireNegocio } from "@/lib/server/negocio";
 import { getSessionUser, isOwner } from "@/lib/auth/dal";
 import { mensajeTurnoConfirmado } from "@/lib/domain/mensajes";
 import {
-  descripcionHorarioDia,
   dentroDeHorario,
   leerHorariosDeConfig,
   type Horarios,
 } from "@/lib/domain/horarios";
+import {
+  MENSAJE_FUERA_DE_HORARIO,
+  mensajePuestoNoLibre,
+  mensajeProfesionalOcupado,
+} from "@/lib/domain/motivos-turno";
 import {
   formatFecha,
   formatHora,
@@ -50,7 +54,6 @@ import {
 } from "@/lib/domain/turnos";
 import {
   esTipoPuesto,
-  etiquetaTipoPuesto,
   primerPuestoLibreDeTipo,
   type TipoPuesto,
 } from "@/lib/domain/puestos";
@@ -159,9 +162,9 @@ async function esDuenoDelNegocio(negocioId: string): Promise<boolean> {
   return isOwner(user.id, negocioId);
 }
 
-/** Mensaje claro de rechazo con el horario del día que no cumple. */
-function errorFueraDeHorario(horarios: Horarios, fecha: string): string {
-  return `Fuera del horario de atención (${descripcionHorarioDia(horarios, fecha)})`;
+/** Texto corto de rechazo cuando el horario cae fuera de la atención. */
+function errorFueraDeHorario(): string {
+  return MENSAJE_FUERA_DE_HORARIO;
 }
 
 /**
@@ -330,7 +333,7 @@ export async function crearTurno(
     if (horarios) {
       for (const fecha of fechasSerie) {
         if (!dentroDeHorario(horarios, fecha, input.hora, duracionNueva).ok) {
-          return { ok: false, error: errorFueraDeHorario(horarios, fecha) };
+          return { ok: false, error: errorFueraDeHorario() };
         }
       }
     }
@@ -427,7 +430,7 @@ export async function crearTurno(
       ) {
         return {
           ok: false,
-          error: "Ese profesional ya tiene un turno en ese horario.",
+          error: mensajeProfesionalOcupado(elegido.nombre),
         };
       }
       profesionalPorFecha.set(fecha, elegido.id);
@@ -443,7 +446,10 @@ export async function crearTurno(
       if (!asignado) {
         return {
           ok: false,
-          error: "No hay disponibilidad para ese horario.",
+          error:
+            profesionales.length === 1
+              ? mensajeProfesionalOcupado(profesionales[0]?.nombre)
+              : "No hay profesionales libres",
         };
       }
       profesionalPorFecha.set(fecha, asignado);
@@ -469,7 +475,7 @@ export async function crearTurno(
       if (!puesto) {
         return {
           ok: false,
-          error: `No hay ${etiquetaTipoPuesto(tipoRequerido).toLowerCase()} disponible en ese horario.`,
+          error: mensajePuestoNoLibre(tipoRequerido),
         };
       }
       puestoPorFecha.set(fecha, puesto);
@@ -700,7 +706,7 @@ export async function actualizarTurno(
       if (!resultado.ok) {
         return {
           ok: false,
-          error: errorFueraDeHorario(horarios, input.fecha),
+          error: errorFueraDeHorario(),
         };
       }
     }
@@ -768,7 +774,7 @@ export async function actualizarTurno(
     if (!puestoId) {
       return {
         ok: false,
-        error: `No hay ${etiquetaTipoPuesto(tipoRequerido).toLowerCase()} disponible en ese horario.`,
+        error: mensajePuestoNoLibre(tipoRequerido),
       };
     }
   }
@@ -806,7 +812,7 @@ export async function actualizarTurno(
     ) {
       return {
         ok: false,
-        error: "Ese profesional ya tiene un turno en ese horario.",
+        error: mensajeProfesionalOcupado(elegido.nombre),
       };
     }
     profesionalId = elegido.id;
@@ -819,7 +825,10 @@ export async function actualizarTurno(
     if (!asignado) {
       return {
         ok: false,
-        error: "No hay disponibilidad para ese horario.",
+        error:
+          profesionales.length === 1
+            ? mensajeProfesionalOcupado(profesionales[0]?.nombre)
+            : "No hay profesionales libres",
       };
     }
     profesionalId = asignado;
