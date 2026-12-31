@@ -28,6 +28,12 @@ import {
 } from "@/features/gym/data/gym";
 import { totalCobradoDelMes } from "@/lib/domain/ingresos";
 import { proximosTurnos } from "@/lib/domain/agenda";
+import {
+  contarReservasNuevas,
+  esRubroConReservas,
+  reservasVistasHasta,
+  rubroUsaServicios,
+} from "@/lib/domain/reservas";
 import { horaArgentina, hoyArgentina } from "@/lib/domain/formato";
 import { NegocioShell } from "@/features/admin/components/NegocioShell";
 import type { Vista } from "@/features/admin/components/NegocioHeader";
@@ -40,6 +46,7 @@ import type { Vista } from "@/features/admin/components/NegocioHeader";
 const VISTAS_VALIDAS = [
   "dashboard",
   "agenda",
+  "reservas",
   "gastos",
 ] as const satisfies readonly Vista[];
 
@@ -59,9 +66,14 @@ export default async function NegocioPage({
   const negocio = await requireNegocio(slug);
 
   // Issue #183: `?vista=` permite que los links del header (que viven en
-  // rutas fuera del shell) abran el shell en la sección pedida.
-  const vistaInicial: Vista =
+  // rutas fuera del shell) abran el shell en la sección pedida. Reservas solo
+  // existe para rubros con reservas online (peluquería/profe).
+  const vistaPedida =
     typeof vista === "string" && esVistaValida(vista) ? vista : "dashboard";
+  const vistaInicial: Vista =
+    vistaPedida === "reservas" && !esRubroConReservas(negocio.rubro)
+      ? "dashboard"
+      : vistaPedida;
 
   // R6: el link "Usuarios" se muestra SOLO al owner. No se lee la lista de
   // miembros acá (D3): editores no reciben ese dato (va por /usuarios).
@@ -78,9 +90,9 @@ export default async function NegocioPage({
 
   // Datos comunes que usan las vistas del shell: dashboards (activos, turnos,
   // ingresos), agenda (turnos + clientes para el alta) y caja (gastos/cobros).
-  // El catálogo de servicios se carga para peluquería y taller; profesor usa
-  // la disciplina como servicio editable.
-  const cargaServicios = esPeluqueria || esServicioTecnico;
+  // El catálogo de servicios se carga según el flag `usaServicios` del rubro
+  // (peluquería, taller y, desde la Ronda 10, también profe).
+  const cargaServicios = rubroUsaServicios(negocio.rubro);
   const [
     clientes,
     turnos,
@@ -138,6 +150,10 @@ export default async function NegocioPage({
   const turnosHoy = turnosVigentes.filter((t) => t.fecha === hoy);
   // Issue #187: ventana de planificación semanal del dashboard (hoy + 6).
   const turnosSemana = proximosTurnos(turnosVigentes, hoy, 7);
+  // Ronda 10: contador de reservas online sin ver (se limpia al abrir la
+  // sección "Reservas nuevas" con la server action marcarReservasVistas).
+  const vistasReservas = reservasVistasHasta(configNegocio);
+  const reservasNuevasCount = contarReservasNuevas(turnos, vistasReservas);
 
   return (
     <NegocioShell
@@ -166,6 +182,8 @@ export default async function NegocioPage({
       puestos={puestos}
       horarios={configNegocio?.horarios ?? null}
       vistaInicial={vistaInicial}
+      reservasNuevasCount={reservasNuevasCount}
+      reservasVistasHasta={vistasReservas}
     />
   );
 }

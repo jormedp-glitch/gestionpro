@@ -312,6 +312,11 @@ export function DashboardPeluqueria({
                       {formatHora(turno.hora)}
                     </span>
                     {turno.cliente_nombre || "Cliente"} · {turno.servicio}
+                    {turno.origen === "online" && (
+                      <span className="ml-2 rounded-full bg-sky-500/15 px-2 py-0.5 text-[0.65rem] font-medium text-sky-700 dark:text-sky-400">
+                        Online
+                      </span>
+                    )}
                   </div>
                   {turno.telefono && (
                     <div className="text-xs text-muted-foreground">

@@ -24,12 +24,14 @@ import { logout } from "@/lib/auth/actions";
 import { Button } from "@/lib/ui/button";
 import { cn } from "@/lib/ui/utils";
 import { iconoRubro } from "@/lib/ui/theme";
+import { esRubroConReservas } from "@/lib/domain/reservas";
 import type { Negocio } from "@/lib/auth/dal";
 
 /** Vistas del shell (switcher por estado, sin cambio de ruta). */
 export type Vista =
   | "dashboard"
   | "agenda"
+  | "reservas"
   | "clientes"
   | "alumnos"
   | "rutinas"
@@ -59,13 +61,19 @@ export function NegocioHeader({
   esOwner,
   activa,
   onVista,
+  reservasNuevas = 0,
 }: {
   slug: string;
   negocio: Negocio;
   esOwner: boolean;
   activa: SeccionNav;
   onVista?: (v: Vista) => void;
+  /** Contador "Reservas nuevas" (Ronda 10): turnos online sin ver. */
+  reservasNuevas?: number;
 }) {
+  const mostrarReservas = esRubroConReservas(negocio.rubro);
+  const etiquetaReservas =
+    reservasNuevas > 0 ? `🔔 Reservas (${reservasNuevas})` : "🔔 Reservas";
   // Tab de vista: botón cuando hay switcher (shell); link con `?vista=`
   // cuando se renderiza desde una ruta (el page server resuelve la vista).
   const tabVista = (v: Vista, label: string) =>
@@ -130,6 +138,7 @@ export function NegocioHeader({
       <nav className="flex flex-1 gap-1 overflow-x-auto">
         {tabVista("dashboard", "📊 Dashboard")}
         {tabVista("agenda", "📅 Agenda")}
+        {mostrarReservas && tabVista("reservas", etiquetaReservas)}
         {gestion}
         {tabVista("gastos", "💸 Caja")}
         {/* R6 (D3): el link a /usuarios solo lo ve el owner. */}

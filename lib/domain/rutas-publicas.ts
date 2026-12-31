@@ -12,6 +12,8 @@
  *  - `/[slug]/seguimiento/[orden]` (token por query, D-11);
  *  - `/[slug]/portal/[token]` (token = capacidad, AD-2/R13);
  *  - `/[slug]/turno/[token]` (token = capacidad, link de WhatsApp, Fase 2);
+ *  - `/[slug]/reservar` (reserva online pública, Ronda 10; sin token: la
+ *    página y sus server actions validan el interruptor y el negocio);
  *  - `/.../icon` (favicon público por negocio, discovery #197).
  *
  * Requiere el segmento del token (length >= 3): `/[slug]/turno` a secas NO es
@@ -21,6 +23,7 @@ export function esRutaPublica(pathname: string): boolean {
   const segments = pathname.split("/").filter(Boolean);
   return (
     pathname === "/login" ||
+    (segments.length === 2 && segments[1] === "reservar") ||
     (segments.length >= 3 &&
       (segments[1] === "seguimiento" ||
         segments[1] === "portal" ||

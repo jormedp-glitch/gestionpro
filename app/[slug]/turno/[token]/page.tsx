@@ -2,16 +2,18 @@
 //
 // Página PÚBLICA de un turno (standalone, sin shell ni sesión). El token de la
 // URL es la capacidad: se valida con el helper server-only `getTurnoPorToken`,
-// que además exige que el negocio dueño del turno tenga el slug de la URL y
-// descarta turnos cancelados. Solo se muestran campos seguros (negocio/profe,
-// servicio, fecha/hora, dirección y WhatsApp del negocio). No permite
-// cancelar ni reprogramar.
+// que además exige que el negocio dueño del turno tenga el slug de la URL.
+// Solo se muestran campos seguros (negocio/profe, servicio, fecha/hora,
+// dirección y WhatsApp del negocio). Ronda 10: muestra "Cancelado" si el turno
+// fue anulado y permite al cliente cancelar hasta 3 horas antes (hora de
+// Tucumán) con el RPC `cancelar_reserva_online` (solo esa fila).
 
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { getTurnoPorToken } from "@/lib/server/negocio-config";
 import { esTokenUuid } from "@/features/portal/contrato";
+import { CancelarTurnoBoton } from "@/features/reservas/components/CancelarTurnoBoton";
 import {
   aclararHex,
   colorMarca,
@@ -20,9 +22,11 @@ import {
 } from "@/lib/domain/color";
 import { formatFecha, formatHora } from "@/lib/domain/formato";
 import { resumenHorarios } from "@/lib/domain/horarios";
+import { puedeCancelarReserva } from "@/lib/domain/reservas";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Card } from "@/lib/ui/card";
 import { EmptyState } from "@/lib/ui/empty-state";
+import { cn } from "@/lib/ui/utils";
 
 function NoDisponible() {
   return (
@@ -61,6 +65,11 @@ export default async function TurnoPublicoPage({
 
   const turno = await getTurnoPorToken(slug, token);
   if (!turno) return <NoDisponible />;
+
+  const cancelado = turno.estado === "cancelado";
+  const cancelable =
+    turno.estado === "confirmado" &&
+    puedeCancelarReserva(turno.fecha, turno.hora, new Date());
 
   const anfitrion = turno.profesionalNombre ?? turno.negocioNombre;
   const mensaje = `Hola ${turno.negocioNombre} 👋 Consulto por mi turno del ${formatFecha(turno.fecha)} a las ${formatHora(turno.hora)}hs.`;
@@ -103,7 +112,7 @@ export default async function TurnoPublicoPage({
             />
           )}
           <h1 className="mt-3 font-serif text-[1.4rem] leading-tight">
-            {anfitrion} te espera
+            {cancelado ? "Turno cancelado" : `${anfitrion} te espera`}
           </h1>
           <p className="mt-1 text-sm opacity-85">
             Turno en {turno.negocioNombre}
@@ -111,11 +120,26 @@ export default async function TurnoPublicoPage({
         </div>
 
         <div className="space-y-3 p-6">
+          {cancelado && (
+            <p
+              role="status"
+              className="m-0 rounded-xl border border-red-400/30 bg-red-50 px-3 py-2 text-center text-sm font-medium text-red-700"
+            >
+              ❌ Cancelado
+            </p>
+          )}
           <div>
             <p className="m-0 text-xs font-semibold tracking-wider text-neutral-500 uppercase">
               Servicio
             </p>
-            <p className="m-0 text-sm font-medium">{turno.servicio}</p>
+            <p
+              className={cn(
+                "m-0 text-sm font-medium",
+                cancelado && "text-neutral-500 line-through",
+              )}
+            >
+              {turno.servicio}
+            </p>
           </div>
 
           <div className="flex gap-6">
@@ -166,8 +190,20 @@ export default async function TurnoPublicoPage({
             </a>
           )}
 
+          {turno.estado === "confirmado" && cancelable && (
+            <CancelarTurnoBoton slug={slug} token={token} />
+          )}
+          {turno.estado === "confirmado" && !cancelable && (
+            <p className="m-0 text-center text-xs text-neutral-500">
+              Para cancelar con menos de 3 horas de anticipación, escribile al
+              negocio.
+            </p>
+          )}
+
           <p className="m-0 text-center text-xs text-neutral-500">
-            Guardá este link: siempre muestra los datos de tu turno.
+            {cancelado
+              ? "Este turno fue cancelado. Si querés otro horario, escribinos."
+              : "Guardá este link: siempre muestra los datos de tu turno."}
           </p>
         </div>
       </Card>

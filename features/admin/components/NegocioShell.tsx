@@ -10,13 +10,15 @@
 
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   NegocioHeader,
   type Vista,
 } from "@/features/admin/components/NegocioHeader";
 import { iconoRubro } from "@/lib/ui/theme";
 import { sinCerrar } from "@/lib/domain/turnos";
+import { esRubroConReservas, rubroUsaServicios } from "@/lib/domain/reservas";
+import { ReservasNuevas } from "@/features/reservas/components/ReservasNuevas";
 import { DashboardResumen } from "@/features/admin/components/DashboardResumen";
 import { DashboardReparaciones } from "@/features/admin/components/dashboards/DashboardReparaciones";
 import { DashboardPeluqueria } from "@/features/admin/components/dashboards/DashboardPeluqueria";
@@ -77,6 +79,8 @@ export function NegocioShell({
   puestos,
   horarios,
   vistaInicial,
+  reservasNuevasCount = 0,
+  reservasVistasHasta = null,
 }: {
   slug: string;
   negocio: Negocio;
@@ -112,16 +116,20 @@ export function NegocioShell({
   horarios?: Horarios | null;
   /** Vista con la que abre el shell (`?vista=`); por defecto dashboard. */
   vistaInicial?: Vista;
+  /** Contador "Reservas nuevas" (Ronda 10); se limpia al abrir la sección. */
+  reservasNuevasCount?: number;
+  /** `reservas_vistas_hasta` previo para marcar las nuevas en la lista. */
+  reservasVistasHasta?: string | null;
 }) {
   const [vista, setVista] = useState<Vista>(vistaInicial ?? "dashboard");
   const [modal, setModal] = useState<null | "turno" | "cliente">(null);
   const [modalData, setModalData] = useState<{ fecha?: string }>({});
+  const [reservasNuevas, setReservasNuevas] = useState(reservasNuevasCount);
+  const onReservasVistas = useCallback(() => setReservasNuevas(0), []);
 
   const icon = iconoRubro(negocio.rubro);
   const serviciosTurno =
-    (negocio.rubro === "peluqueria" || negocio.rubro === "servicio_tecnico") &&
-    servicios &&
-    servicios.length > 0
+    rubroUsaServicios(negocio.rubro) && servicios && servicios.length > 0
       ? servicios
       : undefined;
 
@@ -161,6 +169,7 @@ export function NegocioShell({
         esOwner={esOwner}
         activa={vista}
         onVista={setVista}
+        reservasNuevas={reservasNuevas}
       />
 
       <div className="mx-auto max-w-[960px] px-4 py-6">
@@ -193,6 +202,15 @@ export function NegocioShell({
           ) : (
             <DashboardResumen {...dashboardProps} />
           ))}
+
+        {vista === "reservas" && esRubroConReservas(negocio.rubro) && (
+          <ReservasNuevas
+            slug={slug}
+            turnos={turnos}
+            vistasHasta={reservasVistasHasta}
+            onVistas={onReservasVistas}
+          />
+        )}
 
         {vista === "agenda" && (
           <TurnosAgenda

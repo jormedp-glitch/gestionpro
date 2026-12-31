@@ -27,11 +27,16 @@ export async function getServiciosDeNegocio(
   negocioId: string,
 ): Promise<Servicio[]> {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("servicios")
     .select("*")
     .eq("negocio_id", negocioId)
     .order("orden")
     .order("nombre");
+  if (error) {
+    // No tragarse el error: un fallo de permisos/RLS NO es "sin servicios".
+    console.error("[getServiciosDeNegocio]", error.message);
+    throw new Error("No se pudieron cargar los servicios.");
+  }
   return (data ?? []) as Servicio[];
 }

@@ -640,6 +640,7 @@ describe("getTurnoPorToken — token + slug", () => {
       servicio: "Corte de pelo",
       fecha: "2026-10-05",
       hora: "10:30",
+      estado: "confirmado",
       direccion: "San Martín 123",
       whatsapp: "11 5555-1234",
       color: null,
@@ -689,15 +690,21 @@ describe("getTurnoPorToken — token + slug", () => {
     expect(resultado).toBeNull();
   });
 
-  it("turno cancelado → null (sin exponer datos)", async () => {
+  it("turno cancelado → estado cancelado (Ronda 10)", async () => {
     db.encolar("turnos", {
       data: turnoFila({ estado: "cancelado" }),
       error: null,
     });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("negocios", { data: { config: {} }, error: null });
 
     const resultado = await getTurnoPorToken("cirowhite", TOKEN);
 
-    expect(resultado).toBeNull();
+    expect(resultado).not.toBeNull();
+    expect(resultado?.estado).toBe("cancelado");
+    expect(resultado?.negocioNombre).toBe("Ciro White");
+    // Sigue sin exponer datos privados del cliente.
+    expect(JSON.stringify(resultado)).not.toContain("telefono");
   });
 
   it("con horarios configurados → los expone como campo seguro", async () => {

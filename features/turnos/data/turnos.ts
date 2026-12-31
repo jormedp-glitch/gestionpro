@@ -33,6 +33,11 @@ export type Turno = Tables<"turnos"> & {
    * turno (`/slug/turno/{acceso_token}`). `select("*")` la incluye.
    */
   acceso_token: string;
+  /**
+   * Origen del turno (Ronda 10): 'manual' (agenda/alta del negocio) u
+   * 'online' (página pública de reservas). Ausente en bases sin el SQL.
+   */
+  origen?: string | null;
 };
 
 /** Turnos del negocio (R8: lectura con el cliente server). */

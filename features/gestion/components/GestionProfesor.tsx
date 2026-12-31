@@ -37,6 +37,8 @@ import type {
 } from "@/features/gym/data/gym";
 import type { Cobro } from "@/features/cobros/data/cobros";
 import type { Profesional } from "@/features/profesionales/data/profesionales";
+import { ServiciosCatalogo } from "@/features/servicios/components/ServiciosCatalogo";
+import type { Servicio } from "@/features/servicios/data/servicios";
 import { estadoAlumno } from "@/lib/domain/congelamiento";
 import type { Horarios } from "@/lib/domain/horarios";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
@@ -51,12 +53,13 @@ import { Input } from "@/lib/ui/input";
 import { toast, Toaster } from "@/lib/ui/toast";
 import { cn } from "@/lib/ui/utils";
 
-type Seccion = "alumnos" | "entrenamientos" | "clases";
+type Seccion = "alumnos" | "entrenamientos" | "clases" | "servicios";
 
 const ETIQUETA_SECCION: Record<Seccion, string> = {
   alumnos: "Alumnos",
   entrenamientos: "Entrenamientos",
   clases: "Clases",
+  servicios: "Servicios",
 };
 
 const ETIQUETA_ESTADO: Record<string, { texto: string; clase: string }> = {
@@ -180,6 +183,7 @@ export function GestionProfesor({
   inscripcionesClases = [],
   asistenciasHoy = [],
   horarios = null,
+  servicios,
 }: {
   slug: string;
   alumnos: GymAlumno[];
@@ -203,8 +207,16 @@ export function GestionProfesor({
   asistenciasHoy?: ClaseAsistencia[];
   /** Horarios de atención (Ronda 9): aviso en clases fuera de horario. */
   horarios?: Horarios | null;
+  /**
+   * Catálogo de servicios (Ronda 10, flag usaServicios): si viene, se muestra
+   * la pestaña "Servicios" (profe). Gimnasio no lo recibe.
+   */
+  servicios?: Servicio[];
 }) {
   const showToast = (msg: string) => toast(msg, { duration: 3000 });
+  const secciones: readonly Seccion[] = servicios
+    ? ["alumnos", "entrenamientos", "clases", "servicios"]
+    : ["alumnos", "entrenamientos", "clases"];
   const [seccion, setSeccion] = useState<Seccion>("alumnos");
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState<
@@ -332,7 +344,7 @@ export function GestionProfesor({
             + Agregar
           </Button>
           <div className="flex gap-1 rounded-xl border border-border p-1">
-            {(["alumnos", "entrenamientos", "clases"] as const).map((valor) => (
+            {secciones.map((valor) => (
               <button
                 key={valor}
                 type="button"
@@ -352,7 +364,15 @@ export function GestionProfesor({
         </div>
       </div>
 
-      {seccion === "entrenamientos" ? (
+      {seccion === "servicios" && servicios ? (
+        <div className="rounded-xl border border-border bg-card p-4">
+          <ServiciosCatalogo
+            slug={slug}
+            servicios={servicios}
+            onToast={showToast}
+          />
+        </div>
+      ) : seccion === "entrenamientos" ? (
         <div className="space-y-8">
           <RutinasGym slug={slug} rutinas={rutinas} showToast={showToast} />
           <BibliotecaEjercicios

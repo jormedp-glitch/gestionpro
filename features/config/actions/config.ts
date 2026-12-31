@@ -12,7 +12,15 @@ import { z } from "zod";
 import { requireOwner } from "@/lib/auth/dal";
 import { configNegocioSchema } from "@/lib/domain/config-negocio";
 import { horariosSchema } from "@/lib/domain/horarios";
-import { guardarConfigNegocio } from "@/lib/server/negocio-config";
+import {
+  esRubroConReservas,
+  puedeActivarReservasOnline,
+} from "@/lib/domain/reservas";
+import {
+  contarServiciosActivos,
+  getConfigNegocioPorId,
+  guardarConfigNegocio,
+} from "@/lib/server/negocio-config";
 import { requireNegocio } from "@/lib/server/negocio";
 
 export type ConfigActionResult = { ok: boolean; error?: string };
@@ -81,5 +89,63 @@ export async function guardarHorarios(
     horarios: parsed.data,
   });
   if (result.ok) revalidatePath(`/${base.data.slug}/configuracion`);
+  return result;
+}
+
+const reservasOnlineFormSchema = z.object({
+  slug: z.string().min(1),
+  // "1" = encender, "0"/(vacío) = apagar. Se persiste SIEMPRE booleano real.
+  activar: z.string().optional(),
+});
+
+/**
+ * Guarda el interruptor "Reservas online" (solo owner, Ronda 10). Apagado
+ * por defecto. Para encender exige rubro habilitado (peluquería/profe),
+ * horarios de atención configurados y al menos un servicio activo; si falta
+ * algo devuelve el motivo. Persiste un booleano JSON REAL (true/false), nunca
+ * texto: el SQL lo compara contra 'true'::jsonb.
+ */
+export async function guardarReservasOnline(
+  _prev: ConfigActionResult,
+  formData: FormData,
+): Promise<ConfigActionResult> {
+  const parsed = reservasOnlineFormSchema.safeParse(
+    Object.fromEntries(formData),
+  );
+  if (!parsed.success) return { ok: false, error: "Datos inválidos." };
+  const { slug } = parsed.data;
+  const activar = parsed.data.activar === "1";
+
+  const negocio = await requireNegocio(slug);
+  await requireOwner(negocio.id);
+
+  if (!esRubroConReservas(negocio.rubro)) {
+    return {
+      ok: false,
+      error:
+        "Las reservas online están disponibles solo para peluquería y profe.",
+    };
+  }
+
+  if (activar) {
+    const config = await getConfigNegocioPorId(negocio.id);
+    const serviciosActivos = await contarServiciosActivos(negocio.id);
+    const habilitacion = puedeActivarReservasOnline({
+      rubro: negocio.rubro,
+      horarios: config?.horarios ?? null,
+      serviciosActivos,
+    });
+    if (!habilitacion.ok) {
+      return { ok: false, error: habilitacion.mensaje };
+    }
+  }
+
+  const result = await guardarConfigNegocio(negocio.id, {
+    reservas_online: activar,
+  });
+  if (result.ok) {
+    revalidatePath(`/${slug}/configuracion`);
+    revalidatePath(`/${slug}`);
+  }
   return result;
 }

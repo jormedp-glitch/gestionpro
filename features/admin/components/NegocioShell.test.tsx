@@ -42,6 +42,9 @@ vi.mock("@/features/gym/components/RutinasGym", () => ({
 vi.mock("@/features/gym/components/BibliotecaEjercicios", () => ({
   BibliotecaEjercicios: () => <div data-testid="seccion-biblioteca" />,
 }));
+vi.mock("@/features/reservas/components/ReservasNuevas", () => ({
+  ReservasNuevas: () => <div data-testid="seccion-reservas" />,
+}));
 
 import { NegocioShell } from "./NegocioShell";
 import type { Vista } from "./NegocioHeader";

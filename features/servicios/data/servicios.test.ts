@@ -1,6 +1,7 @@
 // features/servicios/data/servicios.test.ts
 //
 // Lectura del catálogo: el query se scopea por negocio y ordena por orden/nombre.
+// Ronda 10: un error de query se propaga (no se convierte en [] silencioso).
 
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
@@ -11,6 +12,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import {
+  errorPostgrest,
   prepararMockSupabase,
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
@@ -59,5 +61,19 @@ describe("getServiciosDeNegocio", () => {
   it("sin filas devuelve []", async () => {
     db.encolar("servicios", { data: null, error: null });
     await expect(getServiciosDeNegocio("negocio-1")).resolves.toEqual([]);
+  });
+
+  it("propaga el error de query (permission denied) en vez de devolver []", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.encolar("servicios", {
+      data: null,
+      error: errorPostgrest("permission denied for table servicios", "42501"),
+    });
+
+    await expect(getServiciosDeNegocio("negocio-1")).rejects.toThrow(
+      /servicios/i,
+    );
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

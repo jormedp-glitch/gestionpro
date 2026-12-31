@@ -31,6 +31,17 @@ export interface ConfigNegocio {
   portadaUrl: string;
   /** Horarios de atención (Ronda 9). Ausente = comportamiento default. */
   horarios?: Horarios;
+  /**
+   * Interruptor "Reservas online" (Ronda 10). SIEMPRE booleano JSON real
+   * (`true`/`false`), NUNCA texto: el SQL lo compara contra `'true'::jsonb`.
+   * Ausente = apagado.
+   */
+  reservas_online?: boolean;
+  /**
+   * Timestamp ISO del último "visto" del contador "Reservas nuevas" (Ronda
+   * 10). Ausente o inválido = nunca abrió la sección.
+   */
+  reservas_vistas_hasta?: string;
 }
 
 /** Configuración sin datos (negocio que nunca cargó nada). */
@@ -129,6 +140,17 @@ export function normalizarConfigNegocio(
   // la config queda igual que antes y el negocio usa el comportamiento default.
   const horarios = normalizarHorarios(entrada?.horarios);
   if (horarios) normalizada.horarios = horarios;
+  // Ronda 10: solo se copian si existen (no alteran `getConfigPublica`, que
+  // decide si hay algo cargado mirando las claves presentes).
+  if (typeof entrada?.reservas_online === "boolean") {
+    normalizada.reservas_online = entrada.reservas_online;
+  }
+  if (
+    typeof entrada?.reservas_vistas_hasta === "string" &&
+    Number.isFinite(Date.parse(entrada.reservas_vistas_hasta))
+  ) {
+    normalizada.reservas_vistas_hasta = entrada.reservas_vistas_hasta;
+  }
   return normalizada;
 }
 
@@ -166,6 +188,16 @@ export function normalizarConfigParcial(
   if (entrada.horarios !== undefined) {
     const horarios = normalizarHorarios(entrada.horarios);
     if (horarios) parcial.horarios = horarios;
+  }
+  // Ronda 10: boolean real, nunca texto (el SQL compara contra 'true'::jsonb).
+  if (typeof entrada.reservas_online === "boolean") {
+    parcial.reservas_online = entrada.reservas_online;
+  }
+  if (
+    typeof entrada.reservas_vistas_hasta === "string" &&
+    Number.isFinite(Date.parse(entrada.reservas_vistas_hasta))
+  ) {
+    parcial.reservas_vistas_hasta = entrada.reservas_vistas_hasta;
   }
   return parcial;
 }

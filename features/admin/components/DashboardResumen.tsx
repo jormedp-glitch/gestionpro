@@ -129,6 +129,11 @@ export function DashboardResumen({
                   {/* Mismo criterio que la agenda (#179): 📌 compromiso interno
                       sin teléfono, 👤 con teléfono para avisar. */}
                   {t.telefono ? "👤" : "📌"} {t.cliente_nombre} · {t.servicio}
+                  {t.origen === "online" && (
+                    <span className="ml-2 rounded-full bg-sky-500/15 px-2 py-0.5 text-[0.65rem] font-medium text-sky-700 dark:text-sky-400">
+                      Online
+                    </span>
+                  )}
                 </div>
                 {/* Color por estado (#190), compartido con la agenda. */}
                 <span className={cn("text-xs", claseEstadoTurno(t.estado))}>

@@ -119,6 +119,21 @@ export function mensajeTurnoConfirmado(
   return `Hola ${cliente} 👋 Tu turno en *${negocio}* es el ${fecha} a las ${hora}hs.${atiende}${cierre}`;
 }
 
+/**
+ * Aviso de turno cancelado (Ronda 10): el dueño lo dispara desde la agenda
+ * con el link de WhatsApp prearmado cuando anula un turno. Fecha dd/mm/aaaa.
+ */
+export function mensajeTurnoCancelado(
+  negocio: string,
+  cliente: string,
+  fecha: string,
+  hora: string,
+  profesional?: string | null,
+): string {
+  const conQuien = profesional?.trim() ? ` con ${profesional.trim()}` : "";
+  return `Hola ${cliente} 👋 Te avisamos que tu turno en *${negocio}* del ${fecha} a las ${hora}hs${conQuien} fue cancelado. Si querés reservar otro horario, escribinos. ¡Gracias!`;
+}
+
 /** Demora de turno. Redacción vigente del monolito: +30 min fijo. */
 export function mensajeDemora(
   cliente: string,

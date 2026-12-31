@@ -29,7 +29,10 @@ import { NuevoTurnoModal } from "@/features/turnos/components/NuevoTurnoModal";
 import { diaDeSemana, diasDeLaSemana, sumarDias } from "@/lib/domain/agenda";
 import { esDiaCerrado, type Horarios } from "@/lib/domain/horarios";
 import { claseEstadoTurno } from "@/lib/domain/estados-turno";
-import { mensajeTurnoConfirmado } from "@/lib/domain/mensajes";
+import {
+  mensajeTurnoCancelado,
+  mensajeTurnoConfirmado,
+} from "@/lib/domain/mensajes";
 import {
   ETIQUETAS_TIPO_TURNO,
   ICONO_TIPO_TURNO,
@@ -354,6 +357,7 @@ export function TurnosAgenda({
           // resuelto (completado/cancelado/no vino) no aplican.
           const vigente = t.estado === "confirmado";
           const cancelado = t.estado === "cancelado";
+          const online = t.origen === "online";
           const tipo = t.tipo && esTipoTurno(t.tipo) ? t.tipo : null;
           const esTarea = tipo !== null && tipo !== "turno";
           return (
@@ -418,6 +422,13 @@ export function TurnosAgenda({
                     · {nombrePuesto.get(t.puesto_id) ?? "Puesto"}
                   </span>
                 )}
+                {/* Marca "Online" (Ronda 10): reserva hecha desde la página
+                    pública. */}
+                {online && (
+                  <span className="ml-2 rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-400">
+                    Online
+                  </span>
+                )}
                 {/* Estado visible (#190): cancelado / no vino quedan en la
                     agenda y el color los distingue de un vistazo. */}
                 <span
@@ -460,6 +471,30 @@ export function TurnosAgenda({
                     className="cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
                   >
                     📲 Avisar por WhatsApp
+                  </button>
+                )}
+                {cancelado && telefono && (
+                  <button
+                    type="button"
+                    aria-label="Avisar cancelación por WhatsApp"
+                    onClick={() =>
+                      window.open(
+                        buildWhatsAppLink(
+                          telefono,
+                          mensajeTurnoCancelado(
+                            negocioNombre,
+                            t.cliente_nombre || "cliente",
+                            formatFecha(t.fecha),
+                            formatHora(t.hora),
+                            nombreTecnico,
+                          ),
+                        ),
+                        "_blank",
+                      )
+                    }
+                    className="cursor-pointer rounded-lg border border-green-500/25 bg-green-500/10 px-2.5 py-1 text-xs text-green-700 dark:text-green-500"
+                  >
+                    📲 Avisar cancelación
                   </button>
                 )}
                 {vigente && (

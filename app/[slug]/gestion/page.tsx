@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser, isOwner } from "@/lib/auth/dal";
 import { requireNegocio } from "@/lib/server/negocio";
 import { esRubroGymCore } from "@/lib/domain/rubros";
+import { rubroUsaServicios } from "@/lib/domain/reservas";
 import { horaArgentina, hoyArgentina } from "@/lib/domain/formato";
 import { getClientesDeNegocio } from "@/features/clientes/data/clientes";
 import { getCobrosDeNegocio } from "@/features/cobros/data/cobros";
@@ -49,6 +50,9 @@ export default async function GestionPage({
   const esGymCore = esRubroGymCore(negocio.rubro);
   const esPeluqueria = negocio.rubro === "peluqueria";
   if (!esGymCore && !esPeluqueria) redirect(`/${slug}`);
+  // Catálogo de servicios por rubro (`usaServicios`): peluquería y profe
+  // (Ronda 10); gimnasio no lo usa.
+  const cargaServicios = rubroUsaServicios(negocio.rubro);
 
   const hoy = hoyArgentina();
   const ahora = horaArgentina();
@@ -72,7 +76,7 @@ export default async function GestionPage({
     getCobrosDeNegocio(negocio.id),
     esPeluqueria ? getClientesDeNegocio(negocio.id) : Promise.resolve([]),
     esPeluqueria ? getTurnosDeNegocio(negocio.id) : Promise.resolve([]),
-    esPeluqueria ? getServiciosDeNegocio(negocio.id) : Promise.resolve([]),
+    cargaServicios ? getServiciosDeNegocio(negocio.id) : Promise.resolve([]),
     esGymCore ? getAlumnosDeNegocio(negocio.id) : Promise.resolve([]),
     esGymCore ? getRutinasDeNegocio(negocio.id) : Promise.resolve([]),
     esGymCore ? getEjerciciosDeNegocio(negocio.id) : Promise.resolve([]),
@@ -146,6 +150,7 @@ export default async function GestionPage({
           inscripcionesClases={inscripcionesClases}
           asistenciasHoy={asistenciasHoy}
           horarios={configNegocio?.horarios ?? null}
+          servicios={cargaServicios ? servicios : undefined}
         />
       )}
     </>

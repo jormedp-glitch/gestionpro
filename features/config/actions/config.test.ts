@@ -35,7 +35,11 @@ import {
   type SupabaseMock,
 } from "@/lib/testing/supabase-query-mock";
 import type { Horarios } from "@/lib/domain/horarios";
-import { guardarConfig, guardarHorarios } from "./config";
+import {
+  guardarConfig,
+  guardarHorarios,
+  guardarReservasOnline,
+} from "./config";
 
 const HORARIOS: Horarios = {
   dias: {
@@ -153,5 +157,111 @@ describe("guardarHorarios · merge con el resto de la config", () => {
     expect(result.error).toBeTruthy();
     expect(mockRequireNegocio).not.toHaveBeenCalled();
     expect(db.consultas("negocios")).toHaveLength(0);
+  });
+});
+
+describe("guardarReservasOnline — interruptor con booleano real", () => {
+  function actualizaciones() {
+    return db
+      .consultas("negocios")
+      .filter((consulta) => consulta.update.mock.calls.length > 0);
+  }
+
+  it("enciende con horarios y al menos un servicio activo → guarda true booleano", async () => {
+    db.encolar("negocios", {
+      data: { config: { horarios: HORARIOS } },
+      error: null,
+    });
+    db.encolar("servicios", { data: [{ id: "s1" }], error: null });
+    db.encolar("negocios", {
+      data: { config: { horarios: HORARIOS } },
+      error: null,
+    });
+    db.encolar("negocios", { data: null, error: null }); // update
+
+    const result = await guardarReservasOnline(
+      { ok: false },
+      fd({ slug: "pelusa", activar: "1" }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    const updates = actualizaciones();
+    expect(updates).toHaveLength(1);
+    const payload = updates[0].update.mock.calls[0][0] as {
+      config: Record<string, unknown>;
+    };
+    expect(payload.config.reservas_online).toBe(true);
+    expect(typeof payload.config.reservas_online).toBe("boolean");
+    expect(payload.config.horarios).toEqual(HORARIOS);
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/pelusa/configuracion");
+  });
+
+  it("no enciende sin horarios configurados y explica el motivo", async () => {
+    db.encolar("negocios", { data: { config: {} }, error: null });
+    db.encolar("servicios", { data: [{ id: "s1" }], error: null });
+
+    const result = await guardarReservasOnline(
+      { ok: false },
+      fd({ slug: "pelusa", activar: "1" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/horarios/i);
+    expect(actualizaciones()).toHaveLength(0);
+  });
+
+  it("no enciende sin servicios activos y explica el motivo", async () => {
+    db.encolar("negocios", {
+      data: { config: { horarios: HORARIOS } },
+      error: null,
+    });
+    db.encolar("servicios", { data: [], error: null });
+
+    const result = await guardarReservasOnline(
+      { ok: false },
+      fd({ slug: "pelusa", activar: "1" }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/servicio/i);
+    expect(actualizaciones()).toHaveLength(0);
+  });
+
+  it("taller no puede encender (rubro no habilitado)", async () => {
+    mockRequireNegocio.mockResolvedValueOnce({
+      id: "neg-1",
+      nombre: "Taller",
+      slug: "pelusa",
+      rubro: "servicio_tecnico",
+    });
+    const result = await guardarReservasOnline(
+      { ok: false },
+      fd({ slug: "pelusa", activar: "1" }),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/peluquería y profe/i);
+    expect(db.consultas("negocios")).toHaveLength(0);
+  });
+
+  it("apagar guarda false booleano sin pedir horarios ni servicios", async () => {
+    db.encolar("negocios", {
+      data: { config: { horarios: HORARIOS, reservas_online: true } },
+      error: null,
+    });
+    db.encolar("negocios", { data: null, error: null }); // update
+
+    const result = await guardarReservasOnline(
+      { ok: false },
+      fd({ slug: "pelusa", activar: "0" }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(db.consultas("servicios")).toHaveLength(0);
+    const updates = actualizaciones();
+    const payload = updates[0].update.mock.calls[0][0] as {
+      config: Record<string, unknown>;
+    };
+    expect(payload.config.reservas_online).toBe(false);
+    expect(payload.config.horarios).toEqual(HORARIOS);
   });
 });

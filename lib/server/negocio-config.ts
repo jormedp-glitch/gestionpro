@@ -66,6 +66,28 @@ export async function getConfigNegocioPorId(
 }
 
 /**
+ * Cantidad de servicios activos del negocio (Ronda 10): la usa el interruptor
+ * "Reservas online" para exigir al menos 1 servicio activo. Service-role para
+ * leer sin depender de la sesión/RLS. Un error de query NO se convierte en 0:
+ * se loguea y se propaga para no mostrar "Cargá un servicio" cuando en
+ * realidad falló la lectura (p. ej. falta de grants de tabla).
+ */
+export async function contarServiciosActivos(
+  negocioId: string,
+): Promise<number> {
+  const { data, error } = await admin()
+    .from("servicios")
+    .select("id")
+    .eq("negocio_id", negocioId)
+    .eq("activo", true);
+  if (error) {
+    console.error("[contarServiciosActivos]", error.message);
+    throw new Error("No se pudieron contar los servicios activos.");
+  }
+  return (data ?? []).length;
+}
+
+/**
  * Guarda la configuración (valida el llamador con requireOwner antes).
  * MERGEA el patch sobre `negocios.config` existente: guardar la config pública
  * no borra `horarios` y guardar los horarios no borra WhatsApp, alias,
@@ -484,6 +506,8 @@ export interface TurnoPublicoToken {
   servicio: string;
   fecha: string;
   hora: string;
+  /** Estado del turno (Ronda 10: "Tu turno" muestra "Cancelado"). */
+  estado: string | null;
   direccion: string | null;
   whatsapp: string | null;
   /** Color principal del negocio (hex seguro) o null si no cargó. */
@@ -494,9 +518,10 @@ export interface TurnoPublicoToken {
 
 /**
  * Datos públicos de un turno validados por token + slug. Solo expone campos
- * seguros (nombre del negocio/profe, servicio, fecha/hora, dirección y
- * WhatsApp del NEGOCIO). Nunca el teléfono del cliente ni notas. Un turno
- * cancelado o de otro negocio devuelve null (link no disponible).
+ * seguros (nombre del negocio/profe, servicio, fecha/hora, estado, dirección y
+ * WhatsApp del NEGOCIO). Nunca el teléfono del cliente ni notas. Un turno de
+ * otro negocio o un token inválido devuelve null. Un turno cancelado SÍ se
+ * devuelve (Ronda 10): "Tu turno" lo muestra como "Cancelado".
  */
 export async function getTurnoPorToken(
   slug: string,
@@ -518,7 +543,6 @@ export async function getTurnoPorToken(
       estado: string | null;
       profesional_id: string | null;
     };
-    if (filaTurno.estado === "cancelado") return null;
 
     const { data: negocio, error: errorNegocio } = await supabase
       .from("negocios")
@@ -554,6 +578,7 @@ export async function getTurnoPorToken(
       servicio: filaTurno.servicio ?? "",
       fecha: filaTurno.fecha,
       hora: filaTurno.hora,
+      estado: filaTurno.estado ?? null,
       direccion: config?.direccion?.trim() || null,
       whatsapp: config?.whatsapp?.trim() || null,
       color: colorSeguro(config),

@@ -10,11 +10,20 @@ import { requireNegocio } from "@/lib/server/negocio";
 import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 import { ConfigNegocio } from "@/features/config/components/ConfigNegocio";
 import { HorariosConfig } from "@/features/config/components/HorariosConfig";
+import { ReservasOnlineConfig } from "@/features/config/components/ReservasOnlineConfig";
 import { EquipoConfig } from "@/features/profesionales/components/EquipoConfig";
 import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 import { PuestosConfig } from "@/features/puestos/components/PuestosConfig";
 import { getPuestosDeNegocio } from "@/features/puestos/data/puestos";
-import { getConfigNegocioPorId } from "@/lib/server/negocio-config";
+import {
+  esRubroConReservas,
+  puedeActivarReservasOnline,
+  reservasOnlineActivas,
+} from "@/lib/domain/reservas";
+import {
+  contarServiciosActivos,
+  getConfigNegocioPorId,
+} from "@/lib/server/negocio-config";
 
 export default async function ConfiguracionPage({
   params,
@@ -24,10 +33,22 @@ export default async function ConfiguracionPage({
   const { slug } = await params;
   const negocio = await requireNegocio(slug);
   await requireOwner(negocio.id);
-  const config = await getConfigNegocioPorId(negocio.id);
-  const profesionales = await getProfesionalesDeNegocio(negocio.id);
-  const puestos =
-    negocio.rubro === "peluqueria" ? await getPuestosDeNegocio(negocio.id) : [];
+  const esReservas = esRubroConReservas(negocio.rubro);
+  const [config, profesionales, puestos, serviciosActivos] = await Promise.all([
+    getConfigNegocioPorId(negocio.id),
+    getProfesionalesDeNegocio(negocio.id),
+    negocio.rubro === "peluqueria"
+      ? getPuestosDeNegocio(negocio.id)
+      : Promise.resolve([]),
+    // Mismo origen que la action (service-role, activo=true): no depende de
+    // RLS ni de leer toda la tabla en la página.
+    esReservas ? contarServiciosActivos(negocio.id) : Promise.resolve(0),
+  ]);
+  const habilitacion = puedeActivarReservasOnline({
+    rubro: negocio.rubro,
+    horarios: config?.horarios ?? null,
+    serviciosActivos,
+  });
 
   return (
     <>
@@ -39,6 +60,13 @@ export default async function ConfiguracionPage({
       />
       <ConfigNegocio slug={slug} config={config} />
       <HorariosConfig slug={slug} horarios={config?.horarios ?? null} />
+      {esReservas && (
+        <ReservasOnlineConfig
+          slug={slug}
+          activo={reservasOnlineActivas(config)}
+          habilitacion={habilitacion}
+        />
+      )}
       <EquipoConfig
         slug={slug}
         rubro={negocio.rubro}
