@@ -19,10 +19,14 @@ import {
 } from "@/lib/domain/color";
 import { Card } from "@/lib/ui/card";
 import { EmptyState } from "@/lib/ui/empty-state";
+import { ESTILO_PAGINA_PUBLICA } from "@/lib/ui/public-theme";
 
 function ReservasNoDisponibles() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4 text-neutral-900">
+    <div
+      className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4 text-neutral-900"
+      style={ESTILO_PAGINA_PUBLICA}
+    >
       <EmptyState
         className="w-full max-w-sm"
         title="Reservas online"
@@ -71,7 +75,7 @@ export default async function ReservarPage({
   return (
     <div
       className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4 text-neutral-900"
-      style={vars}
+      style={{ ...vars, ...ESTILO_PAGINA_PUBLICA }}
     >
       <Card className="w-full max-w-md overflow-hidden rounded-2xl border-black/5 bg-white p-0">
         <div

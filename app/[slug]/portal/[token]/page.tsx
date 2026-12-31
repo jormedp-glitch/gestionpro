@@ -28,11 +28,15 @@ import {
 } from "@/lib/server/negocio-config";
 import { PortalAlumno } from "@/features/portal/components/PortalAlumno";
 import { EmptyState } from "@/lib/ui/empty-state";
+import { ESTILO_PAGINA_PUBLICA } from "@/lib/ui/public-theme";
 
 /** Estado neutral: mismo render para token inválido y para token desconocido. */
 function NoDisponible() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
+    <div
+      className="flex min-h-screen items-center justify-center bg-muted/40 p-4 text-neutral-900"
+      style={ESTILO_PAGINA_PUBLICA}
+    >
       <EmptyState
         className="w-full max-w-sm"
         title="🔗 Link no disponible"

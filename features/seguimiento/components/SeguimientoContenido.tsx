@@ -17,6 +17,7 @@
 
 import { useActionState, useState, type CSSProperties } from "react";
 import Image from "next/image";
+import { ESTILO_PAGINA_PUBLICA } from "@/lib/ui/public-theme";
 import {
   aprobarPresupuestoWeb,
   type AprobarPresupuestoResult,
@@ -55,7 +56,10 @@ import { IconoLaptop, IconoWhatsApp } from "@/lib/ui/iconos";
 
 export function CargandoReparacion() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7]">
+    <div
+      className="flex min-h-screen items-center justify-center bg-[#F5F5F7] text-neutral-900"
+      style={ESTILO_PAGINA_PUBLICA}
+    >
       <div className="text-center text-neutral-500">
         <div className="mb-2 text-4xl">🔍</div>
         <p>Consultando el estado de la reparación...</p>
@@ -192,7 +196,10 @@ export function SeguimientoContenido({
   } as unknown as CSSProperties;
 
   return (
-    <div className="min-h-screen bg-[#F5F5F7] text-neutral-900" style={vars}>
+    <div
+      className="min-h-screen bg-[#F5F5F7] text-neutral-900"
+      style={{ ...vars, ...ESTILO_PAGINA_PUBLICA }}
+    >
       <div className="mx-auto max-w-lg space-y-4 px-4 py-4 pb-10">
         {/* HERO */}
         <section

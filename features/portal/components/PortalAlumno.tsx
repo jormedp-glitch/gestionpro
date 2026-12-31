@@ -16,6 +16,7 @@
 
 import { useActionState, useState, type CSSProperties } from "react";
 import Image from "next/image";
+import { ESTILO_PAGINA_PUBLICA } from "@/lib/ui/public-theme";
 import {
   avanzarSesionPortal,
   desmarcarCompletadoPortal,
@@ -410,7 +411,10 @@ export function PortalAlumno({
   const actividadesConVideo = actividades.filter((a) => a.url_video);
 
   return (
-    <div className="min-h-screen bg-[#F5F5F7] text-neutral-900" style={vars}>
+    <div
+      className="min-h-screen bg-[#F5F5F7] text-neutral-900"
+      style={{ ...vars, ...ESTILO_PAGINA_PUBLICA }}
+    >
       <div
         className={`mx-auto max-w-lg space-y-4 px-4 py-4 ${whatsappUrl ? "pb-28" : "pb-10"}`}
       >

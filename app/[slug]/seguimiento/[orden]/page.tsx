@@ -15,10 +15,14 @@ import { getDatosSeguimientoPorToken } from "@/lib/server/negocio-config";
 import { SeguimientoContenido } from "@/features/seguimiento/components/SeguimientoContenido";
 import type { SeguimientoPublico } from "@/features/seguimiento/contrato";
 import { EmptyState } from "@/lib/ui/empty-state";
+import { ESTILO_PAGINA_PUBLICA } from "@/lib/ui/public-theme";
 
 function EnlaceVencido() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
+    <div
+      className="flex min-h-screen items-center justify-center bg-muted/40 p-4 text-neutral-900"
+      style={ESTILO_PAGINA_PUBLICA}
+    >
       <EmptyState
         className="w-full max-w-sm"
         title="🔗 Enlace no válido"

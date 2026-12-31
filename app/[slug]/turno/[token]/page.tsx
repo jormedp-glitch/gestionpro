@@ -27,11 +27,15 @@ import { puedeCancelarReserva } from "@/lib/domain/reservas";
 import { buildWhatsAppLink } from "@/lib/domain/wa";
 import { Card } from "@/lib/ui/card";
 import { EmptyState } from "@/lib/ui/empty-state";
+import { ESTILO_PAGINA_PUBLICA } from "@/lib/ui/public-theme";
 import { cn } from "@/lib/ui/utils";
 
 function NoDisponible() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
+    <div
+      className="flex min-h-screen items-center justify-center bg-muted/40 p-4 text-neutral-900"
+      style={ESTILO_PAGINA_PUBLICA}
+    >
       <EmptyState
         className="w-full max-w-sm"
         title="🔗 Link no disponible"
@@ -95,7 +99,7 @@ export default async function TurnoPublicoPage({
   return (
     <div
       className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4 text-neutral-900"
-      style={vars}
+      style={{ ...vars, ...ESTILO_PAGINA_PUBLICA }}
     >
       <Card className="w-full max-w-sm overflow-hidden rounded-2xl border-black/5 bg-white p-0">
         <div
