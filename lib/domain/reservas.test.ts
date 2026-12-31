@@ -149,6 +149,9 @@ describe("config por rubro (genérica)", () => {
     expect(cfg?.bloqueos.puestos).toBe(true);
     expect(cfg?.bloqueos.clases).toBe(false);
     expect(cfg?.pasos).toContain("profesional");
+    expect(cfg?.pasos).toContain("dia_hora");
+    expect(cfg?.pasos).not.toContain("fecha");
+    expect(cfg?.pasos).not.toContain("hora");
     expect(cfg?.etiquetaRecurso).toBe("Estilista");
     expect(cfg?.etiquetaServicio).toBe("Servicio");
   });
@@ -160,6 +163,7 @@ describe("config por rubro (genérica)", () => {
     expect(cfg?.bloqueos.clases).toBe(true);
     expect(cfg?.pasos).not.toContain("profesional");
     expect(cfg?.pasos[0]).toBe("servicio");
+    expect(cfg?.pasos).toContain("dia_hora");
     expect(cfg?.etiquetaRecurso).toBe("Profe");
     expect(cfg?.etiquetaServicio).toBe("Tipo de sesión");
   });

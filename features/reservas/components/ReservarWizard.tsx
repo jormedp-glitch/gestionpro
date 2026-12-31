@@ -5,18 +5,24 @@
 // ConfigReservasRubro. Estilo visual del portal de turno (variables --marca).
 // La disponibilidad se consulta por Server Action (solo horarios libres/
 // ocupados); la reserva final llama a crearReserva y redirige a "Tu turno".
+//
+// Paso "Día y hora" rediseñado: tira semanal de días con estados y motivos,
+// búsqueda automática del primer día con lugar, horarios libres agrupados por
+// franja (Mañana/Tarde/Noche), atajo "Primer turno libre" y barra resumen fija
+// abajo con Continuar/Anterior. Toda la lógica pura vive en
+// lib/domain/reservas-calendario.ts.
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import {
   crearReserva,
   obtenerDisponibilidad,
-  type DisponibilidadActionResult,
   type ReservaActionResult,
 } from "@/features/reservas/actions/reservas";
+import { sumarDias } from "@/lib/domain/agenda";
 import { formatARS, formatFecha } from "@/lib/domain/formato";
 import type { Horarios } from "@/lib/domain/horarios";
 import {
@@ -25,6 +31,22 @@ import {
   type ConfigReservasRubro,
   type PasoReserva,
 } from "@/lib/domain/reservas";
+import {
+  agruparHorariosPorFranja,
+  armarSemanaVisible,
+  esDiaConsultable,
+  estadoDiaReserva,
+  etiquetaDiaCorta,
+  etiquetaMesVisible,
+  horasLibresDe,
+  inicioSemanaReserva,
+  partesDiaCorto,
+  primerDiaConHorarioLibre,
+  puedeAvanzarSemana,
+  puedeRetrocederSemana,
+  semanasDeBusqueda,
+  type EstadoDiaReserva,
+} from "@/lib/domain/reservas-calendario";
 import { Input } from "@/lib/ui/input";
 import { cn } from "@/lib/ui/utils";
 
@@ -40,6 +62,8 @@ export interface ProfesionalWizard {
   nombre: string;
   foto_url: string | null;
 }
+
+type HorariosDia = Array<{ hora: string; libre: boolean }>;
 
 const CLASE_OPCION =
   "flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border bg-white px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2";
@@ -86,12 +110,33 @@ export function ReservarWizard({
   const [telefono, setTelefono] = useState("");
   const [honeypot, setHoneypot] = useState("");
 
-  const [slots, setSlots] = useState<Array<{ hora: string; libre: boolean }>>(
-    [],
+  const [inicioSemana, setInicioSemana] = useState(() =>
+    inicioSemanaReserva(fechaMin),
   );
-  const [cargandoSlots, setCargandoSlots] = useState(false);
-  const [errorSlots, setErrorSlots] = useState<string | null>(null);
-  const [refrescarSlots, setRefrescarSlots] = useState(0);
+  const [disponibilidad, setDisponibilidad] = useState<
+    Record<string, HorariosDia>
+  >({});
+  const [erroresDisponibilidad, setErroresDisponibilidad] = useState<
+    Record<string, string>
+  >({});
+  const [buscandoDia, setBuscandoDia] = useState(false);
+  const [primerTurnoLibre, setPrimerTurnoLibre] = useState<{
+    fecha: string;
+    hora: string;
+  } | null>(null);
+  const [refrescar, setRefrescar] = useState(0);
+
+  const dispRef = useRef<Record<string, HorariosDia>>({});
+  const erroresRef = useRef<Record<string, string>>({});
+  const enCursoRef = useRef<Set<string>>(new Set());
+  const generacionRef = useRef(0);
+  const contextoRef = useRef("");
+  const fechaRef = useRef("");
+  const [contextoIniciado, setContextoIniciado] = useState("");
+
+  useEffect(() => {
+    fechaRef.current = fecha;
+  }, [fecha]);
 
   const [resultado, formAction, enviando] = useActionState(crearReserva, {
     ok: false,
@@ -101,57 +146,175 @@ export function ReservarWizard({
   const profesionalElegido =
     profesionales.find((p) => p.id === profesionalId) ?? null;
 
+  const consultarFechas = useCallback(
+    async (fechas: string[], gen: number) => {
+      const pendientes = fechas.filter(
+        (dia) =>
+          !(dia in dispRef.current) && !enCursoRef.current.has(`${gen}:${dia}`),
+      );
+      if (pendientes.length === 0) return;
+      for (const dia of pendientes) {
+        enCursoRef.current.add(`${gen}:${dia}`);
+      }
+      const resultados = await Promise.all(
+        pendientes.map(async (dia) => {
+          try {
+            const respuesta = await obtenerDisponibilidad({
+              slug,
+              servicio_id: servicioId,
+              fecha: dia,
+              profesional_id: profesionalId || undefined,
+            });
+            return {
+              fecha: dia,
+              horarios: respuesta.ok ? (respuesta.horarios ?? []) : [],
+              error: respuesta.ok
+                ? null
+                : (respuesta.error ??
+                  "No se pudo consultar la disponibilidad."),
+            };
+          } catch {
+            return {
+              fecha: dia,
+              horarios: [] as HorariosDia,
+              error: "No se pudo consultar la disponibilidad. Probá de nuevo.",
+            };
+          } finally {
+            enCursoRef.current.delete(`${gen}:${dia}`);
+          }
+        }),
+      );
+      if (gen !== generacionRef.current) return;
+      for (const item of resultados) {
+        dispRef.current[item.fecha] = item.horarios;
+        if (item.error) {
+          erroresRef.current[item.fecha] = item.error;
+        } else {
+          delete erroresRef.current[item.fecha];
+        }
+      }
+      setDisponibilidad({ ...dispRef.current });
+      setErroresDisponibilidad({ ...erroresRef.current });
+    },
+    [slug, servicioId, profesionalId],
+  );
+
+  // Al entrar al paso "Día y hora" (o si cambió servicio/profesional):
+  // resetear y buscar el primer día con horarios libres, semana por semana,
+  // hasta 30 días (máximo 5 semanas). La generación invalida respuestas viejas.
+  useEffect(() => {
+    if (paso !== "dia_hora" || !servicioId) return;
+    const clave = `${servicioId}|${profesionalId}`;
+    if (contextoRef.current === clave) return;
+    contextoRef.current = clave;
+    setContextoIniciado(clave);
+    generacionRef.current += 1;
+    const gen = generacionRef.current;
+    dispRef.current = {};
+    erroresRef.current = {};
+    enCursoRef.current.clear();
+    setDisponibilidad({});
+    setErroresDisponibilidad({});
+    setFecha("");
+    setHora("");
+    setPrimerTurnoLibre(null);
+    setInicioSemana(inicioSemanaReserva(fechaMin));
+    setBuscandoDia(true);
+
+    void (async () => {
+      const semanas = semanasDeBusqueda(fechaMin, fechaMax, 5);
+      for (const inicio of semanas) {
+        if (gen !== generacionRef.current) return;
+        const dias = armarSemanaVisible(inicio);
+        const elegibles = dias.filter((dia) =>
+          esDiaConsultable(dia, fechaMin, fechaMax, horarios),
+        );
+        await consultarFechas(elegibles, gen);
+        if (gen !== generacionRef.current) return;
+        const encontrado = primerDiaConHorarioLibre({
+          fechas: dias,
+          disponibilidadPorFecha: dispRef.current,
+          hoy: fechaMin,
+          fechaMax,
+          horarios,
+        });
+        if (encontrado) {
+          setPrimerTurnoLibre(encontrado);
+          setInicioSemana(inicioSemanaReserva(encontrado.fecha));
+          setFecha(encontrado.fecha);
+          setHora("");
+          setBuscandoDia(false);
+          return;
+        }
+      }
+      if (gen !== generacionRef.current) return;
+      setBuscandoDia(false);
+      setFecha("");
+      setHora("");
+    })();
+  }, [
+    paso,
+    servicioId,
+    profesionalId,
+    fechaMin,
+    fechaMax,
+    horarios,
+    consultarFechas,
+  ]);
+
+  // Consulta en paralelo SOLO los días visibles de la semana actual (los que
+  // aún no están en caché para este servicio/profesional).
+  useEffect(() => {
+    if (paso !== "dia_hora" || !servicioId) return;
+    const dias = armarSemanaVisible(inicioSemana);
+    const gen = generacionRef.current;
+    const faltantes = dias.filter(
+      (dia) =>
+        esDiaConsultable(dia, fechaMin, fechaMax, horarios) &&
+        !(dia in dispRef.current) &&
+        !enCursoRef.current.has(`${gen}:${dia}`),
+    );
+    if (faltantes.length === 0) return;
+    void consultarFechas(faltantes, gen);
+  }, [
+    paso,
+    inicioSemana,
+    servicioId,
+    profesionalId,
+    fechaMin,
+    fechaMax,
+    horarios,
+    refrescar,
+    consultarFechas,
+  ]);
+
   // Redirección al link "Tu turno" tras crear la reserva.
   useEffect(() => {
     if (resultado.ok && resultado.token) {
       router.push(`/${slug}/turno/${resultado.token}`);
     } else if (resultado.motivo === "ocupado") {
-      // El horario se ocupó entre la consulta y el envío: volver a horarios y
-      // recargar la disponibilidad.
+      // Se ocupó entre la consulta y el envío: invalidar ese día y volver.
+      const diaActual = fechaRef.current;
+      if (diaActual) {
+        delete dispRef.current[diaActual];
+        setDisponibilidad({ ...dispRef.current });
+      }
       setHora("");
-      setPaso("hora");
-      setRefrescarSlots((valor) => valor + 1);
+      setPaso("dia_hora");
+      setRefrescar((valor) => valor + 1);
     }
   }, [resultado, router, slug]);
-
-  // Disponibilidad del día elegido (solo al entrar al paso "hora").
-  useEffect(() => {
-    if (paso !== "hora" || !fecha || !servicioId) return;
-    let vigente = true;
-    setCargandoSlots(true);
-    setErrorSlots(null);
-    void obtenerDisponibilidad({
-      slug,
-      servicio_id: servicioId,
-      fecha,
-      profesional_id: profesionalId || undefined,
-    }).then((respuesta: DisponibilidadActionResult) => {
-      if (!vigente) return;
-      setCargandoSlots(false);
-      if (!respuesta.ok) {
-        setSlots([]);
-        setErrorSlots(
-          respuesta.error ?? "No se pudo consultar la disponibilidad.",
-        );
-        return;
-      }
-      setSlots(respuesta.horarios ?? []);
-    });
-    return () => {
-      vigente = false;
-    };
-  }, [paso, slug, servicioId, fecha, profesionalId, refrescarSlots]);
 
   const indice = pasos.indexOf(paso);
   const esPrimero = indice <= 0;
   const esUltimo = indice === pasos.length - 1;
-  const sinHorarios =
-    paso === "hora" && !cargandoSlots && !errorSlots && slots.length === 0;
-  const mensajeVacio = sinHorarios
-    ? mensajeSinHorariosReserva(
-        motivoSinHorariosReserva(fecha, horarios, new Date()),
-      )
-    : null;
+
+  const diasSemana = useMemo(
+    () => armarSemanaVisible(inicioSemana),
+    [inicioSemana],
+  );
+  const puedeAnterior = puedeRetrocederSemana(inicioSemana, fechaMin);
+  const puedeSiguiente = puedeAvanzarSemana(inicioSemana, fechaMax);
 
   function irSiguiente() {
     const siguiente = pasos[indice + 1];
@@ -163,19 +326,50 @@ export function ReservarWizard({
     if (anterior) setPaso(anterior);
   }
 
+  function cambiarSemana(delta: number) {
+    if (delta < 0 && !puedeAnterior) return;
+    if (delta > 0 && !puedeSiguiente) return;
+    setInicioSemana(sumarDias(inicioSemana, delta * 7));
+  }
+
+  function usarPrimerTurnoLibre() {
+    if (!primerTurnoLibre) return;
+    setInicioSemana(inicioSemanaReserva(primerTurnoLibre.fecha));
+    setFecha(primerTurnoLibre.fecha);
+    setHora(primerTurnoLibre.hora);
+  }
+
+  function seleccionarDia(dia: string, estado: EstadoDiaReserva) {
+    if (estado.estado !== "habilitado") return;
+    setFecha(dia);
+    setHora("");
+  }
+
+  const disponibleDia = fecha ? disponibilidad[fecha] : undefined;
+  const errorDia = fecha ? erroresDisponibilidad[fecha] : undefined;
+  const gruposHorarios = agruparHorariosPorFranja(horasLibresDe(disponibleDia));
+  const contextoActual = `${servicioId}|${profesionalId}`;
+  const diaHoraIniciado = contextoIniciado === contextoActual;
+  const cargandoInicial =
+    paso === "dia_hora" && !fecha && (buscandoDia || !diaHoraIniciado);
+  const sinLugar =
+    diaHoraIniciado && !buscandoDia && !fecha && !primerTurnoLibre;
+
   const puedeContinuar =
     paso === "servicio"
       ? servicioId !== ""
       : paso === "profesional"
         ? config.permiteMeDaIgual || profesionalId !== ""
-        : paso === "fecha"
-          ? fecha !== ""
-          : paso === "hora"
-            ? hora !== ""
-            : true;
+        : true;
+
+  const resumenDiaHora = fecha
+    ? hora
+      ? `${etiquetaDiaCorta(fecha)} a las ${hora}`
+      : `${etiquetaDiaCorta(fecha)} · Elegí un horario`
+    : "Elegí un horario";
 
   return (
-    <div className="w-full max-w-md">
+    <div className={cn("w-full max-w-md", paso === "dia_hora" && "pb-40")}>
       <div className="mb-3 flex items-center justify-between text-xs text-neutral-500">
         <span>
           Paso {Math.min(indice + 1, pasos.length)} de {pasos.length}
@@ -279,94 +473,198 @@ export function ReservarWizard({
           </section>
         )}
 
-        {paso === "fecha" && (
-          <section aria-labelledby="reserva-fecha-titulo">
+        {paso === "dia_hora" && (
+          <section aria-labelledby="reserva-dia-hora-titulo">
             <h2
-              id="reserva-fecha-titulo"
+              id="reserva-dia-hora-titulo"
               className="m-0 mb-3 text-base font-semibold"
             >
-              ¿Qué día?
+              Día y hora
             </h2>
-            <label
-              htmlFor="reserva-fecha"
-              className="mb-1 block text-xs font-medium text-neutral-500"
-            >
-              Fecha
-            </label>
-            <Input
-              id="reserva-fecha"
-              type="date"
-              value={fecha}
-              min={fechaMin}
-              max={fechaMax}
-              onChange={(e) => {
-                setFecha(e.target.value);
-                setHora("");
-              }}
-              className="min-h-11 rounded-xl"
-            />
-            <p className="m-0 mt-2 text-xs text-neutral-500">
-              Podés reservar desde hoy hasta dentro de 30 días, con al menos 2
-              horas de anticipación.
-            </p>
-          </section>
-        )}
 
-        {paso === "hora" && (
-          <section aria-labelledby="reserva-hora-titulo">
-            <h2
-              id="reserva-hora-titulo"
-              className="m-0 mb-1 text-base font-semibold"
-            >
-              ¿A qué hora?
-            </h2>
-            <p className="m-0 mb-3 text-xs text-neutral-500">
-              {formatFecha(fecha)} · {servicio?.nombre ?? ""}
-              {profesionalElegido ? ` · ${profesionalElegido.nombre}` : ""}
-            </p>
-            {cargandoSlots && (
-              <p className="m-0 text-sm text-neutral-500" aria-live="polite">
-                Buscando horarios libres…
-              </p>
+            {primerTurnoLibre && (
+              <button
+                type="button"
+                onClick={usarPrimerTurnoLibre}
+                className="mb-3 flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-[var(--marca)] bg-[var(--marca-clara)] px-3 text-sm font-semibold text-neutral-900 transition-colors hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none"
+              >
+                Primer turno libre: {etiquetaDiaCorta(primerTurnoLibre.fecha)} a
+                las {primerTurnoLibre.hora}
+              </button>
             )}
-            {!cargandoSlots && errorSlots && (
-              <p role="alert" className="m-0 text-sm text-red-600">
-                {errorSlots}
-              </p>
-            )}
-            {mensajeVacio && (
-              <p className="m-0 text-sm text-neutral-500">{mensajeVacio}</p>
-            )}
-            {!cargandoSlots && !errorSlots && slots.length > 0 && (
-              <div className="grid grid-cols-3 gap-2">
-                {slots.map((slot) => {
-                  const activo = hora === slot.hora;
-                  return (
-                    <button
-                      key={slot.hora}
-                      type="button"
-                      disabled={!slot.libre}
-                      aria-pressed={activo}
-                      aria-label={`${slot.hora} hs ${slot.libre ? "disponible" : "ocupado"}`}
-                      onClick={() => setHora(slot.hora)}
-                      className={cn(
-                        "min-h-11 cursor-pointer rounded-xl border text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none",
-                        !slot.libre &&
-                          "cursor-not-allowed border-black/5 bg-neutral-100 text-neutral-400 line-through",
-                        slot.libre &&
-                          activo &&
-                          "border-[var(--marca)] bg-[var(--marca)] text-[var(--texto-marca)]",
-                        slot.libre &&
-                          !activo &&
-                          "border-black/10 bg-white hover:border-[var(--marca)]",
-                      )}
-                    >
-                      {slot.hora}
-                    </button>
-                  );
-                })}
+
+            <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-neutral-500">
+              {etiquetaMesVisible(diasSemana, fecha || null)}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => cambiarSemana(-1)}
+                disabled={!puedeAnterior}
+                aria-label="Semana anterior"
+                className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-black/10 bg-white text-base text-neutral-700 transition-colors hover:bg-neutral-50 focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                ←
+              </button>
+              <div className="min-w-0 flex-1 overflow-x-auto">
+                <div className="grid min-w-[330px] grid-cols-7 gap-1.5">
+                  {diasSemana.map((dia) => {
+                    const estado = estadoDiaReserva({
+                      fecha: dia,
+                      hoy: fechaMin,
+                      fechaMax,
+                      horarios,
+                      disponibilidad: disponibilidad[dia],
+                    });
+                    if (estado.estado === "cargando") {
+                      return (
+                        <div
+                          key={dia}
+                          role="status"
+                          aria-label="Cargando día"
+                          className="h-[68px] animate-pulse rounded-xl border border-black/5 bg-neutral-100"
+                        />
+                      );
+                    }
+                    const { diaSemana, numeroDia } = partesDiaCorto(dia);
+                    const seleccionado = fecha === dia;
+                    const habilitado = estado.estado === "habilitado";
+                    const etiquetaMotivo = habilitado ? "" : estado.etiqueta;
+                    const textoAccesible = `${etiquetaDiaCorta(dia)}, ${
+                      habilitado
+                        ? seleccionado
+                          ? "seleccionado"
+                          : "disponible"
+                        : etiquetaMotivo
+                    }`;
+                    return (
+                      <button
+                        key={dia}
+                        type="button"
+                        disabled={!habilitado}
+                        aria-disabled={!habilitado}
+                        aria-pressed={seleccionado}
+                        aria-label={textoAccesible}
+                        title={textoAccesible}
+                        onClick={() => seleccionarDia(dia, estado)}
+                        className={cn(
+                          "flex min-h-[68px] flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1.5 text-center transition-colors focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none",
+                          seleccionado
+                            ? "border-[var(--marca)] bg-[var(--marca)] text-[var(--texto-marca)]"
+                            : habilitado
+                              ? "border-black/10 bg-white text-neutral-800 hover:border-[var(--marca)]"
+                              : "cursor-not-allowed border-black/5 bg-neutral-100 text-neutral-400",
+                        )}
+                      >
+                        <span className="text-[10px] font-medium uppercase tracking-wide">
+                          {diaSemana}
+                        </span>
+                        <span className="text-base leading-none font-bold">
+                          {numeroDia}
+                        </span>
+                        {etiquetaMotivo && (
+                          <span className="text-[9px] leading-tight">
+                            {etiquetaMotivo}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => cambiarSemana(1)}
+                disabled={!puedeSiguiente}
+                aria-label="Semana siguiente"
+                className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-black/10 bg-white text-base text-neutral-700 transition-colors hover:bg-neutral-50 focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                →
+              </button>
+            </div>
+
+            <div className="mt-4">
+              {sinLugar ? (
+                <p
+                  role="status"
+                  className="m-0 rounded-xl border border-dashed border-black/10 bg-neutral-50 px-4 py-4 text-center text-sm text-neutral-600"
+                >
+                  Por ahora no hay horarios disponibles. Probá más adelante o
+                  consultá directo con el local.
+                </p>
+              ) : cargandoInicial ? (
+                <p
+                  className="m-0 text-center text-sm text-neutral-500"
+                  aria-live="polite"
+                >
+                  Buscando horarios libres…
+                </p>
+              ) : fecha ? (
+                <>
+                  <h3 className="m-0 mb-2 text-sm font-semibold">
+                    Horarios disponibles
+                  </h3>
+                  {errorDia && (
+                    <p role="alert" className="m-0 text-sm text-red-600">
+                      {errorDia}
+                    </p>
+                  )}
+                  {!errorDia && disponibleDia === undefined && (
+                    <p
+                      className="m-0 text-sm text-neutral-500"
+                      aria-live="polite"
+                    >
+                      Buscando horarios libres…
+                    </p>
+                  )}
+                  {!errorDia &&
+                    disponibleDia !== undefined &&
+                    gruposHorarios.length === 0 && (
+                      <p className="m-0 text-sm text-neutral-500">
+                        {mensajeSinHorariosReserva(
+                          motivoSinHorariosReserva(fecha, horarios, new Date()),
+                        )}
+                      </p>
+                    )}
+                  {!errorDia && gruposHorarios.length > 0 && (
+                    <div className="space-y-4">
+                      {gruposHorarios.map((grupo) => (
+                        <div key={grupo.franja}>
+                          <h4 className="m-0 mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-500">
+                            {grupo.etiqueta}
+                          </h4>
+                          <div className="grid grid-cols-3 gap-2">
+                            {grupo.horas.map((horaOpcion) => {
+                              const activa = hora === horaOpcion;
+                              return (
+                                <button
+                                  key={horaOpcion}
+                                  type="button"
+                                  aria-pressed={activa}
+                                  aria-disabled={false}
+                                  aria-label={`${horaOpcion} hs`}
+                                  onClick={() => setHora(horaOpcion)}
+                                  className={cn(
+                                    "min-h-11 cursor-pointer rounded-xl border text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none",
+                                    activa
+                                      ? "border-[var(--marca)] bg-[var(--marca)] text-[var(--texto-marca)]"
+                                      : "border-black/10 bg-white hover:border-[var(--marca)]",
+                                  )}
+                                >
+                                  {horaOpcion}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </div>
+
             {resultado.error && resultado.motivo === "ocupado" && (
               <p role="alert" className="m-0 mt-3 text-sm text-red-600">
                 {resultado.error}
@@ -475,7 +773,7 @@ export function ReservarWizard({
         )}
       </div>
 
-      {!esUltimo && (
+      {paso !== "dia_hora" && !esUltimo && (
         <div className="mt-4 flex gap-2">
           {!esPrimero && (
             <button
@@ -496,7 +794,7 @@ export function ReservarWizard({
           </button>
         </div>
       )}
-      {esUltimo && !esPrimero && (
+      {paso !== "dia_hora" && esUltimo && !esPrimero && (
         <div className="mt-4">
           <button
             type="button"
@@ -506,6 +804,39 @@ export function ReservarWizard({
           >
             Volver
           </button>
+        </div>
+      )}
+
+      {paso === "dia_hora" && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-black/10 bg-white/95 px-4 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur">
+          <div className="mx-auto flex w-full max-w-md flex-col gap-2">
+            <div className="min-w-0 text-sm">
+              <p className="m-0 truncate font-semibold">
+                {servicio ? servicio.nombre : config.etiquetaServicio}
+                {servicio ? ` · ${formatARS(servicio.precio)}` : ""}
+              </p>
+              <p className="m-0 mt-0.5 truncate text-xs text-neutral-500">
+                {resumenDiaHora}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={irAnterior}
+                className={cn(CLASE_BOTON_SEC, "px-5")}
+              >
+                Anterior
+              </button>
+              <button
+                type="button"
+                onClick={irSiguiente}
+                disabled={!fecha || !hora}
+                className={CLASE_BOTON_MARCA}
+              >
+                Continuar
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

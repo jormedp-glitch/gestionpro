@@ -70,8 +70,7 @@ export const NOMBRE_RESERVA_MAX = 80;
 export const PASOS_RESERVA = [
   "servicio",
   "profesional",
-  "fecha",
-  "hora",
+  "dia_hora",
   "datos",
 ] as const;
 
@@ -121,7 +120,7 @@ export type RubroConReservas = "peluqueria" | "profesor";
 
 export const CONFIG_RESERVAS: Record<RubroConReservas, ConfigReservasRubro> = {
   peluqueria: {
-    pasos: ["servicio", "profesional", "fecha", "hora", "datos"],
+    pasos: ["servicio", "profesional", "dia_hora", "datos"],
     pideProfesional: true,
     permiteMeDaIgual: true,
     usaPuestos: true,
@@ -138,7 +137,7 @@ export const CONFIG_RESERVAS: Record<RubroConReservas, ConfigReservasRubro> = {
     horasMinCancelacion: HORAS_MIN_CANCELACION,
   },
   profesor: {
-    pasos: ["servicio", "fecha", "hora", "datos"],
+    pasos: ["servicio", "dia_hora", "datos"],
     pideProfesional: false,
     permiteMeDaIgual: false,
     usaPuestos: false,
