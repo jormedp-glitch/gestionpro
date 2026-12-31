@@ -7,6 +7,14 @@
 // los helpers server-only/RPC que validan token + slug + negocio (R15).
 
 /**
+ * Ruta pública de reservas de un negocio (sin origin): `/[slug]/reservar`.
+ * Única fuente para el link que se copia/comparte desde Configuración.
+ */
+export function rutaReservasPublica(slug: string): string {
+  return `/${slug}/reservar`;
+}
+
+/**
  * true si `pathname` debe ser alcanzable SIN sesión:
  *  - `/login` (login);
  *  - `/[slug]/seguimiento/[orden]` (token por query, D-11);

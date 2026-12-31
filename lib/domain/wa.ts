@@ -27,6 +27,14 @@ export function buildWhatsAppLink(tel: string, msg: string): string {
   return `https://api.whatsapp.com/send/?phone=${normalizarTelefono(tel)}&text=${encodeURIComponent(msg)}`;
 }
 
+/**
+ * Deep link de WhatsApp para COMPARTIR sin destinatario: `wa.me/?text=...`.
+ * El dueño elige el contacto dentro de WhatsApp (no se fija un número).
+ */
+export function buildWhatsAppShareLink(msg: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
 /** Cantidad de dígitos de un teléfono (ignora espacios, guiones, +, etc.). */
 export function digitosTelefono(tel: string): number {
   return (tel.match(/\d/g) ?? []).length;

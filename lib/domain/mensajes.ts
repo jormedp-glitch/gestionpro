@@ -134,6 +134,14 @@ export function mensajeTurnoCancelado(
   return `Hola ${cliente} 👋 Te avisamos que tu turno en *${negocio}* del ${fecha} a las ${hora}hs${conQuien} fue cancelado. Si querés reservar otro horario, escribinos. ¡Gracias!`;
 }
 
+/**
+ * Mensaje para compartir la página pública de reservas (Configuración →
+ * Reservas online → Compartir por WhatsApp). Incluye el link al final.
+ */
+export function mensajeCompartirReservas(link: string): string {
+  return `¡Ya podés reservar tu turno online! Entrá a este link, elegí servicio, día y horario, y te confirmamos al instante: ${link}`;
+}
+
 /** Demora de turno. Redacción vigente del monolito: +30 min fijo. */
 export function mensajeDemora(
   cliente: string,

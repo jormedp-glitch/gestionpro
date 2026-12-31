@@ -5,10 +5,14 @@
 // horarios de atención configurados o no hay al menos un servicio activo: se
 // muestra el motivo. Guarda booleano JSON real (true/false) en
 // `negocios.config.reservas_online` vía Server Action.
+//
+// Con el interruptor activado muestra "Compartir reservas": copiar link,
+// compartir por WhatsApp y QR descargable (generado en el navegador con
+// `qrcode`, sin servicios externos).
 
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -16,9 +20,163 @@ import {
   type ConfigActionResult,
 } from "@/features/config/actions/config";
 import type { ResultadoHabilitacionReservas } from "@/lib/domain/reservas";
+import { mensajeCompartirReservas } from "@/lib/domain/mensajes";
+import { rutaReservasPublica } from "@/lib/domain/rutas-publicas";
+import { buildWhatsAppShareLink } from "@/lib/domain/wa";
 import { Button } from "@/lib/ui/button";
 import { Card } from "@/lib/ui/card";
 import { cn } from "@/lib/ui/utils";
+
+function CompartirReservas({ slug }: { slug: string }) {
+  const [origen, setOrigen] = useState("");
+  const [copiado, setCopiado] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState("");
+  const linkRef = useRef<HTMLSpanElement>(null);
+  const timeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setOrigen(window.location.origin);
+    return () => {
+      if (timeoutRef.current !== null) {
+        window.clearTimeout(timeoutRef.current);
+      }
+    };
+  }, []);
+
+  const link = origen ? `${origen}${rutaReservasPublica(slug)}` : "";
+  const mensaje = link ? mensajeCompartirReservas(link) : "";
+  const waUrl = mensaje ? buildWhatsAppShareLink(mensaje) : undefined;
+
+  useEffect(() => {
+    if (!link) return;
+    let vigente = true;
+    import("qrcode")
+      .then((mod) =>
+        mod.default.toDataURL(link, {
+          width: 1024,
+          margin: 4,
+          color: { dark: "#000000", light: "#FFFFFF" },
+        }),
+      )
+      .then((dataUrl) => {
+        if (vigente) setQrDataUrl(dataUrl);
+      })
+      .catch((error) => {
+        console.error("[ReservasOnlineConfig] QR:", error);
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [link]);
+
+  async function copiarLink() {
+    if (!link) return;
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard no disponible");
+      }
+      await navigator.clipboard.writeText(link);
+      setCopiado(true);
+      if (timeoutRef.current !== null) {
+        window.clearTimeout(timeoutRef.current);
+      }
+      timeoutRef.current = window.setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      // Fallback: seleccionar el texto del link para copiarlo a mano.
+      const nodo = linkRef.current;
+      if (!nodo) return;
+      const rango = document.createRange();
+      rango.selectNodeContents(nodo);
+      const seleccion = window.getSelection();
+      seleccion?.removeAllRanges();
+      seleccion?.addRange(rango);
+    }
+  }
+
+  function descargarQr() {
+    if (!qrDataUrl) return;
+    const enlace = document.createElement("a");
+    enlace.href = qrDataUrl;
+    enlace.download = `qr-reservas-${slug}.png`;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+  }
+
+  return (
+    <section
+      className="mt-5 border-t border-border pt-4"
+      aria-labelledby="compartir-reservas-titulo"
+    >
+      <h3
+        id="compartir-reservas-titulo"
+        className="m-0 font-serif text-[1.1rem]"
+      >
+        Compartir reservas
+      </h3>
+      <p className="m-0 mt-1 text-sm text-muted-foreground">
+        Pasale el link a tus clientes para que reserven solos.
+      </p>
+
+      <p className="mt-3 break-all rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+        <span ref={linkRef}>{link}</span>
+      </p>
+
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={copiarLink}
+          disabled={!link}
+          className="min-h-11 rounded-[10px] font-bold"
+        >
+          {copiado ? "¡Link copiado!" : "Copiar link"}
+        </Button>
+        <a
+          href={waUrl}
+          target="_blank"
+          rel="noreferrer"
+          aria-disabled={!waUrl}
+          className={cn(
+            "inline-flex min-h-11 items-center justify-center rounded-[10px] border border-green-500/30 bg-green-500/10 px-4 text-sm font-bold text-green-700 no-underline transition-colors hover:bg-green-500/20 dark:text-green-400",
+            !waUrl && "pointer-events-none opacity-50",
+          )}
+        >
+          Compartir por WhatsApp
+        </a>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={descargarQr}
+          disabled={!qrDataUrl}
+          className="min-h-11 rounded-[10px] font-bold"
+        >
+          Descargar QR
+        </Button>
+      </div>
+
+      <div className="mt-4 flex flex-col items-center gap-2">
+        {qrDataUrl ? (
+          <img
+            src={qrDataUrl}
+            alt="Código QR para reservar turno online"
+            width={180}
+            height={180}
+            className="size-[180px] rounded-xl border border-border bg-white p-2"
+          />
+        ) : (
+          <div
+            className="size-[180px] animate-pulse rounded-xl border border-dashed border-border bg-muted/40"
+            aria-hidden="true"
+          />
+        )}
+        <p className="m-0 text-center text-xs text-muted-foreground">
+          Imprimilo y pegalo en el local, o mandalo por WhatsApp.
+        </p>
+      </div>
+    </section>
+  );
+}
 
 export function ReservasOnlineConfig({
   slug,
@@ -96,9 +254,10 @@ export function ReservasOnlineConfig({
         )}
         {activo && (
           <p className="m-0 mt-3 text-xs text-muted-foreground">
-            Tus clientes entran desde <code>/{slug}/reservar</code>.
+            Tus clientes entran desde <code>{rutaReservasPublica(slug)}</code>.
           </p>
         )}
+        {activo && <CompartirReservas slug={slug} />}
         {state.error && (
           <p
             role="alert"
