@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  logoUrlSeguro,
   normalizarConfigNegocio,
   normalizarConfigParcial,
 } from "./config-negocio";
@@ -54,5 +55,25 @@ describe("normalizarConfigParcial — claves de reservas (Ronda 10)", () => {
     });
     expect(conReservas.reservas_online).toBe(true);
     expect(conReservas.reservas_vistas_hasta).toBe("2026-12-31T03:05:00.000Z");
+  });
+});
+
+describe("logoUrlSeguro (logo público)", () => {
+  it("acepta http/https y recorta espacios", () => {
+    expect(logoUrlSeguro({ logoUrl: "https://cdn.test/logo.png" })).toBe(
+      "https://cdn.test/logo.png",
+    );
+    expect(logoUrlSeguro({ logoUrl: " http://cdn.test/logo.png " })).toBe(
+      "http://cdn.test/logo.png",
+    );
+  });
+
+  it("descarta vacíos, javascript:, data: y valores no http(s)", () => {
+    expect(logoUrlSeguro(null)).toBeNull();
+    expect(logoUrlSeguro({})).toBeNull();
+    expect(logoUrlSeguro({ logoUrl: "   " })).toBeNull();
+    expect(logoUrlSeguro({ logoUrl: "javascript:alert(1)" })).toBeNull();
+    expect(logoUrlSeguro({ logoUrl: "data:image/png;base64,xx" })).toBeNull();
+    expect(logoUrlSeguro({ logoUrl: "ftp://cdn.test/logo.png" })).toBeNull();
   });
 });

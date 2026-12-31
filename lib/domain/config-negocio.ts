@@ -222,3 +222,14 @@ export function colorSeguro(
   const color = (config?.color ?? "").trim();
   return color && esColorHex(color) ? color : null;
 }
+
+/**
+ * URL de logo segura o null: solo http(s) (mismo criterio que `colorSeguro`:
+ * evita inyectar URLs no válidas en páginas públicas).
+ */
+export function logoUrlSeguro(
+  config: Partial<ConfigNegocio> | null | undefined,
+): string | null {
+  const url = (config?.logoUrl ?? "").trim();
+  return url && esUrlHttp(url) ? url : null;
+}

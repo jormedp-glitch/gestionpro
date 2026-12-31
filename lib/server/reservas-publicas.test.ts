@@ -106,6 +106,7 @@ describe("getPaginaReservas", () => {
     expect(pagina).not.toBeNull();
     expect(pagina?.negocioNombre).toBe("Pelu Test");
     expect(pagina?.color).toBe("#12ab34");
+    expect(pagina?.logoUrl).toBeNull();
     expect(pagina?.direccion).toBe("Calle 1");
     expect(pagina?.whatsapp).toBe("11 5555-1234");
     expect(pagina?.config.pideProfesional).toBe(true);
@@ -164,6 +165,49 @@ describe("getPaginaReservas", () => {
     expect(pagina?.config.bloqueos.clases).toBe(true);
     expect(pagina?.profesionales).toEqual([]);
     expect(db.consultas("profesionales")).toHaveLength(0);
+  });
+
+  it("expone logoUrl válido (http/https) y descarta una URL inválida", async () => {
+    const servicios = [
+      {
+        id: "s1",
+        nombre: "Corte",
+        duracion_min: 30,
+        precio: 5000,
+        puesto_tipo: "silla",
+      },
+    ];
+    // Logo válido.
+    db.encolar("negocios", {
+      data: {
+        ...NEGOCIO_PELU,
+        config: {
+          ...NEGOCIO_PELU.config,
+          logoUrl: "https://cdn.test/logo.png",
+        },
+      },
+      error: null,
+    });
+    db.encolar("servicios", { data: servicios, error: null });
+    db.encolar("profesionales", { data: [], error: null });
+    const conLogo = await getPaginaReservas("pelu");
+    expect(conLogo?.logoUrl).toBe("https://cdn.test/logo.png");
+
+    // URL inválida → null.
+    db.encolar("negocios", {
+      data: {
+        ...NEGOCIO_PELU,
+        config: {
+          ...NEGOCIO_PELU.config,
+          logoUrl: "javascript:alert(1)",
+        },
+      },
+      error: null,
+    });
+    db.encolar("servicios", { data: servicios, error: null });
+    db.encolar("profesionales", { data: [], error: null });
+    const conLogoInvalido = await getPaginaReservas("pelu");
+    expect(conLogoInvalido?.logoUrl).toBeNull();
   });
 
   it("activa pero sin servicios activos (query OK, 0 filas) → null", async () => {

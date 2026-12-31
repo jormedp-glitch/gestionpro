@@ -9,6 +9,7 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { getPaginaReservas } from "@/lib/server/reservas-publicas";
+import { LogoNegocio } from "@/features/reservas/components/LogoNegocio";
 import { ReservarWizard } from "@/features/reservas/components/ReservarWizard";
 import {
   aclararHex,
@@ -77,6 +78,11 @@ export default async function ReservarPage({
           className="px-6 py-7 text-center"
           style={{ backgroundColor: "var(--hero)", color: "var(--texto-hero)" }}
         >
+          <LogoNegocio
+            src={datos.logoUrl}
+            nombre={datos.negocioNombre}
+            className="mx-auto mb-3 size-16 rounded-full bg-white object-contain p-1.5"
+          />
           <h1 className="m-0 font-serif text-[1.4rem] leading-tight">
             Reservá en {datos.negocioNombre}
           </h1>

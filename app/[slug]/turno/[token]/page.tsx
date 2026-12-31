@@ -14,6 +14,7 @@ import Image from "next/image";
 import { getTurnoPorToken } from "@/lib/server/negocio-config";
 import { esTokenUuid } from "@/features/portal/contrato";
 import { CancelarTurnoBoton } from "@/features/reservas/components/CancelarTurnoBoton";
+import { LogoNegocio } from "@/features/reservas/components/LogoNegocio";
 import {
   aclararHex,
   colorMarca,
@@ -101,6 +102,11 @@ export default async function TurnoPublicoPage({
           className="px-6 py-8 text-center"
           style={{ backgroundColor: "var(--hero)", color: "var(--texto-hero)" }}
         >
+          <LogoNegocio
+            src={turno.logoUrl}
+            nombre={turno.negocioNombre}
+            className="mx-auto mb-3 size-16 rounded-full bg-white object-contain p-1.5"
+          />
           {turno.profesionalFotoUrl && (
             <Image
               src={turno.profesionalFotoUrl}

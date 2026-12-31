@@ -17,6 +17,7 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import {
   colorSeguro,
+  logoUrlSeguro,
   normalizarConfigNegocio,
   normalizarConfigParcial,
   getConfigPublica,
@@ -512,6 +513,8 @@ export interface TurnoPublicoToken {
   whatsapp: string | null;
   /** Color principal del negocio (hex seguro) o null si no cargó. */
   color: string | null;
+  /** URL del logo (solo http/https) o null si no cargó o es inválida. */
+  logoUrl: string | null;
   /** Horarios configurados (campo seguro); ausente si el negocio no cargó. */
   horarios?: Horarios;
 }
@@ -582,6 +585,7 @@ export async function getTurnoPorToken(
       direccion: config?.direccion?.trim() || null,
       whatsapp: config?.whatsapp?.trim() || null,
       color: colorSeguro(config),
+      logoUrl: logoUrlSeguro(config),
       ...(config?.horarios ? { horarios: config.horarios } : {}),
     };
   } catch {

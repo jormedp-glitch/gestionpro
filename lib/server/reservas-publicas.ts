@@ -11,6 +11,7 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import {
   colorSeguro,
+  logoUrlSeguro,
   normalizarConfigNegocio,
   type ConfigNegocio,
 } from "@/lib/domain/config-negocio";
@@ -50,6 +51,8 @@ export interface ProfesionalReservaPublica {
 export interface PaginaReservas {
   negocioNombre: string;
   color: string | null;
+  /** URL del logo (solo http/https) o null si no cargó o es inválida. */
+  logoUrl: string | null;
   direccion: string | null;
   whatsapp: string | null;
   config: ConfigReservasRubro;
@@ -172,6 +175,7 @@ export async function getPaginaReservas(
   return {
     negocioNombre: fila.nombre,
     color: colorSeguro(configPublica),
+    logoUrl: logoUrlSeguro(configPublica),
     direccion: configPublica.direccion.trim() || null,
     whatsapp: configPublica.whatsapp.trim() || null,
     config,

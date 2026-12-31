@@ -644,6 +644,7 @@ describe("getTurnoPorToken — token + slug", () => {
       direccion: "San Martín 123",
       whatsapp: "11 5555-1234",
       color: null,
+      logoUrl: null,
     });
     // Solo campos seguros: nunca el teléfono del cliente ni notas.
     expect(resultado).not.toHaveProperty("telefono");
@@ -730,6 +731,26 @@ describe("getTurnoPorToken — token + slug", () => {
 
     expect(resultado?.horarios).toEqual(horarios);
     expect(resultado?.whatsapp).toBe("11 5555-1234");
+  });
+
+  it("expone logoUrl válido y descarta una URL inválida", async () => {
+    db.encolar("turnos", { data: turnoFila(), error: null });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("negocios", {
+      data: { config: { logoUrl: "https://cdn.test/logo.png" } },
+      error: null,
+    });
+    const conLogo = await getTurnoPorToken("cirowhite", TOKEN);
+    expect(conLogo?.logoUrl).toBe("https://cdn.test/logo.png");
+
+    db.encolar("turnos", { data: turnoFila(), error: null });
+    db.encolar("negocios", { data: NEGOCIO_CIRO, error: null });
+    db.encolar("negocios", {
+      data: { config: { logoUrl: "javascript:alert(1)" } },
+      error: null,
+    });
+    const conLogoInvalido = await getTurnoPorToken("cirowhite", TOKEN);
+    expect(conLogoInvalido?.logoUrl).toBeNull();
   });
 });
 
