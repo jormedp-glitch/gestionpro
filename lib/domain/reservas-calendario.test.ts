@@ -13,7 +13,7 @@ import {
   etiquetaMesReserva,
   etiquetaMesVisible,
   horasLibresDe,
-  inicioSemanaReserva,
+  inicioVentanaReserva,
   partesDiaCorto,
   primerDiaConHorarioLibre,
   primerHorarioLibre,
@@ -58,58 +58,62 @@ const HORARIOS = horariosConAbiertos({
   "4": { desde: "09:00", hasta: "18:00" },
 });
 
-describe("semana visible (lunes a domingo)", () => {
-  it("inicioSemanaReserva devuelve el lunes de la semana de la fecha", () => {
-    expect(inicioSemanaReserva("2026-12-30")).toBe("2026-12-28");
-    expect(inicioSemanaReserva("2026-12-28")).toBe("2026-12-28");
-    expect(inicioSemanaReserva("2027-01-03")).toBe("2026-12-28");
+describe("ventana visible de 7 días corridos desde hoy", () => {
+  it("inicioVentanaReserva ubica la ventana de 7 días desde hoy", () => {
+    expect(inicioVentanaReserva(HOY, HOY)).toBe("2026-12-30");
+    expect(inicioVentanaReserva("2027-01-05", HOY)).toBe("2026-12-30");
+    expect(inicioVentanaReserva("2027-01-06", HOY)).toBe("2027-01-06");
+    expect(inicioVentanaReserva("2027-01-13", HOY)).toBe("2027-01-13");
+    // Una fecha anterior a hoy cae en la ventana que arranca hoy.
+    expect(inicioVentanaReserva("2026-12-29", HOY)).toBe("2026-12-30");
   });
 
-  it("armarSemanaVisible arma 7 días corridos desde el lunes", () => {
-    expect(armarSemanaVisible("2026-12-28")).toEqual([
-      "2026-12-28",
-      "2026-12-29",
+  it("armarSemanaVisible arma 7 días corridos desde el inicio de ventana", () => {
+    expect(armarSemanaVisible("2026-12-30")).toEqual([
       "2026-12-30",
       "2026-12-31",
       "2027-01-01",
       "2027-01-02",
       "2027-01-03",
-    ]);
-  });
-
-  it("flecha anterior deshabilitada en la semana de hoy; habilitada si retrocedió", () => {
-    expect(puedeRetrocederSemana("2026-12-28", HOY)).toBe(false);
-    expect(puedeRetrocederSemana("2026-12-21", HOY)).toBe(true);
-  });
-
-  it("flecha siguiente deshabilitada si la semana siguiente queda fuera de los 30 días", () => {
-    expect(puedeAvanzarSemana("2026-12-28", FECHA_MAX)).toBe(true);
-    expect(puedeAvanzarSemana("2027-01-25", FECHA_MAX)).toBe(false);
-    expect(puedeAvanzarSemana("2027-01-25", "2027-02-01")).toBe(true);
-  });
-
-  it("semanasDeBusqueda recorre como máximo 5 semanas desde la de hoy", () => {
-    const semanas = semanasDeBusqueda(HOY, FECHA_MAX);
-    expect(semanas).toEqual([
-      "2026-12-28",
       "2027-01-04",
-      "2027-01-11",
-      "2027-01-18",
-      "2027-01-25",
+      "2027-01-05",
     ]);
-    expect(semanas).toHaveLength(5);
+  });
+
+  it("flecha anterior deshabilitada si la ventana ya arranca hoy", () => {
+    expect(puedeRetrocederSemana(HOY, HOY)).toBe(false);
+    expect(puedeRetrocederSemana("2027-01-06", HOY)).toBe(true);
+    expect(puedeRetrocederSemana("2027-01-13", HOY)).toBe(true);
+  });
+
+  it("flecha siguiente deshabilitada si la ventana siguiente queda toda fuera de los 30 días", () => {
+    expect(puedeAvanzarSemana("2026-12-30", FECHA_MAX)).toBe(true);
+    expect(puedeAvanzarSemana("2027-01-27", FECHA_MAX)).toBe(false);
+    expect(puedeAvanzarSemana("2027-01-27", "2027-02-03")).toBe(true);
+  });
+
+  it("semanasDeBusqueda recorre ventanas de 7 días desde hoy, máximo 5", () => {
+    const ventanas = semanasDeBusqueda(HOY, FECHA_MAX);
+    expect(ventanas).toEqual([
+      "2026-12-30",
+      "2027-01-06",
+      "2027-01-13",
+      "2027-01-20",
+      "2027-01-27",
+    ]);
+    expect(ventanas).toHaveLength(5);
     // Si el rango termina antes, corta antes.
-    expect(semanasDeBusqueda(HOY, "2027-01-05")).toEqual([
-      "2026-12-28",
-      "2027-01-04",
-    ]);
+    expect(semanasDeBusqueda(HOY, "2027-01-05")).toEqual(["2026-12-30"]);
   });
 
-  it("mes visible y etiquetas de día", () => {
+  it("mes visible: un solo mes o rango si la ventana cruza dos meses", () => {
     expect(etiquetaMesReserva("2027-01-15")).toBe("Enero 2027");
-    const semana = armarSemanaVisible("2026-12-28");
-    expect(etiquetaMesVisible(semana, "2027-01-02")).toBe("Enero 2027");
-    expect(etiquetaMesVisible(semana, null)).toBe("Diciembre 2026");
+    expect(etiquetaMesVisible(armarSemanaVisible("2026-12-30"))).toBe(
+      "Dic 2026 – Ene 2027",
+    );
+    expect(etiquetaMesVisible(armarSemanaVisible("2026-12-01"))).toBe(
+      "Diciembre 2026",
+    );
     expect(partesDiaCorto("2026-12-30")).toEqual({
       diaSemana: "Mié",
       numeroDia: "30",

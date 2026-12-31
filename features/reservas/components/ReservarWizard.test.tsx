@@ -86,7 +86,7 @@ describe("ReservarWizard — paso Día y hora", () => {
 
     // Días base-aptos de la semana (mié 30 a sáb 02): los pasados y el
     // domingo cerrado no se consultan.
-    expect(await screen.findAllByLabelText("Cargando día")).toHaveLength(4);
+    expect(await screen.findAllByLabelText("Cargando día")).toHaveLength(6);
   });
 
   it("día seleccionado automáticamente: estados, horarios agrupados, atajo y barra fija", async () => {
@@ -118,10 +118,11 @@ describe("ReservarWizard — paso Día y hora", () => {
     });
     expect(jueves).toHaveAttribute("aria-pressed", "true");
 
-    // Estados de la tira con motivo (sin consultar: pasado/cerrado/completo).
+    // La tira arranca en hoy: no muestra días pasados.
     expect(
-      screen.getByRole("button", { name: "lun 28/12, pasado" }),
-    ).toBeDisabled();
+      screen.queryByRole("button", { name: /28\/12/ }),
+    ).not.toBeInTheDocument();
+    // Estados de la tira con motivo.
     expect(
       screen.getByRole("button", { name: "mié 30/12, completo" }),
     ).toBeDisabled();
@@ -131,7 +132,11 @@ describe("ReservarWizard — paso Día y hora", () => {
     expect(
       screen.getByRole("button", { name: "Semana anterior" }),
     ).toBeDisabled();
-    expect(screen.getByText("Diciembre 2026")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Semana siguiente" }),
+    ).toBeEnabled();
+    // La ventana cruza diciembre y enero.
+    expect(screen.getByText("Dic 2026 – Ene 2027")).toBeInTheDocument();
 
     // Horarios: solo libres, agrupados por franja y en formato 24 hs.
     expect(screen.getByText("Mañana")).toBeInTheDocument();

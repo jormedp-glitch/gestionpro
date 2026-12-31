@@ -3,81 +3,89 @@
 // Lógica pura del paso "Día y hora" del wizard público de reservas (Ronda 10,
 // rediseño mobile-first). Un solo wizard para peluquería y profe.
 //
-// - Tira de días por semana calendario (lunes a domingo), 7 días por vez.
+// - Tira de días en ventanas corridas de 7 días desde hoy (hoy..hoy+6, etc.).
 // - Estado de cada día: cerrado / pasado / fuera de rango se calculan sin base
 //   (horarios + fechas); completo/sin lugar requiere la disponibilidad real.
 // - Agrupación de horarios libres por franja (Mañana / Tarde / Noche).
 // - Búsqueda del primer día con horarios libres.
 // Reutiliza la lógica existente (agenda, horarios, turnos): sin duplicar.
 
-import { diaDeSemana, sumarDias } from "./agenda";
+import { diaDeSemana, diasEntreFechas, sumarDias } from "./agenda";
 import { esDiaCerrado, type Horarios } from "./horarios";
 import { minutosDeHora } from "./turnos";
 
-/** Días de una semana calendario que arranca en `inicioSemana` (lunes). */
+/** Días que muestra cada ventana corrida de la tira (7 días desde hoy). */
 export const DIAS_POR_SEMANA = 7;
 
-/** Máximo de semanas que busca el día inicial (30 días ≈ 5 semanas). */
+/** Máximo de ventanas de 7 días que busca el día inicial (30 días ≈ 5). */
 export const MAX_SEMANAS_BUSQUEDA = 5;
 
-/** Lunes de la semana calendario que contiene `fecha` (YYYY-MM-DD). */
-export function inicioSemanaReserva(fecha: string): string {
-  const dia = diaDeSemana(fecha);
-  if (dia === null) return fecha;
-  // diaDeSemana: 0=domingo ... 6=sábado. Semana lunes..domingo.
-  const offset = (dia + 6) % 7;
-  return sumarDias(fecha, -offset);
+/**
+ * Primer día de la ventana de 7 días (múltiplo de 7 desde `hoy`) que contiene
+ * `fecha`. Las ventanas son corridas desde hoy: hoy..hoy+6, hoy+7..hoy+13...
+ * Una fecha anterior a hoy cae en la ventana que arranca hoy.
+ */
+export function inicioVentanaReserva(fecha: string, hoy: string): string {
+  if (diaDeSemana(fecha) === null || diaDeSemana(hoy) === null) return hoy;
+  const dias = diasEntreFechas(hoy, fecha);
+  if (dias <= 0) return hoy;
+  return sumarDias(hoy, Math.floor(dias / DIAS_POR_SEMANA) * DIAS_POR_SEMANA);
 }
 
-/** Los 7 días (lunes a domingo) de la semana que arranca en `inicioSemana`. */
-export function armarSemanaVisible(inicioSemana: string): string[] {
-  if (diaDeSemana(inicioSemana) === null) return [];
+/** Los 7 días corridos de la ventana que arranca en `inicioVentana`. */
+export function armarSemanaVisible(inicioVentana: string): string[] {
+  if (diaDeSemana(inicioVentana) === null) return [];
   return Array.from({ length: DIAS_POR_SEMANA }, (_, indice) =>
-    sumarDias(inicioSemana, indice),
+    sumarDias(inicioVentana, indice),
   );
 }
 
-/** True si la tira puede retroceder: no está ya en la semana de `hoy`. */
+/**
+ * True si la tira puede retroceder 7 días sin pasar de hoy: deshabilitada
+ * cuando la ventana ya arranca hoy (o antes).
+ */
 export function puedeRetrocederSemana(
-  inicioSemana: string,
+  inicioVentana: string,
   hoy: string,
 ): boolean {
-  const inicioHoy = inicioSemanaReserva(hoy);
-  const actual = inicioSemanaReserva(inicioSemana);
-  return actual < inicioHoy;
+  if (diaDeSemana(inicioVentana) === null || diaDeSemana(hoy) === null) {
+    return false;
+  }
+  return sumarDias(inicioVentana, -DIAS_POR_SEMANA) >= hoy;
 }
 
 /**
- * True si la tira puede avanzar: la semana siguiente tiene al menos un día
- * dentro de los 30 días (su lunes <= fechaMax).
+ * True si la tira puede avanzar 7 días: la ventana siguiente tiene al menos
+ * un día dentro de los 30 días (su primer día <= fechaMax).
  */
 export function puedeAvanzarSemana(
-  inicioSemana: string,
+  inicioVentana: string,
   fechaMax: string,
 ): boolean {
-  return (
-    sumarDias(inicioSemanaReserva(inicioSemana), DIAS_POR_SEMANA) <= fechaMax
-  );
+  if (diaDeSemana(inicioVentana) === null || diaDeSemana(fechaMax) === null) {
+    return false;
+  }
+  return sumarDias(inicioVentana, DIAS_POR_SEMANA) <= fechaMax;
 }
 
 /**
- * Semanas (lunes de inicio) a recorrer para buscar el primer día con horarios
- * libres: desde la semana de `hoy` hasta `fechaMax`, como máximo 5 semanas.
+ * Ventanas de 7 días (inicio de cada una) a recorrer para buscar el primer
+ * día con horarios libres: desde hoy hasta `fechaMax`, como máximo 5 ventanas
+ * (5 × 7 = 35 días cubre los 30 días completos).
  */
 export function semanasDeBusqueda(
   hoy: string,
   fechaMax: string,
   maxSemanas: number = MAX_SEMANAS_BUSQUEDA,
 ): string[] {
-  const inicioHoy = inicioSemanaReserva(hoy);
   if (diaDeSemana(hoy) === null || diaDeSemana(fechaMax) === null) return [];
-  const semanas: string[] = [];
-  let inicio = inicioHoy;
-  while (semanas.length < maxSemanas && inicio <= fechaMax) {
-    semanas.push(inicio);
+  const ventanas: string[] = [];
+  let inicio = hoy;
+  while (ventanas.length < maxSemanas && inicio <= fechaMax) {
+    ventanas.push(inicio);
     inicio = sumarDias(inicio, DIAS_POR_SEMANA);
   }
-  return semanas;
+  return ventanas;
 }
 
 const DIAS_CORTOS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"] as const;
@@ -112,7 +120,22 @@ export function etiquetaDiaCorta(fecha: string): string {
     : `${partes[2]}/${partes[1]}`;
 }
 
-/** "Enero 2027" para una fecha (YYYY-MM-DD), en hora local sin corrimiento. */
+const MESES_CORTOS = [
+  "Ene",
+  "Feb",
+  "Mar",
+  "Abr",
+  "May",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dic",
+] as const;
+
+/** "Enero 2027" (nombre completo) para una fecha (YYYY-MM-DD). */
 export function etiquetaMesReserva(fecha: string): string {
   const partes = fecha.split("-").map(Number);
   if (partes.length !== 3 || partes.some((n) => !Number.isFinite(n))) {
@@ -132,20 +155,30 @@ export function etiquetaMesReserva(fecha: string): string {
   return nombre.charAt(0).toUpperCase() + nombre.slice(1);
 }
 
+/** "Dic 2026" abreviado para la etiqueta de rango de meses. */
+function etiquetaMesCorto(fecha: string): string {
+  const partes = fecha.split("-").map(Number);
+  if (partes.length !== 3 || partes.some((n) => !Number.isFinite(n))) {
+    return "";
+  }
+  const [anio, mes] = partes;
+  const nombreMes = MESES_CORTOS[mes - 1];
+  if (!nombreMes) return "";
+  return `${nombreMes} ${anio}`;
+}
+
 /**
- * Mes del encabezado de la tira: el del día seleccionado si está en la semana
- * visible; si no, el del primer día de la semana.
+ * Etiqueta del mes de la ventana visible: un solo mes → "Enero 2027"; si la
+ * ventana cruza dos meses → "Dic 2026 – Ene 2027".
  */
-export function etiquetaMesVisible(
-  diasSemana: readonly string[],
-  seleccionada: string | null,
-): string {
-  if (diasSemana.length === 0) return "";
-  const base =
-    seleccionada && diasSemana.includes(seleccionada)
-      ? seleccionada
-      : diasSemana[0];
-  return etiquetaMesReserva(base);
+export function etiquetaMesVisible(diasVentana: readonly string[]): string {
+  if (diasVentana.length === 0) return "";
+  const primero = diasVentana[0];
+  const ultimo = diasVentana[diasVentana.length - 1];
+  const mesPrimero = primero.slice(0, 7);
+  const mesUltimo = ultimo.slice(0, 7);
+  if (mesPrimero === mesUltimo) return etiquetaMesReserva(primero);
+  return `${etiquetaMesCorto(primero)} – ${etiquetaMesCorto(ultimo)}`;
 }
 
 export type MotivoDiaDeshabilitado =

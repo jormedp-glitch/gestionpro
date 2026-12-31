@@ -39,7 +39,7 @@ import {
   etiquetaDiaCorta,
   etiquetaMesVisible,
   horasLibresDe,
-  inicioSemanaReserva,
+  inicioVentanaReserva,
   partesDiaCorto,
   primerDiaConHorarioLibre,
   puedeAvanzarSemana,
@@ -110,9 +110,7 @@ export function ReservarWizard({
   const [telefono, setTelefono] = useState("");
   const [honeypot, setHoneypot] = useState("");
 
-  const [inicioSemana, setInicioSemana] = useState(() =>
-    inicioSemanaReserva(fechaMin),
-  );
+  const [inicioVentana, setInicioVentana] = useState(fechaMin);
   const [disponibilidad, setDisponibilidad] = useState<
     Record<string, HorariosDia>
   >({});
@@ -218,7 +216,7 @@ export function ReservarWizard({
     setFecha("");
     setHora("");
     setPrimerTurnoLibre(null);
-    setInicioSemana(inicioSemanaReserva(fechaMin));
+    setInicioVentana(fechaMin);
     setBuscandoDia(true);
 
     void (async () => {
@@ -240,7 +238,7 @@ export function ReservarWizard({
         });
         if (encontrado) {
           setPrimerTurnoLibre(encontrado);
-          setInicioSemana(inicioSemanaReserva(encontrado.fecha));
+          setInicioVentana(inicioVentanaReserva(encontrado.fecha, fechaMin));
           setFecha(encontrado.fecha);
           setHora("");
           setBuscandoDia(false);
@@ -266,7 +264,7 @@ export function ReservarWizard({
   // aún no están en caché para este servicio/profesional).
   useEffect(() => {
     if (paso !== "dia_hora" || !servicioId) return;
-    const dias = armarSemanaVisible(inicioSemana);
+    const dias = armarSemanaVisible(inicioVentana);
     const gen = generacionRef.current;
     const faltantes = dias.filter(
       (dia) =>
@@ -278,7 +276,7 @@ export function ReservarWizard({
     void consultarFechas(faltantes, gen);
   }, [
     paso,
-    inicioSemana,
+    inicioVentana,
     servicioId,
     profesionalId,
     fechaMin,
@@ -310,11 +308,14 @@ export function ReservarWizard({
   const esUltimo = indice === pasos.length - 1;
 
   const diasSemana = useMemo(
-    () => armarSemanaVisible(inicioSemana),
-    [inicioSemana],
+    () => armarSemanaVisible(inicioVentana),
+    [inicioVentana],
   );
-  const puedeAnterior = puedeRetrocederSemana(inicioSemana, fechaMin);
-  const puedeSiguiente = puedeAvanzarSemana(inicioSemana, fechaMax);
+  // Las ventanas arrancan en hoy o después; se filtra por seguridad para que
+  // nunca se muestre un día "pasado" en la tira.
+  const diasVista = diasSemana.filter((dia) => dia >= fechaMin);
+  const puedeAnterior = puedeRetrocederSemana(inicioVentana, fechaMin);
+  const puedeSiguiente = puedeAvanzarSemana(inicioVentana, fechaMax);
 
   function irSiguiente() {
     const siguiente = pasos[indice + 1];
@@ -329,12 +330,12 @@ export function ReservarWizard({
   function cambiarSemana(delta: number) {
     if (delta < 0 && !puedeAnterior) return;
     if (delta > 0 && !puedeSiguiente) return;
-    setInicioSemana(sumarDias(inicioSemana, delta * 7));
+    setInicioVentana(sumarDias(inicioVentana, delta * 7));
   }
 
   function usarPrimerTurnoLibre() {
     if (!primerTurnoLibre) return;
-    setInicioSemana(inicioSemanaReserva(primerTurnoLibre.fecha));
+    setInicioVentana(inicioVentanaReserva(primerTurnoLibre.fecha, fechaMin));
     setFecha(primerTurnoLibre.fecha);
     setHora(primerTurnoLibre.hora);
   }
@@ -494,7 +495,7 @@ export function ReservarWizard({
             )}
 
             <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              {etiquetaMesVisible(diasSemana, fecha || null)}
+              {etiquetaMesVisible(diasVista)}
             </div>
 
             <div className="flex items-center gap-2">
@@ -508,8 +509,8 @@ export function ReservarWizard({
                 ←
               </button>
               <div className="min-w-0 flex-1 overflow-x-auto">
-                <div className="grid min-w-[330px] grid-cols-7 gap-1.5">
-                  {diasSemana.map((dia) => {
+                <div className="grid w-full grid-cols-7 gap-1">
+                  {diasVista.map((dia) => {
                     const estado = estadoDiaReserva({
                       fecha: dia,
                       hoy: fechaMin,
@@ -523,7 +524,7 @@ export function ReservarWizard({
                           key={dia}
                           role="status"
                           aria-label="Cargando día"
-                          className="h-[68px] animate-pulse rounded-xl border border-black/5 bg-neutral-100"
+                          className="h-16 animate-pulse rounded-xl border border-black/5 bg-neutral-100"
                         />
                       );
                     }
@@ -549,7 +550,7 @@ export function ReservarWizard({
                         title={textoAccesible}
                         onClick={() => seleccionarDia(dia, estado)}
                         className={cn(
-                          "flex min-h-[68px] flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1.5 text-center transition-colors focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none",
+                          "flex min-h-16 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border px-0.5 py-1 text-center transition-colors focus-visible:ring-2 focus-visible:ring-[var(--marca)] focus-visible:ring-offset-2 focus-visible:outline-none",
                           seleccionado
                             ? "border-[var(--marca)] bg-[var(--marca)] text-[var(--texto-marca)]"
                             : habilitado
@@ -557,14 +558,14 @@ export function ReservarWizard({
                               : "cursor-not-allowed border-black/5 bg-neutral-100 text-neutral-400",
                         )}
                       >
-                        <span className="text-[10px] font-medium uppercase tracking-wide">
+                        <span className="text-[9px] font-medium uppercase tracking-wide">
                           {diaSemana}
                         </span>
-                        <span className="text-base leading-none font-bold">
+                        <span className="text-sm leading-none font-bold">
                           {numeroDia}
                         </span>
                         {etiquetaMotivo && (
-                          <span className="text-[9px] leading-tight">
+                          <span className="w-full truncate text-center text-[8px] leading-tight">
                             {etiquetaMotivo}
                           </span>
                         )}
