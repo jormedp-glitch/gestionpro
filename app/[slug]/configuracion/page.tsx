@@ -11,6 +11,7 @@ import { NegocioHeader } from "@/features/admin/components/NegocioHeader";
 import { ConfigNegocio } from "@/features/config/components/ConfigNegocio";
 import { HorariosConfig } from "@/features/config/components/HorariosConfig";
 import { ReservasOnlineConfig } from "@/features/config/components/ReservasOnlineConfig";
+import { getTelefonosBloqueados } from "@/features/reservas/data/bloqueados";
 import { EquipoConfig } from "@/features/profesionales/components/EquipoConfig";
 import { getProfesionalesDeNegocio } from "@/features/profesionales/data/profesionales";
 import { PuestosConfig } from "@/features/puestos/components/PuestosConfig";
@@ -34,7 +35,13 @@ export default async function ConfiguracionPage({
   const negocio = await requireNegocio(slug);
   await requireOwner(negocio.id);
   const esReservas = esRubroConReservas(negocio.rubro);
-  const [config, profesionales, puestos, serviciosActivos] = await Promise.all([
+  const [
+    config,
+    profesionales,
+    puestos,
+    serviciosActivos,
+    telefonosBloqueados,
+  ] = await Promise.all([
     getConfigNegocioPorId(negocio.id),
     getProfesionalesDeNegocio(negocio.id),
     negocio.rubro === "peluqueria"
@@ -43,6 +50,8 @@ export default async function ConfiguracionPage({
     // Mismo origen que la action (service-role, activo=true): no depende de
     // RLS ni de leer toda la tabla en la página.
     esReservas ? contarServiciosActivos(negocio.id) : Promise.resolve(0),
+    // Ronda 12: teléfonos bloqueados (cliente de sesión, RLS por membresía).
+    esReservas ? getTelefonosBloqueados(negocio.id) : Promise.resolve([]),
   ]);
   const habilitacion = puedeActivarReservasOnline({
     rubro: negocio.rubro,
@@ -65,6 +74,7 @@ export default async function ConfiguracionPage({
           slug={slug}
           activo={reservasOnlineActivas(config)}
           habilitacion={habilitacion}
+          telefonosBloqueados={telefonosBloqueados}
         />
       )}
       <EquipoConfig

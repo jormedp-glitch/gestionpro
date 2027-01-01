@@ -17,8 +17,16 @@
 // (fail-closed); disponibilidad, cancelación y "Tu turno" dejan pasar y el
 // error queda registrado en el log (fail-open).
 
+import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { IP_DESCONOCIDA } from "@/lib/server/ip-cliente";
+
+/**
+ * Sal fija para la huella de la IP (Ronda 12). Se puede sobreescribir con la
+ * variable de entorno opcional RATE_LIMIT_SALT; si no está definida se usa
+ * este texto fijo del código. La IP nunca se guarda en texto plano.
+ */
+export const SAL_RATE_LIMIT_POR_DEFECTO = "gestionpro:rate-limit:v1";
 
 export type OperacionLimite = "crear" | "disponibilidad" | "cancelar" | "turno";
 
@@ -55,24 +63,38 @@ export type ResultadoLimite =
   { permitido: true } | { permitido: false; motivo: "tope" | "error" };
 
 /**
- * Clave estable: operación + IP (o 'desconocida') y, cuando la operación está
- * atada al negocio, el slug (`null`/vacío = sin slug).
+ * Clave estable: operación + huella de la IP y, cuando la operación está
+ * atada al negocio, el slug (`null`/vacío = sin slug). La IP nunca viaja en
+ * texto plano: se guarda su huella (sha256 con sal, 16 hex).
  */
 export function claveLimite(
   operacion: OperacionLimite,
   slug: string | null,
   ip: string,
 ): string {
-  const ipLimpia = ip.trim() || IP_DESCONOCIDA;
+  const huella = huellaIp(ip);
   const slugLimpio = (slug ?? "").trim().slice(0, 120);
   return slugLimpio
-    ? `reserva:${operacion}:${slugLimpio}:${ipLimpia}`
-    : `reserva:${operacion}:${ipLimpia}`;
+    ? `reserva:${operacion}:${slugLimpio}:${huella}`
+    : `reserva:${operacion}:${huella}`;
 }
 
 export function esIpDesconocida(ip: string): boolean {
   const limpia = ip.trim();
   return limpia === "" || limpia === IP_DESCONOCIDA;
+}
+
+/**
+ * Huella corta de la IP para la clave del rate limit: sha256(sal:ip) en hex,
+ * truncado a 16 caracteres. La IP desconocida queda como 'desconocida'.
+ */
+export function huellaIp(ip: string): string {
+  if (esIpDesconocida(ip)) return IP_DESCONOCIDA;
+  const sal = process.env.RATE_LIMIT_SALT?.trim() || SAL_RATE_LIMIT_POR_DEFECTO;
+  return createHash("sha256")
+    .update(`${sal}:${ip.trim()}`)
+    .digest("hex")
+    .slice(0, 16);
 }
 
 /**

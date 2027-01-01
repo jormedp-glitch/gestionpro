@@ -43,11 +43,17 @@ import {
   marcarReservasVistas,
   obtenerDisponibilidad,
 } from "./reservas";
-import { MENSAJE_DEMASIADOS_INTENTOS } from "./rate-limit";
+import { MENSAJE_DEMASIADOS_INTENTOS, huellaIp } from "./rate-limit";
+import {
+  MENSAJE_TURNSTILE,
+  reiniciarAvisoTurnstileParaTests,
+} from "@/lib/server/turnstile";
 
 const SERVICIO_ID = "11111111-1111-4111-8111-111111111111";
 const PROFESIONAL_ID = "22222222-2222-4222-8222-222222222222";
 const TOKEN = "33333333-3333-4333-8333-333333333333";
+const IP = "203.0.113.7";
+const HUELLA_IP = huellaIp(IP);
 
 function fd(entries: Record<string, string>): FormData {
   const form = new FormData();
@@ -71,6 +77,10 @@ function formValido(over: Record<string, string> = {}): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Turnstile desactivado por defecto en los tests (se activa por test).
+  vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "");
+  vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   // Un solo cliente service-role que enruta por nombre de RPC.
   mockCreateClient.mockReturnValue({
     rpc: (nombre: string, args?: Record<string, unknown>) =>
@@ -93,6 +103,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -107,7 +119,7 @@ describe("crearReserva (público, RPC service-role)", () => {
 
     expect(resultado).toEqual({ ok: true, token: TOKEN });
     expect(mockRpcLimite).toHaveBeenCalledWith({
-      p_clave: "reserva:crear:pelu:203.0.113.7",
+      p_clave: `reserva:crear:pelu:${HUELLA_IP}`,
       p_ventana_seg: 600,
       p_max: 10,
     });
@@ -262,6 +274,151 @@ describe("crearReserva (público, RPC service-role)", () => {
   });
 });
 
+describe("crearReserva — teléfono bloqueado (Ronda 12)", () => {
+  it("traduce 'bloqueado' al mensaje genérico sin revelar el bloqueo", async () => {
+    mockRpcReserva.mockResolvedValue({
+      data: { ok: false, motivo: "bloqueado" },
+      error: null,
+    });
+    const resultado = await crearReserva({ ok: false }, formValido());
+    expect(resultado).toEqual({
+      ok: false,
+      motivo: "bloqueado",
+      error: "No pudimos tomar esa reserva. Escribile al negocio por WhatsApp.",
+    });
+  });
+});
+
+describe("crearReserva — Turnstile (Ronda 12)", () => {
+  function activarTurnstile() {
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "site-key-test");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "secret-key-test");
+  }
+
+  function respuestaSiteverify(cuerpo: unknown, ok = true) {
+    return {
+      ok,
+      status: ok ? 200 : 500,
+      json: async () => cuerpo,
+    } as unknown as Response;
+  }
+
+  it("modo desactivado (sin claves): no llama a Cloudflare y crea la reserva", async () => {
+    reiniciarAvisoTurnstileParaTests();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    mockRpcReserva.mockResolvedValue({
+      data: { ok: true, acceso_token: TOKEN },
+      error: null,
+    });
+
+    const resultado = await crearReserva(
+      { ok: false },
+      formValido({ turnstile_token: "lo-que-sea" }),
+    );
+
+    expect(resultado).toEqual({ ok: true, token: TOKEN });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Modo desactivado"),
+    );
+  });
+
+  it("activo + verificación exitosa: envía token y remoteip a siteverify", async () => {
+    activarTurnstile();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(respuestaSiteverify({ success: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    mockRpcReserva.mockResolvedValue({
+      data: { ok: true, acceso_token: TOKEN },
+      error: null,
+    });
+
+    const resultado = await crearReserva(
+      { ok: false },
+      formValido({ turnstile_token: "token-ok" }),
+    );
+
+    expect(resultado).toEqual({ ok: true, token: TOKEN });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+    );
+    expect(init.method).toBe("POST");
+    const cuerpo = JSON.parse(String(init.body)) as Record<string, string>;
+    expect(cuerpo).toEqual({
+      secret: "secret-key-test",
+      response: "token-ok",
+      remoteip: IP,
+    });
+    expect(mockRpcReserva).toHaveBeenCalled();
+  });
+
+  it("activo + verificación rechazada: mensaje único y no reserva", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    activarTurnstile();
+    const fetchMock = vi.fn().mockResolvedValue(
+      respuestaSiteverify({
+        success: false,
+        "error-codes": ["invalid-input-response"],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const resultado = await crearReserva(
+      { ok: false },
+      formValido({ turnstile_token: "token-malo" }),
+    );
+
+    expect(resultado).toEqual({
+      ok: false,
+      motivo: "verificacion",
+      error: MENSAJE_TURNSTILE,
+    });
+    expect(MENSAJE_TURNSTILE).toBe(
+      "No pudimos verificar que sos una persona. Recargá la página y probá de nuevo.",
+    );
+    expect(mockRpcReserva).not.toHaveBeenCalled();
+  });
+
+  it("activo + token ausente: rechaza sin llamar a Cloudflare ni al RPC", async () => {
+    activarTurnstile();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const resultado = await crearReserva({ ok: false }, formValido());
+
+    expect(resultado).toEqual({
+      ok: false,
+      motivo: "verificacion",
+      error: MENSAJE_TURNSTILE,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mockRpcReserva).not.toHaveBeenCalled();
+  });
+
+  it("activo + error de red en siteverify: rechaza con el mensaje único", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    activarTurnstile();
+    const fetchMock = vi.fn().mockRejectedValue(new Error("sin red"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const resultado = await crearReserva(
+      { ok: false },
+      formValido({ turnstile_token: "token-ok" }),
+    );
+
+    expect(resultado).toEqual({
+      ok: false,
+      motivo: "verificacion",
+      error: MENSAJE_TURNSTILE,
+    });
+    expect(mockRpcReserva).not.toHaveBeenCalled();
+  });
+});
+
 describe("obtenerDisponibilidad", () => {
   it("devuelve solo hora + libre y sanea la respuesta", async () => {
     mockRpcReserva.mockResolvedValue({
@@ -291,7 +448,7 @@ describe("obtenerDisponibilidad", () => {
       ],
     });
     expect(mockRpcLimite).toHaveBeenCalledWith({
-      p_clave: "reserva:disponibilidad:pelu:203.0.113.7",
+      p_clave: `reserva:disponibilidad:pelu:${HUELLA_IP}`,
       p_ventana_seg: 60,
       p_max: 60,
     });
@@ -368,7 +525,7 @@ describe("cancelarReservaPublica ('Tu turno')", () => {
     );
     expect(resultado).toEqual({ ok: true });
     expect(mockRpcLimite).toHaveBeenCalledWith({
-      p_clave: "reserva:cancelar:203.0.113.7",
+      p_clave: `reserva:cancelar:${HUELLA_IP}`,
       p_ventana_seg: 600,
       p_max: 10,
     });

@@ -5,9 +5,9 @@
 // horarios libres agrupados por franja, atajo de primer turno libre y mensaje
 // cuando no hay horarios en 30 días.
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockObtenerDisponibilidad, mockCrearReserva, mockPush } = vi.hoisted(
   () => ({
@@ -52,7 +52,7 @@ const SERVICIO = {
   precio: 5000,
 };
 
-function renderWizard() {
+function renderWizard(turnstileSiteKey: string | null = null) {
   return render(
     <ReservarWizard
       slug="profe-test"
@@ -62,6 +62,7 @@ function renderWizard() {
       horarios={HORARIOS}
       fechaMin={HOY}
       fechaMax={FECHA_MAX}
+      turnstileSiteKey={turnstileSiteKey}
     />,
   );
 }
@@ -74,6 +75,11 @@ async function irADiaYHora(user: ReturnType<typeof userEvent.setup>) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockCrearReserva.mockResolvedValue({ ok: true });
+});
+
+afterEach(() => {
+  delete (window as { turnstile?: unknown }).turnstile;
+  document.querySelector('script[data-turnstile="api"]')?.remove();
 });
 
 describe("ReservarWizard — paso Día y hora", () => {
@@ -210,5 +216,186 @@ describe("ReservarWizard — paso Día y hora", () => {
       { timeout: 3000 },
     );
     expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  });
+});
+
+async function irATusDatos(user: ReturnType<typeof userEvent.setup>) {
+  mockObtenerDisponibilidad.mockImplementation(
+    async (entrada: { fecha: string }) => {
+      if (entrada.fecha === "2026-12-31") {
+        return { ok: true, horarios: [{ hora: "09:00", libre: true }] };
+      }
+      return { ok: true, horarios: [] };
+    },
+  );
+  await user.click(screen.getByRole("button", { name: /Sesión 1 a 1/ }));
+  await user.click(screen.getByRole("button", { name: "Continuar" }));
+  await screen.findByRole("button", { name: "jue 31/12, seleccionado" });
+  await user.click(await screen.findByRole("button", { name: "09:00 hs" }));
+  await user.click(screen.getByRole("button", { name: "Continuar" }));
+  expect(
+    screen.getByRole("heading", { name: "Tus datos" }),
+  ).toBeInTheDocument();
+}
+
+function instalarTurnstileFalso() {
+  let opciones: Record<string, unknown> | null = null;
+  const renderMock = vi.fn(
+    (_elemento: HTMLElement, opts: Record<string, unknown>) => {
+      opciones = opts;
+      return "widget-1";
+    },
+  );
+  const resetMock = vi.fn();
+  const removeMock = vi.fn();
+  (window as { turnstile?: unknown }).turnstile = {
+    render: renderMock,
+    reset: resetMock,
+    remove: removeMock,
+  };
+  return { renderMock, resetMock, removeMock, opciones: () => opciones };
+}
+
+describe("ReservarWizard — Turnstile (Ronda 12)", () => {
+  it("sin site key (modo desactivado): no muestra widget y Confirmar reserva queda habilitado", async () => {
+    const user = userEvent.setup();
+    renderWizard();
+
+    await irATusDatos(user);
+
+    expect(screen.queryByTestId("turnstile-widget")).not.toBeInTheDocument();
+    expect(document.querySelector('input[name="turnstile_token"]')).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Confirmar reserva" }),
+    ).toBeEnabled();
+  });
+
+  it("con site key: botón deshabilitado hasta el token; el token viaja en el form", async () => {
+    const turnstile = instalarTurnstileFalso();
+    mockCrearReserva.mockResolvedValue({ ok: true, token: "tok-1" });
+    const user = userEvent.setup();
+    renderWizard("site-key-test");
+
+    await irATusDatos(user);
+
+    expect(turnstile.renderMock).toHaveBeenCalledTimes(1);
+    expect(turnstile.renderMock.mock.calls[0][1]).toMatchObject({
+      sitekey: "site-key-test",
+      theme: "light",
+    });
+    const boton = screen.getByRole("button", { name: "Confirmar reserva" });
+    expect(boton).toBeDisabled();
+
+    act(() => {
+      (turnstile.opciones() as { callback: (token: string) => void }).callback(
+        "token-xyz",
+      );
+    });
+
+    expect(boton).toBeEnabled();
+    expect(document.querySelector('input[name="turnstile_token"]')).toHaveValue(
+      "token-xyz",
+    );
+
+    await act(async () => {
+      boton
+        .closest("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    await waitFor(() => expect(mockCrearReserva).toHaveBeenCalled());
+    const [, formData] = mockCrearReserva.mock.calls[0] as [unknown, FormData];
+    expect(formData.get("turnstile_token")).toBe("token-xyz");
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith("/profe-test/turno/tok-1"),
+    );
+  });
+
+  it("si el token expira: se limpia, el botón se deshabilita y pide un widget nuevo", async () => {
+    const turnstile = instalarTurnstileFalso();
+    const user = userEvent.setup();
+    renderWizard("site-key-test");
+    await irATusDatos(user);
+
+    act(() => {
+      (turnstile.opciones() as { callback: (token: string) => void }).callback(
+        "token-1",
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: "Confirmar reserva" }),
+    ).toBeEnabled();
+
+    act(() => {
+      (turnstile.opciones() as { "expired-callback": () => void })[
+        "expired-callback"
+      ]();
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Confirmar reserva" }),
+    ).toBeDisabled();
+    expect(turnstile.removeMock).toHaveBeenCalledWith("widget-1");
+    await waitFor(() => expect(turnstile.renderMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("si el script no carga (bloqueado): mensaje claro y botón deshabilitado", async () => {
+    const user = userEvent.setup();
+    renderWizard("site-key-test");
+    await irATusDatos(user);
+
+    const script = document.querySelector('script[data-turnstile="api"]');
+    expect(script).not.toBeNull();
+    expect(script).toHaveAttribute(
+      "src",
+      "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
+    );
+    act(() => {
+      script?.dispatchEvent(new Event("error"));
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "No se pudo cargar la verificación anti-robot. Desactivá el bloqueador de anuncios y recargá la página.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Confirmar reserva" }),
+    ).toBeDisabled();
+  });
+
+  it("si el servidor rechaza la verificación: muestra el error y resetea el widget", async () => {
+    const turnstile = instalarTurnstileFalso();
+    mockCrearReserva.mockResolvedValue({
+      ok: false,
+      motivo: "verificacion",
+      error:
+        "No pudimos verificar que sos una persona. Recargá la página y probá de nuevo.",
+    });
+    const user = userEvent.setup();
+    renderWizard("site-key-test");
+    await irATusDatos(user);
+
+    act(() => {
+      (turnstile.opciones() as { callback: (token: string) => void }).callback(
+        "token-viejo",
+      );
+    });
+    await act(async () => {
+      screen
+        .getByRole("button", { name: "Confirmar reserva" })
+        .closest("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+
+    await waitFor(() => expect(mockCrearReserva).toHaveBeenCalled());
+    await waitFor(() => expect(turnstile.renderMock).toHaveBeenCalledTimes(2));
+    expect(
+      screen.getByRole("button", { name: "Confirmar reserva" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/No pudimos verificar que sos una persona/),
+    ).toBeInTheDocument();
   });
 });

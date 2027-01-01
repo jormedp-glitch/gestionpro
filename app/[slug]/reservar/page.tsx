@@ -9,6 +9,7 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { getPaginaReservas } from "@/lib/server/reservas-publicas";
+import { configTurnstile } from "@/lib/server/turnstile";
 import { LogoNegocio } from "@/features/reservas/components/LogoNegocio";
 import { ReservarWizard } from "@/features/reservas/components/ReservarWizard";
 import {
@@ -108,6 +109,11 @@ export default async function ReservarPage({
             horarios={datos.horarios}
             fechaMin={datos.fechaMin}
             fechaMax={datos.fechaMax}
+            turnstileSiteKey={
+              configTurnstile().activo
+                ? process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || null
+                : null
+            }
           />
           {datos.direccion && (
             <p className="m-0 mt-4 text-center text-xs text-neutral-500">

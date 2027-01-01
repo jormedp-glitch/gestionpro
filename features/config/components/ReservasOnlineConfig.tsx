@@ -19,6 +19,11 @@ import {
   guardarReservasOnline,
   type ConfigActionResult,
 } from "@/features/config/actions/config";
+import {
+  desbloquearTelefono,
+  type BloqueoActionResult,
+} from "@/features/reservas/actions/bloqueados";
+import type { TelefonoBloqueado } from "@/features/reservas/data/bloqueados";
 import type { ResultadoHabilitacionReservas } from "@/lib/domain/reservas";
 import { mensajeCompartirReservas } from "@/lib/domain/mensajes";
 import { rutaReservasPublica } from "@/lib/domain/rutas-publicas";
@@ -178,14 +183,97 @@ function CompartirReservas({ slug }: { slug: string }) {
   );
 }
 
+function BotonDesbloquear({
+  slug,
+  id,
+  onDone,
+}: {
+  slug: string;
+  id: string;
+  onDone: () => void;
+}) {
+  const [state, formAction, pending] = useActionState(desbloquearTelefono, {
+    ok: false,
+  } as BloqueoActionResult);
+  const manejado = useRef(false);
+
+  useEffect(() => {
+    if (!state.ok) {
+      manejado.current = false;
+      return;
+    }
+    if (manejado.current) return;
+    manejado.current = true;
+    onDone();
+  }, [state, onDone]);
+
+  return (
+    <form action={formAction}>
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="id" value={id} />
+      <button
+        type="submit"
+        disabled={pending}
+        className="min-h-9 cursor-pointer rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {pending ? "Desbloqueando…" : "Desbloquear"}
+      </button>
+    </form>
+  );
+}
+
+function TelefonosBloqueados({
+  slug,
+  telefonos,
+}: {
+  slug: string;
+  telefonos: TelefonoBloqueado[];
+}) {
+  const router = useRouter();
+  return (
+    <section
+      className="mt-5 border-t border-border pt-4"
+      aria-labelledby="telefonos-bloqueados-titulo"
+    >
+      <h3
+        id="telefonos-bloqueados-titulo"
+        className="m-0 font-serif text-[1.1rem]"
+      >
+        Teléfonos bloqueados
+      </h3>
+      <p className="m-0 mt-1 text-sm text-muted-foreground">
+        Estos teléfonos no pueden hacer reservas online en este negocio.
+      </p>
+      <ul className="mt-3 flex list-none flex-col gap-2 p-0">
+        {telefonos.map((item) => (
+          <li
+            key={item.id}
+            className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2"
+          >
+            <span className="text-sm font-medium">{item.telefono}</span>
+            <BotonDesbloquear
+              slug={slug}
+              id={item.id}
+              onDone={() => router.refresh()}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function ReservasOnlineConfig({
   slug,
   activo,
   habilitacion,
+  telefonosBloqueados = [],
 }: {
   slug: string;
   activo: boolean;
   habilitacion: ResultadoHabilitacionReservas;
+  /** Teléfonos bloqueados del negocio (Ronda 12). */
+  telefonosBloqueados?: TelefonoBloqueado[];
 }) {
   const router = useRouter();
   const [state, formAction, pending] = useActionState(guardarReservasOnline, {
@@ -258,6 +346,9 @@ export function ReservasOnlineConfig({
           </p>
         )}
         {activo && <CompartirReservas slug={slug} />}
+        {telefonosBloqueados.length > 0 && (
+          <TelefonosBloqueados slug={slug} telefonos={telefonosBloqueados} />
+        )}
         {state.error && (
           <p
             role="alert"

@@ -209,6 +209,8 @@ export function NegocioShell({
             turnos={turnos}
             vistasHasta={reservasVistasHasta}
             onVistas={onReservasVistas}
+            hoy={hoy}
+            showToast={showToast}
           />
         )}
 

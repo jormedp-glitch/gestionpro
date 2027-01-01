@@ -21,6 +21,7 @@ import { esTokenUuid } from "@/features/portal/contrato";
 import { requireNegocio } from "@/lib/server/negocio";
 import { guardarConfigNegocio } from "@/lib/server/negocio-config";
 import { ipDelPedido } from "@/lib/server/ip-cliente";
+import { MENSAJE_TURNSTILE, verificarTurnstile } from "@/lib/server/turnstile";
 import {
   consumirLimiteReserva,
   MENSAJE_DEMASIADOS_INTENTOS,
@@ -73,6 +74,8 @@ const crearReservaSchema = z.object({
   telefono: z.string().max(60).optional(),
   // Honeypot oculto: si viene con contenido, es un bot.
   website: z.string().max(500).optional(),
+  // Token de Cloudflare Turnstile (Ronda 12). Ausente en modo desactivado.
+  turnstile_token: z.string().max(2048).optional(),
 });
 
 const disponibilidadSchema = z.object({
@@ -97,11 +100,8 @@ export async function crearReserva(
   formData: FormData,
 ): Promise<ReservaActionResult> {
   const slugCrudo = String(formData.get("slug") ?? "").trim();
-  const limite = await consumirLimiteReserva(
-    "crear",
-    slugCrudo,
-    await ipDelPedido(),
-  );
+  const ip = await ipDelPedido();
+  const limite = await consumirLimiteReserva("crear", slugCrudo, ip);
   if (!limite.permitido) {
     // Límite superado: mensaje amable. Falla del RPC: fail-closed (rechazar).
     return limite.motivo === "tope"
@@ -125,6 +125,12 @@ export async function crearReserva(
 
   if (honeypotLleno(input.website)) {
     return { ok: false, motivo: "datos_invalidos", error: ERROR_GENERICO };
+  }
+
+  // Anti-robot (Turnstile). En modo desactivado (sin claves) deja pasar.
+  const verificacion = await verificarTurnstile(input.turnstile_token, ip);
+  if (!verificacion.ok) {
+    return { ok: false, motivo: "verificacion", error: MENSAJE_TURNSTILE };
   }
 
   const nombre = validarNombreReserva(input.cliente_nombre);

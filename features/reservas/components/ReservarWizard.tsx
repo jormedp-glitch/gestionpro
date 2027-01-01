@@ -49,6 +49,7 @@ import {
 } from "@/lib/domain/reservas-calendario";
 import { Input } from "@/lib/ui/input";
 import { cn } from "@/lib/ui/utils";
+import { TurnstileWidget } from "./TurnstileWidget";
 
 export interface ServicioWizard {
   id: string;
@@ -80,6 +81,7 @@ export function ReservarWizard({
   horarios,
   fechaMin,
   fechaMax,
+  turnstileSiteKey = null,
 }: {
   slug: string;
   servicios: ServicioWizard[];
@@ -88,6 +90,8 @@ export function ReservarWizard({
   horarios: Horarios | null;
   fechaMin: string;
   fechaMax: string;
+  /** Site key de Cloudflare Turnstile; null = modo desactivado (sin widget). */
+  turnstileSiteKey?: string | null;
 }) {
   const router = useRouter();
 
@@ -109,6 +113,11 @@ export function ReservarWizard({
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
   const [honeypot, setHoneypot] = useState("");
+  // Turnstile (Ronda 12): activo solo si la página pasó una site key.
+  const turnstileActivo = Boolean(turnstileSiteKey);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const [turnstileError, setTurnstileError] = useState(false);
 
   const [inicioVentana, setInicioVentana] = useState(fechaMin);
   const [disponibilidad, setDisponibilidad] = useState<
@@ -286,8 +295,12 @@ export function ReservarWizard({
     consultarFechas,
   ]);
 
-  // Redirección al link "Tu turno" tras crear la reserva.
+  // Redirección al link "Tu turno" tras crear la reserva. Cada resultado de la
+  // action se procesa una sola vez (aunque router cambie de identidad).
+  const resultadoManejado = useRef<ReservaActionResult | null>(null);
   useEffect(() => {
+    if (resultadoManejado.current === resultado) return;
+    resultadoManejado.current = resultado;
     if (resultado.ok && resultado.token) {
       router.push(`/${slug}/turno/${resultado.token}`);
     } else if (resultado.motivo === "ocupado") {
@@ -300,6 +313,11 @@ export function ReservarWizard({
       setHora("");
       setPaso("dia_hora");
       setRefrescar((valor) => valor + 1);
+    } else if (resultado.motivo === "verificacion") {
+      // Token de Turnstile ausente, vencido o rechazado: challenge nuevo.
+      setTurnstileToken("");
+      setTurnstileError(false);
+      setTurnstileReset((valor) => valor + 1);
     }
   }, [resultado, router, slug]);
 
@@ -699,6 +717,13 @@ export function ReservarWizard({
                 name="profesional_id"
                 value={profesionalId}
               />
+              {turnstileActivo && (
+                <input
+                  type="hidden"
+                  name="turnstile_token"
+                  value={turnstileToken}
+                />
+              )}
               <div className="sr-only" aria-hidden="true">
                 <label htmlFor="reserva-website">No completar</label>
                 <input
@@ -756,6 +781,34 @@ export function ReservarWizard({
                 </p>
               </div>
 
+              {turnstileActivo && (
+                <div className="flex flex-col items-center gap-1">
+                  {turnstileError ? (
+                    <p
+                      role="alert"
+                      className="m-0 text-center text-xs text-red-600"
+                    >
+                      No se pudo cargar la verificación anti-robot. Desactivá el
+                      bloqueador de anuncios y recargá la página.
+                    </p>
+                  ) : (
+                    <TurnstileWidget
+                      key={turnstileReset}
+                      siteKey={turnstileSiteKey as string}
+                      onToken={(token) => setTurnstileToken(token)}
+                      onExpire={() => {
+                        setTurnstileToken("");
+                        setTurnstileReset((valor) => valor + 1);
+                      }}
+                      onError={() => {
+                        setTurnstileToken("");
+                        setTurnstileError(true);
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+
               {resultado.error && resultado.motivo !== "ocupado" && (
                 <p role="alert" className="m-0 text-sm text-red-600">
                   {resultado.error}
@@ -764,7 +817,10 @@ export function ReservarWizard({
 
               <button
                 type="submit"
-                disabled={enviando}
+                disabled={
+                  enviando ||
+                  (turnstileActivo && (!turnstileToken || turnstileError))
+                }
                 className={CLASE_BOTON_MARCA}
               >
                 {enviando ? "Reservando…" : "Confirmar reserva"}

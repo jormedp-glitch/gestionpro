@@ -26,6 +26,7 @@ import {
   contarReservasNuevas,
   disponibilidadReserva,
   esRubroConReservas,
+  esTurnoFuturoNoCancelado,
   esTurnoOnline,
   evaluarSlotReserva,
   fechaHoraTucuman,
@@ -181,9 +182,41 @@ describe("config por rubro (genérica)", () => {
     expect(mensajeRechazoReserva("datos_invalidos")).toContain(
       "Revisá el nombre y el teléfono",
     );
+    // Ronda 12: teléfono bloqueado -> mensaje genérico (no revela el bloqueo).
+    expect(mensajeRechazoReserva("bloqueado")).toBe(
+      "No pudimos tomar esa reserva. Escribile al negocio por WhatsApp.",
+    );
     expect(mensajeRechazoReserva("motivo_desconocido")).toBe(
       "No se pudo completar la reserva. Probá de nuevo.",
     );
+  });
+
+  it("esTurnoFuturoNoCancelado: solo fecha >= hoy y estado distinto de cancelado", () => {
+    const hoy = "2026-09-25";
+    expect(
+      esTurnoFuturoNoCancelado(
+        { fecha: "2026-09-25", estado: "confirmado" },
+        hoy,
+      ),
+    ).toBe(true);
+    expect(
+      esTurnoFuturoNoCancelado(
+        { fecha: "2026-09-28", estado: "confirmado" },
+        hoy,
+      ),
+    ).toBe(true);
+    expect(
+      esTurnoFuturoNoCancelado(
+        { fecha: "2026-09-24", estado: "confirmado" },
+        hoy,
+      ),
+    ).toBe(false);
+    expect(
+      esTurnoFuturoNoCancelado(
+        { fecha: "2026-09-28", estado: "cancelado" },
+        hoy,
+      ),
+    ).toBe(false);
   });
 
   it("servicio técnico (taller) no tiene reservas online", () => {

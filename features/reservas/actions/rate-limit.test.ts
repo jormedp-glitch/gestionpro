@@ -4,6 +4,7 @@
 // clave/ventana/tope por operación, IP desconocida con tope más estricto,
 // falla del RPC y mensaje único. Sin DB ni red.
 
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockHeaders, mockRpc, mockCreateClient } = vi.hoisted(() => ({
@@ -23,10 +24,19 @@ import {
 import {
   LIMITES_RESERVA,
   MENSAJE_DEMASIADOS_INTENTOS,
+  SAL_RATE_LIMIT_POR_DEFECTO,
   claveLimite,
   consumirLimiteReserva,
   esIpDesconocida,
+  huellaIp,
 } from "./rate-limit";
+
+const IP = "203.0.113.7";
+const SAL_TEST = "sal-de-test";
+const HUELLA = createHash("sha256")
+  .update(`${SAL_TEST}:${IP}`)
+  .digest("hex")
+  .slice(0, 16);
 
 function cabeceras(mapa: Record<string, string>) {
   return { get: (nombre: string) => mapa[nombre] ?? null };
@@ -34,12 +44,14 @@ function cabeceras(mapa: Record<string, string>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("RATE_LIMIT_SALT", SAL_TEST);
   mockCreateClient.mockReturnValue({ rpc: mockRpc });
   mockRpc.mockResolvedValue({ data: true, error: null });
   mockHeaders.mockResolvedValue(cabeceras({}));
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -122,40 +134,52 @@ describe("LIMITES_RESERVA (constantes)", () => {
   });
 });
 
-describe("claveLimite / esIpDesconocida", () => {
-  it("arma la clave con operación, slug e IP", () => {
-    expect(claveLimite("crear", "pelu", "203.0.113.7")).toBe(
-      "reserva:crear:pelu:203.0.113.7",
-    );
+describe("claveLimite / huellaIp / esIpDesconocida", () => {
+  it("arma la clave con operación, slug y la huella de la IP (nunca la IP)", () => {
+    const clave = claveLimite("crear", "pelu", IP);
+    expect(clave).toBe(`reserva:crear:pelu:${HUELLA}`);
+    expect(clave).not.toContain(IP);
   });
 
-  it("sin slug (cancelar / pagina del turno) la clave es operación + IP", () => {
-    expect(claveLimite("cancelar", null, "203.0.113.7")).toBe(
-      "reserva:cancelar:203.0.113.7",
+  it("sin slug (cancelar / pagina del turno) la clave es operación + huella", () => {
+    expect(claveLimite("cancelar", null, IP)).toBe(
+      `reserva:cancelar:${HUELLA}`,
     );
-    expect(claveLimite("turno", null, "203.0.113.7")).toBe(
-      "reserva:turno:203.0.113.7",
-    );
+    expect(claveLimite("turno", null, IP)).toBe(`reserva:turno:${HUELLA}`);
+  });
+
+  it("huellaIp: sha256 con sal, truncado a 16 hex, y cambia con la sal", () => {
+    expect(huellaIp(IP)).toBe(HUELLA);
+    expect(huellaIp(IP)).toHaveLength(16);
+    expect(huellaIp(IP)).toMatch(/^[0-9a-f]{16}$/);
+    vi.stubEnv("RATE_LIMIT_SALT", "otra-sal");
+    expect(huellaIp(IP)).not.toBe(HUELLA);
+  });
+
+  it("sin RATE_LIMIT_SALT usa la sal fija del código", () => {
+    vi.stubEnv("RATE_LIMIT_SALT", "");
+    const esperado = createHash("sha256")
+      .update(`${SAL_RATE_LIMIT_POR_DEFECTO}:${IP}`)
+      .digest("hex")
+      .slice(0, 16);
+    expect(huellaIp(IP)).toBe(esperado);
   });
 
   it("vacía o 'desconocida' se normaliza a la clave 'desconocida'", () => {
     expect(claveLimite("turno", null, "  ")).toBe("reserva:turno:desconocida");
+    expect(huellaIp("")).toBe("desconocida");
     expect(esIpDesconocida("")).toBe(true);
     expect(esIpDesconocida("desconocida")).toBe(true);
-    expect(esIpDesconocida("203.0.113.7")).toBe(false);
+    expect(esIpDesconocida(IP)).toBe(false);
   });
 });
 
 describe("consumirLimiteReserva (RPC rate_limite_consumir)", () => {
   it("llama al RPC con ventana y tope de la operación y permite si devuelve true", async () => {
-    const resultado = await consumirLimiteReserva(
-      "crear",
-      "pelu",
-      "203.0.113.7",
-    );
+    const resultado = await consumirLimiteReserva("crear", "pelu", IP);
     expect(resultado).toEqual({ permitido: true });
     expect(mockRpc).toHaveBeenCalledWith("rate_limite_consumir", {
-      p_clave: "reserva:crear:pelu:203.0.113.7",
+      p_clave: `reserva:crear:pelu:${HUELLA}`,
       p_ventana_seg: 600,
       p_max: 10,
     });
@@ -163,14 +187,10 @@ describe("consumirLimiteReserva (RPC rate_limite_consumir)", () => {
 
   it("devuelve tope cuando el RPC responde false", async () => {
     mockRpc.mockResolvedValue({ data: false, error: null });
-    const resultado = await consumirLimiteReserva(
-      "disponibilidad",
-      "pelu",
-      "203.0.113.7",
-    );
+    const resultado = await consumirLimiteReserva("disponibilidad", "pelu", IP);
     expect(resultado).toEqual({ permitido: false, motivo: "tope" });
     expect(mockRpc).toHaveBeenCalledWith("rate_limite_consumir", {
-      p_clave: "reserva:disponibilidad:pelu:203.0.113.7",
+      p_clave: `reserva:disponibilidad:pelu:${HUELLA}`,
       p_ventana_seg: 60,
       p_max: 60,
     });
@@ -206,11 +226,7 @@ describe("consumirLimiteReserva (RPC rate_limite_consumir)", () => {
       error: { message: "rpc caido" },
     });
 
-    const resultado = await consumirLimiteReserva(
-      "cancelar",
-      null,
-      "203.0.113.7",
-    );
+    const resultado = await consumirLimiteReserva("cancelar", null, IP);
 
     expect(resultado).toEqual({ permitido: false, motivo: "error" });
     expect(spy).toHaveBeenCalledWith("[rate-limit] rpc:", "rpc caido");
@@ -220,7 +236,7 @@ describe("consumirLimiteReserva (RPC rate_limite_consumir)", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     mockRpc.mockRejectedValue(new Error("sin red"));
 
-    const resultado = await consumirLimiteReserva("turno", null, "203.0.113.7");
+    const resultado = await consumirLimiteReserva("turno", null, IP);
 
     expect(resultado).toEqual({ permitido: false, motivo: "error" });
     expect(spy).toHaveBeenCalledWith("[rate-limit]", expect.any(Error));

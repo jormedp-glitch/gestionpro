@@ -435,6 +435,7 @@ export type MotivoRechazoReserva =
   | "fuera_de_rango"
   | "demasiadas"
   | "tope_telefono"
+  | "bloqueado"
   | "datos_invalidos"
   | "no_cancelable"
   | "muy_tarde";
@@ -449,6 +450,9 @@ const MENSAJES_RECHAZO_RESERVA: Record<MotivoRechazoReserva, string> = {
   demasiadas: "Probá de nuevo en un rato.",
   tope_telefono:
     "Ya hay 3 turnos a futuro con ese teléfono. Si necesitás otro, escribile al negocio.",
+  // Ronda 12: el negocio bloqueó ese teléfono. Mensaje genérico a propósito:
+  // nunca se revela que está bloqueado.
+  bloqueado: "No pudimos tomar esa reserva. Escribile al negocio por WhatsApp.",
   datos_invalidos:
     "Revisá el nombre y el teléfono (sin 0 ni 15, ej: 3815123456).",
   no_cancelable: "Este turno ya no se puede cancelar.",
@@ -776,6 +780,17 @@ export interface TurnoReservasNuevas {
 /** True si el turno se creó por la página pública de reservas. */
 export function esTurnoOnline(turno: { origen?: string | null }): boolean {
   return turno.origen === "online";
+}
+
+/**
+ * True si el turno es futuro (fecha >= hoy, hora argentina) y no está
+ * cancelado. Lo usan la anulación en lote y el bloqueo de teléfono (Ronda 12).
+ */
+export function esTurnoFuturoNoCancelado(
+  turno: { fecha: string; estado?: string | null },
+  hoy: string,
+): boolean {
+  return turno.fecha >= hoy && (turno.estado ?? "") !== "cancelado";
 }
 
 /**
