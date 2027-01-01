@@ -9,7 +9,6 @@
 "use server";
 
 import { createClient } from "@supabase/supabase-js";
-import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
@@ -21,7 +20,11 @@ import {
 import { esTokenUuid } from "@/features/portal/contrato";
 import { requireNegocio } from "@/lib/server/negocio";
 import { guardarConfigNegocio } from "@/lib/server/negocio-config";
-import { permitirIntentoReserva } from "./rate-limit";
+import { ipDelPedido } from "@/lib/server/ip-cliente";
+import {
+  consumirLimiteReserva,
+  MENSAJE_DEMASIADOS_INTENTOS,
+} from "./rate-limit";
 
 export type ReservaActionResult = {
   ok: boolean;
@@ -84,36 +87,30 @@ const cancelarReservaSchema = z.object({
   token: z.string().trim().min(1),
 });
 
-/** IP del pedido (mejor esfuerzo; vacía si el runtime no la expone). */
-async function ipDelPedido(): Promise<string> {
-  try {
-    const cabeceras = await headers();
-    const forwarded = cabeceras.get("x-forwarded-for");
-    const ip =
-      forwarded?.split(",")[0]?.trim() || cabeceras.get("x-real-ip")?.trim();
-    return ip || "desconocida";
-  } catch {
-    return "desconocida";
-  }
-}
-
 /**
- * Crea una reserva online (público). Valida datos + honeypot + límite de
- * intentos por IP (mejor esfuerzo) y llama a `crear_reserva_online` (service
- * role). El tope real (20/hora y 3 por teléfono) vive en la base.
+ * Crea una reserva online (público). Valida límite de intentos por IP
+ * (persistente), datos, honeypot y llama a `crear_reserva_online` (service
+ * role). Los topes de negocio (20/hora y 3 por teléfono) viven en la base.
  */
 export async function crearReserva(
   _prev: ReservaActionResult,
   formData: FormData,
 ): Promise<ReservaActionResult> {
   const slugCrudo = String(formData.get("slug") ?? "").trim();
-  const ip = await ipDelPedido();
-  if (!permitirIntentoReserva(`${slugCrudo}:${ip}`)) {
-    return {
-      ok: false,
-      motivo: "demasiadas",
-      error: mensajeRechazoReserva("demasiadas"),
-    };
+  const limite = await consumirLimiteReserva(
+    "crear",
+    slugCrudo,
+    await ipDelPedido(),
+  );
+  if (!limite.permitido) {
+    // Límite superado: mensaje amable. Falla del RPC: fail-closed (rechazar).
+    return limite.motivo === "tope"
+      ? {
+          ok: false,
+          motivo: "demasiadas",
+          error: MENSAJE_DEMASIADOS_INTENTOS,
+        }
+      : { ok: false, error: ERROR_GENERICO };
   }
 
   const parsed = crearReservaSchema.safeParse(Object.fromEntries(formData));
@@ -195,6 +192,19 @@ export async function obtenerDisponibilidad(
     return { ok: false, motivo: "datos_invalidos", error: "Datos inválidos." };
   }
   const input = parsed.data;
+  // Límite por IP (fail-open: si el RPC falla, se deja pasar y queda en el log).
+  const limite = await consumirLimiteReserva(
+    "disponibilidad",
+    input.slug,
+    await ipDelPedido(),
+  );
+  if (!limite.permitido && limite.motivo === "tope") {
+    return {
+      ok: false,
+      motivo: "demasiadas",
+      error: MENSAJE_DEMASIADOS_INTENTOS,
+    };
+  }
   try {
     const supabase = admin();
     const { data, error } = await supabase.rpc("disponibilidad_reservas", {
@@ -258,6 +268,21 @@ export async function cancelarReservaPublica(
     return { ok: false, motivo: "no_disponible", error: "Datos inválidos." };
   }
   const { slug, token } = parsed.data;
+  // Límite por IP (fail-open: si el RPC falla, se deja pasar y queda en el log).
+  // Sin slug en la clave: el slug es un campo del form y no define el objetivo
+  // del RPC (cancela por token).
+  const limite = await consumirLimiteReserva(
+    "cancelar",
+    null,
+    await ipDelPedido(),
+  );
+  if (!limite.permitido && limite.motivo === "tope") {
+    return {
+      ok: false,
+      motivo: "demasiadas",
+      error: MENSAJE_DEMASIADOS_INTENTOS,
+    };
+  }
   if (!esTokenUuid(token)) {
     return {
       ok: false,

@@ -14,6 +14,7 @@ const {
   mockGetConfigPortal,
   mockGetPortalExtra,
   mockCreateClient,
+  mockConsumirLimite,
 } = vi.hoisted(() => ({
   mockGetPaginaReservas: vi.fn(),
   mockGetTurnoPorToken: vi.fn(),
@@ -21,6 +22,7 @@ const {
   mockGetConfigPortal: vi.fn(),
   mockGetPortalExtra: vi.fn(),
   mockCreateClient: vi.fn(),
+  mockConsumirLimite: vi.fn(),
 }));
 
 vi.mock("@/lib/server/reservas-publicas", () => ({
@@ -33,6 +35,11 @@ vi.mock("@/lib/server/negocio-config", () => ({
   getPortalExtraPorToken: mockGetPortalExtra,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mockCreateClient }));
+vi.mock("@/features/reservas/actions/rate-limit", () => ({
+  consumirLimiteReserva: mockConsumirLimite,
+  MENSAJE_DEMASIADOS_INTENTOS:
+    "Hiciste muchos intentos seguidos. Esperá unos minutos y volvé a probar.",
+}));
 vi.mock("@/features/reservas/components/ReservarWizard", () => ({
   ReservarWizard: () => <div data-testid="wizard" />,
 }));
@@ -70,6 +77,7 @@ function expectContenedorPublico(root: Element | null) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockConsumirLimite.mockResolvedValue({ permitido: true });
 });
 
 describe("páginas públicas — scope claro contra modo oscuro", () => {

@@ -7,16 +7,23 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockGetPaginaReservas, mockGetTurnoPorToken } = vi.hoisted(() => ({
-  mockGetPaginaReservas: vi.fn(),
-  mockGetTurnoPorToken: vi.fn(),
-}));
+const { mockGetPaginaReservas, mockGetTurnoPorToken, mockConsumirLimite } =
+  vi.hoisted(() => ({
+    mockGetPaginaReservas: vi.fn(),
+    mockGetTurnoPorToken: vi.fn(),
+    mockConsumirLimite: vi.fn(),
+  }));
 
 vi.mock("@/lib/server/reservas-publicas", () => ({
   getPaginaReservas: mockGetPaginaReservas,
 }));
 vi.mock("@/lib/server/negocio-config", () => ({
   getTurnoPorToken: mockGetTurnoPorToken,
+}));
+vi.mock("@/features/reservas/actions/rate-limit", () => ({
+  consumirLimiteReserva: mockConsumirLimite,
+  MENSAJE_DEMASIADOS_INTENTOS:
+    "Hiciste muchos intentos seguidos. Esperá unos minutos y volvé a probar.",
 }));
 vi.mock("@/features/reservas/components/ReservarWizard", () => ({
   ReservarWizard: () => <div data-testid="wizard" />,
@@ -74,6 +81,7 @@ function turnoPublico(logoUrl: string | null) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockConsumirLimite.mockResolvedValue({ permitido: true });
 });
 
 describe("LogoNegocio", () => {
@@ -158,6 +166,44 @@ describe("/[slug]/turno/[token] — logo", () => {
     render(ui);
 
     expect(screen.queryByAltText("Logo de Pelu Test")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Pelu Test te espera" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("/[slug]/turno/[token] — límite de intentos por IP", () => {
+  it("supera el límite: muestra el mensaje único y no consulta el turno", async () => {
+    mockConsumirLimite.mockResolvedValue({ permitido: false, motivo: "tope" });
+
+    const ui = await TurnoPublicoPage({
+      params: Promise.resolve({ slug: "pelu-test", token: TOKEN }),
+    });
+    render(ui);
+
+    expect(
+      screen.getByText(
+        "Hiciste muchos intentos seguidos. Esperá unos minutos y volvé a probar.",
+      ),
+    ).toBeInTheDocument();
+    expect(mockGetTurnoPorToken).not.toHaveBeenCalled();
+    expect(mockConsumirLimite).toHaveBeenCalledWith(
+      "turno",
+      null,
+      expect.any(String),
+    );
+  });
+
+  it("falla del RPC de límite: deja pasar (fail-open) y muestra el turno", async () => {
+    mockConsumirLimite.mockResolvedValue({ permitido: false, motivo: "error" });
+    mockGetTurnoPorToken.mockResolvedValue(turnoPublico(null));
+
+    const ui = await TurnoPublicoPage({
+      params: Promise.resolve({ slug: "pelu-test", token: TOKEN }),
+    });
+    render(ui);
+
+    expect(mockGetTurnoPorToken).toHaveBeenCalledWith("pelu-test", TOKEN);
     expect(
       screen.getByRole("heading", { name: "Pelu Test te espera" }),
     ).toBeInTheDocument();

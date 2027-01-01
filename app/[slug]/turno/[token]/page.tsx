@@ -12,7 +12,12 @@ import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { getTurnoPorToken } from "@/lib/server/negocio-config";
+import { ipDelPedido } from "@/lib/server/ip-cliente";
 import { esTokenUuid } from "@/features/portal/contrato";
+import {
+  consumirLimiteReserva,
+  MENSAJE_DEMASIADOS_INTENTOS,
+} from "@/features/reservas/actions/rate-limit";
 import { CancelarTurnoBoton } from "@/features/reservas/components/CancelarTurnoBoton";
 import { LogoNegocio } from "@/features/reservas/components/LogoNegocio";
 import {
@@ -45,6 +50,21 @@ function NoDisponible() {
   );
 }
 
+function DemasiadosIntentos() {
+  return (
+    <div
+      className="flex min-h-screen items-center justify-center bg-muted/40 p-4 text-neutral-900"
+      style={ESTILO_PAGINA_PUBLICA}
+    >
+      <EmptyState
+        className="w-full max-w-sm"
+        title="Demasiados intentos"
+        description={MENSAJE_DEMASIADOS_INTENTOS}
+      />
+    </div>
+  );
+}
+
 export async function generateMetadata({
   params,
 }: {
@@ -64,6 +84,17 @@ export default async function TurnoPublicoPage({
   params: Promise<{ slug: string; token: string }>;
 }) {
   const { slug, token } = await params;
+
+  // Límite por IP (fail-open: si el RPC falla, se deja pasar y queda en el log).
+  // Sin slug en la clave: el slug viene en la URL y no define el token buscado.
+  const limite = await consumirLimiteReserva(
+    "turno",
+    null,
+    await ipDelPedido(),
+  );
+  if (!limite.permitido && limite.motivo === "tope") {
+    return <DemasiadosIntentos />;
+  }
 
   // Formato inválido: mismo estado neutral que un token desconocido.
   if (!esTokenUuid(token)) return <NoDisponible />;

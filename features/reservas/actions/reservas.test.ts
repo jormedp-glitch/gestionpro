@@ -1,21 +1,24 @@
 // features/reservas/actions/reservas.test.ts
 //
-// Tests de las Server Actions públicas de reservas online (Ronda 10):
-// validación, honeypot, límite de intentos por IP, llamadas a los RPC
-// (crear_reserva_online / disponibilidad_reservas / cancelar_reserva_online)
-// con el cliente service-role y mapeo de motivos a mensajes. Sin DB ni red.
+// Tests de las Server Actions públicas de reservas online (Ronda 10 + Ronda
+// 11): validación, honeypot, límite de intentos por IP (RPC persistente
+// `rate_limite_consumir`), llamadas a los RPC (crear_reserva_online /
+// disponibilidad_reservas / cancelar_reserva_online) con el cliente
+// service-role y mapeo de motivos a mensajes. Sin DB ni red.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
-  mockRpc,
+  mockRpcReserva,
+  mockRpcLimite,
   mockCreateClient,
   mockHeaders,
   mockRequireNegocio,
   mockGuardarConfigNegocio,
   mockRevalidatePath,
 } = vi.hoisted(() => ({
-  mockRpc: vi.fn(),
+  mockRpcReserva: vi.fn(),
+  mockRpcLimite: vi.fn(),
   mockCreateClient: vi.fn(),
   mockHeaders: vi.fn(),
   mockRequireNegocio: vi.fn(),
@@ -40,10 +43,7 @@ import {
   marcarReservasVistas,
   obtenerDisponibilidad,
 } from "./reservas";
-import {
-  permitirIntentoReserva,
-  reiniciarIntentosReservaParaTests,
-} from "./rate-limit";
+import { MENSAJE_DEMASIADOS_INTENTOS } from "./rate-limit";
 
 const SERVICIO_ID = "11111111-1111-4111-8111-111111111111";
 const PROFESIONAL_ID = "22222222-2222-4222-8222-222222222222";
@@ -71,11 +71,17 @@ function formValido(over: Record<string, string> = {}): FormData {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  reiniciarIntentosReservaParaTests();
-  mockCreateClient.mockReturnValue({ rpc: mockRpc });
+  // Un solo cliente service-role que enruta por nombre de RPC.
+  mockCreateClient.mockReturnValue({
+    rpc: (nombre: string, args?: Record<string, unknown>) =>
+      nombre === "rate_limite_consumir"
+        ? mockRpcLimite(args)
+        : mockRpcReserva(nombre, args),
+  });
+  mockRpcLimite.mockResolvedValue({ data: true, error: null });
+  mockRpcReserva.mockResolvedValue({ data: null, error: null });
   mockHeaders.mockResolvedValue({
-    get: (nombre: string) =>
-      nombre === "x-forwarded-for" ? "1.2.3.4, 5.6.7.8" : null,
+    get: (nombre: string) => (nombre === "x-real-ip" ? "203.0.113.7" : null),
   });
   mockRequireNegocio.mockResolvedValue({
     id: "neg-1",
@@ -92,7 +98,7 @@ afterEach(() => {
 
 describe("crearReserva (público, RPC service-role)", () => {
   it("crea la reserva con nombre y teléfono normalizados y devuelve el token", async () => {
-    mockRpc.mockResolvedValue({
+    mockRpcReserva.mockResolvedValue({
       data: { ok: true, acceso_token: TOKEN },
       error: null,
     });
@@ -100,7 +106,12 @@ describe("crearReserva (público, RPC service-role)", () => {
     const resultado = await crearReserva({ ok: false }, formValido());
 
     expect(resultado).toEqual({ ok: true, token: TOKEN });
-    expect(mockRpc).toHaveBeenCalledWith("crear_reserva_online", {
+    expect(mockRpcLimite).toHaveBeenCalledWith({
+      p_clave: "reserva:crear:pelu:203.0.113.7",
+      p_ventana_seg: 600,
+      p_max: 10,
+    });
+    expect(mockRpcReserva).toHaveBeenCalledWith("crear_reserva_online", {
       p_slug: "pelu",
       p_servicio_id: SERVICIO_ID,
       p_fecha: "2026-12-30",
@@ -113,7 +124,7 @@ describe("crearReserva (público, RPC service-role)", () => {
   });
 
   it("pasa el profesional elegido cuando viene", async () => {
-    mockRpc.mockResolvedValue({
+    mockRpcReserva.mockResolvedValue({
       data: { ok: true, acceso_token: TOKEN },
       error: null,
     });
@@ -121,11 +132,13 @@ describe("crearReserva (público, RPC service-role)", () => {
       { ok: false },
       formValido({ profesional_id: PROFESIONAL_ID }),
     );
-    expect(mockRpc.mock.calls[0][1].p_profesional_id).toBe(PROFESIONAL_ID);
+    expect(mockRpcReserva.mock.calls[0][1].p_profesional_id).toBe(
+      PROFESIONAL_ID,
+    );
   });
 
   it("traduce 'ocupado' al mensaje pedido", async () => {
-    mockRpc.mockResolvedValue({
+    mockRpcReserva.mockResolvedValue({
       data: { ok: false, motivo: "ocupado" },
       error: null,
     });
@@ -138,7 +151,7 @@ describe("crearReserva (público, RPC service-role)", () => {
   });
 
   it("traduce 'demasiadas' y 'apagada'", async () => {
-    mockRpc.mockResolvedValue({
+    mockRpcReserva.mockResolvedValue({
       data: { ok: false, motivo: "demasiadas" },
       error: null,
     });
@@ -146,8 +159,7 @@ describe("crearReserva (público, RPC service-role)", () => {
       "Probá de nuevo en un rato.",
     );
 
-    reiniciarIntentosReservaParaTests();
-    mockRpc.mockResolvedValue({
+    mockRpcReserva.mockResolvedValue({
       data: { ok: false, motivo: "apagada" },
       error: null,
     });
@@ -163,7 +175,7 @@ describe("crearReserva (público, RPC service-role)", () => {
     );
     expect(resultado.ok).toBe(false);
     expect(resultado.error).toContain("Revisá el nombre y el teléfono");
-    expect(mockRpc).not.toHaveBeenCalled();
+    expect(mockRpcReserva).not.toHaveBeenCalled();
   });
 
   it("rechaza nombre demasiado corto sin llamar al RPC", async () => {
@@ -172,7 +184,7 @@ describe("crearReserva (público, RPC service-role)", () => {
       formValido({ cliente_nombre: "A" }),
     );
     expect(resultado.ok).toBe(false);
-    expect(mockRpc).not.toHaveBeenCalled();
+    expect(mockRpcReserva).not.toHaveBeenCalled();
   });
 
   it("honeypot lleno = bot: no llama al RPC", async () => {
@@ -181,11 +193,11 @@ describe("crearReserva (público, RPC service-role)", () => {
       formValido({ website: "http://spam" }),
     );
     expect(resultado.ok).toBe(false);
-    expect(mockRpc).not.toHaveBeenCalled();
+    expect(mockRpcReserva).not.toHaveBeenCalled();
   });
 
   it("error del RPC → mensaje genérico", async () => {
-    mockRpc.mockResolvedValue({
+    mockRpcReserva.mockResolvedValue({
       data: null,
       error: { message: "boom" },
     });
@@ -196,23 +208,63 @@ describe("crearReserva (público, RPC service-role)", () => {
     );
   });
 
-  it("límite de intentos por IP: al superar el máximo responde 'demasiadas'", async () => {
-    mockRpc.mockResolvedValue({
-      data: null,
-      error: { message: "boom" },
+  it("límite por IP superado: mensaje único y no llama al RPC de reserva", async () => {
+    mockRpcLimite.mockResolvedValue({ data: false, error: null });
+
+    const resultado = await crearReserva({ ok: false }, formValido());
+
+    expect(resultado).toEqual({
+      ok: false,
+      motivo: "demasiadas",
+      error: MENSAJE_DEMASIADOS_INTENTOS,
     });
-    for (let i = 0; i < 10; i++) {
-      await crearReserva({ ok: false }, formValido());
-    }
-    const bloqueado = await crearReserva({ ok: false }, formValido());
-    expect(bloqueado.motivo).toBe("demasiadas");
-    expect(mockRpc).toHaveBeenCalledTimes(10);
+    expect(MENSAJE_DEMASIADOS_INTENTOS).toBe(
+      "Hiciste muchos intentos seguidos. Esperá unos minutos y volvé a probar.",
+    );
+    expect(mockRpcReserva).not.toHaveBeenCalled();
+  });
+
+  it("falla del RPC de límite: rechaza (fail-closed) con mensaje amable", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockRpcLimite.mockResolvedValue({
+      data: null,
+      error: { message: "rpc caido" },
+    });
+
+    const resultado = await crearReserva({ ok: false }, formValido());
+
+    expect(resultado).toEqual({
+      ok: false,
+      error: "No se pudo completar la reserva. Probá de nuevo.",
+    });
+    expect(mockRpcReserva).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it("sin IP válida usa la clave 'desconocida' con tope más estricto", async () => {
+    mockHeaders.mockResolvedValue({
+      get: (nombre: string) =>
+        nombre === "x-forwarded-for" ? "9.9.9.9" : null,
+    });
+    mockRpcReserva.mockResolvedValue({
+      data: { ok: true, acceso_token: TOKEN },
+      error: null,
+    });
+
+    await crearReserva({ ok: false }, formValido());
+
+    // x-forwarded-for no se confía: la IP queda desconocida y el tope baja a 3.
+    expect(mockRpcLimite).toHaveBeenCalledWith({
+      p_clave: "reserva:crear:pelu:desconocida",
+      p_ventana_seg: 600,
+      p_max: 3,
+    });
   });
 });
 
 describe("obtenerDisponibilidad", () => {
   it("devuelve solo hora + libre y sanea la respuesta", async () => {
-    mockRpc.mockResolvedValue({
+    mockRpcReserva.mockResolvedValue({
       data: {
         ok: true,
         horarios: [
@@ -238,7 +290,12 @@ describe("obtenerDisponibilidad", () => {
         { hora: "09:30", libre: false },
       ],
     });
-    expect(mockRpc).toHaveBeenCalledWith("disponibilidad_reservas", {
+    expect(mockRpcLimite).toHaveBeenCalledWith({
+      p_clave: "reserva:disponibilidad:pelu:203.0.113.7",
+      p_ventana_seg: 60,
+      p_max: 60,
+    });
+    expect(mockRpcReserva).toHaveBeenCalledWith("disponibilidad_reservas", {
       p_slug: "pelu",
       p_servicio_id: SERVICIO_ID,
       p_fecha: "2026-12-30",
@@ -247,7 +304,7 @@ describe("obtenerDisponibilidad", () => {
   });
 
   it("mapea un motivo de rechazo (reservas apagadas)", async () => {
-    mockRpc.mockResolvedValue({
+    mockRpcReserva.mockResolvedValue({
       data: { ok: false, motivo: "apagada" },
       error: null,
     });
@@ -261,24 +318,68 @@ describe("obtenerDisponibilidad", () => {
       "Este negocio todavía no recibe reservas online.",
     );
   });
+
+  it("límite por IP superado: mensaje único y no consulta disponibilidad", async () => {
+    mockRpcLimite.mockResolvedValue({ data: false, error: null });
+    const resultado = await obtenerDisponibilidad({
+      slug: "pelu",
+      servicio_id: SERVICIO_ID,
+      fecha: "2026-12-30",
+    });
+    expect(resultado).toEqual({
+      ok: false,
+      motivo: "demasiadas",
+      error: MENSAJE_DEMASIADOS_INTENTOS,
+    });
+    expect(mockRpcReserva).not.toHaveBeenCalled();
+  });
+
+  it("falla del RPC de límite: deja pasar (fail-open) y registra el error", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockRpcLimite.mockResolvedValue({
+      data: null,
+      error: { message: "rpc caido" },
+    });
+    mockRpcReserva.mockResolvedValue({
+      data: { ok: true, horarios: [{ hora: "09:00", libre: true }] },
+      error: null,
+    });
+
+    const resultado = await obtenerDisponibilidad({
+      slug: "pelu",
+      servicio_id: SERVICIO_ID,
+      fecha: "2026-12-30",
+    });
+
+    expect(resultado).toEqual({
+      ok: true,
+      horarios: [{ hora: "09:00", libre: true }],
+    });
+    expect(spy).toHaveBeenCalled();
+  });
 });
 
 describe("cancelarReservaPublica ('Tu turno')", () => {
   it("cancela con token válido y revalida", async () => {
-    mockRpc.mockResolvedValue({ data: { ok: true }, error: null });
+    mockRpcReserva.mockResolvedValue({ data: { ok: true }, error: null });
     const resultado = await cancelarReservaPublica(
       { ok: false },
       fd({ slug: "pelu", token: TOKEN }),
     );
     expect(resultado).toEqual({ ok: true });
-    expect(mockRpc).toHaveBeenCalledWith("cancelar_reserva_online", {
+    expect(mockRpcLimite).toHaveBeenCalledWith({
+      p_clave: "reserva:cancelar:203.0.113.7",
+      p_ventana_seg: 600,
+      p_max: 10,
+    });
+    expect(mockRpcReserva).toHaveBeenCalledWith("cancelar_reserva_online", {
       p_token: TOKEN,
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith(`/pelu/turno/${TOKEN}`);
   });
 
   it("muy tarde (< 3 h) → mensaje específico", async () => {
-    mockRpc.mockResolvedValue({
+    mockRpcReserva.mockResolvedValue({
       data: { ok: false, motivo: "muy_tarde" },
       error: null,
     });
@@ -297,7 +398,41 @@ describe("cancelarReservaPublica ('Tu turno')", () => {
     );
     expect(resultado.ok).toBe(false);
     expect(resultado.error).toBe("Este link de turno ya no está disponible.");
-    expect(mockRpc).not.toHaveBeenCalled();
+    expect(mockRpcReserva).not.toHaveBeenCalled();
+  });
+
+  it("límite por IP superado: mensaje único y no llama al RPC", async () => {
+    mockRpcLimite.mockResolvedValue({ data: false, error: null });
+    const resultado = await cancelarReservaPublica(
+      { ok: false },
+      fd({ slug: "pelu", token: TOKEN }),
+    );
+    expect(resultado).toEqual({
+      ok: false,
+      motivo: "demasiadas",
+      error: MENSAJE_DEMASIADOS_INTENTOS,
+    });
+    expect(mockRpcReserva).not.toHaveBeenCalled();
+  });
+
+  it("falla del RPC de límite: deja pasar (fail-open) y registra el error", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockRpcLimite.mockResolvedValue({
+      data: null,
+      error: { message: "rpc caido" },
+    });
+    mockRpcReserva.mockResolvedValue({ data: { ok: true }, error: null });
+
+    const resultado = await cancelarReservaPublica(
+      { ok: false },
+      fd({ slug: "pelu", token: TOKEN }),
+    );
+
+    expect(resultado).toEqual({ ok: true });
+    expect(mockRpcReserva).toHaveBeenCalledWith("cancelar_reserva_online", {
+      p_token: TOKEN,
+    });
+    expect(spy).toHaveBeenCalled();
   });
 });
 
@@ -311,16 +446,5 @@ describe("marcarReservasVistas (privada)", () => {
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
     );
     expect(mockRevalidatePath).toHaveBeenCalledWith("/pelu");
-  });
-});
-
-describe("permitirIntentoReserva (ventana deslizante)", () => {
-  it("permite 10 intentos por 10 minutos y vuelve a permitir pasado el tiempo", () => {
-    const base = 1_000_000;
-    for (let i = 0; i < 10; i++) {
-      expect(permitirIntentoReserva("k", base + i)).toBe(true);
-    }
-    expect(permitirIntentoReserva("k", base + 11)).toBe(false);
-    expect(permitirIntentoReserva("k", base + 10 * 60 * 1000 + 1)).toBe(true);
   });
 });

@@ -1,7 +1,8 @@
-# Ronda 10 — Reservas online (peluquería y profe) — SQL pendiente (NO ejecutado)
+# Ronda 10 — Reservas online (peluquería y profe) — Ejecutado en producción el 31/12/2026
 
-> Este SQL es **aditivo e idempotente**. No se ejecutó contra ninguna base: el
-> dueño lo corre manualmente en el Sandbox / producción **antes** del deploy.
+> Este SQL es **aditivo e idempotente**. Ejecutado en producción el 31/12/2026
+> (verificado el 31/12/2026). Lo corre manualmente el dueño en el Sandbox /
+> producción.
 >
 > - **Todas las queries filtran por `negocio_id`** (salvo resolver el slug o
 >   buscar un turno por su `acceso_token`, que son la entrada de la capability).

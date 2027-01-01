@@ -1,46 +1,109 @@
 // features/reservas/actions/rate-limit.ts
 //
-// Límite de intentos por IP para la reserva pública (Ronda 10). Es SOLO mejor
-// esfuerzo: vive en memoria del proceso (en serverless cada instancia tiene su
-// propio mapa). El tope real y persistente está en la base: 20 reservas online
-// por negocio en la última hora + 3 turnos futuros activos por teléfono.
-// Dominio simple y testeable (reloj inyectable).
+// Límites de intentos por IP de las páginas públicas de reservas (Ronda 11).
+// Viven en la base (tabla public.rate_limite + RPC rate_limite_consumir en
+// docs/ronda11-sql.md), así funcionan entre ejecuciones e instancias distintas
+// de Vercel. La ventana es fija y alineada al reloj (ver el SQL).
+//
+// Cada operación tiene su ventana y su tope (constantes ajustables abajo). La
+// clave es operación + IP (más el slug en crear y disponibilidad, que son
+// operaciones atadas al negocio). En cancelar y en la página del turno NO se
+// incluye el slug: lo controla el cliente (campo oculto / URL) y no define el
+// objetivo del RPC, así que incluirlo permitiría evadir el límite rotándolo.
+// Si la IP no se pudo resolver se usa 'desconocida' con un tope más estricto
+// (todas esas requests comparten la misma clave por operación).
+//
+// Ante una falla del RPC cada llamador decide: crear reserva rechaza
+// (fail-closed); disponibilidad, cancelación y "Tu turno" dejan pasar y el
+// error queda registrado en el log (fail-open).
 
-const VENTANA_MS = 10 * 60 * 1000;
-const MAX_INTENTOS = 10;
+import { createClient } from "@supabase/supabase-js";
+import { IP_DESCONOCIDA } from "@/lib/server/ip-cliente";
 
-const intentos = new Map<string, number[]>();
+export type OperacionLimite = "crear" | "disponibilidad" | "cancelar" | "turno";
 
-/**
- * Registra un intento para `clave` (slug + IP). Devuelve false si ya superó
- * el máximo de intentos dentro de la ventana de 10 minutos.
- */
-export function permitirIntentoReserva(
-  clave: string,
-  ahora: number = Date.now(),
-): boolean {
-  const previos = (intentos.get(clave) ?? []).filter(
-    (marca) => ahora - marca < VENTANA_MS,
-  );
-  if (previos.length >= MAX_INTENTOS) {
-    intentos.set(clave, previos);
-    return false;
-  }
-  previos.push(ahora);
-  intentos.set(clave, previos);
-  // Poda simple para que el mapa no crezca sin límite con IPs nuevas.
-  if (intentos.size > 5000) {
-    for (const [otraClave, marcas] of intentos) {
-      if (!marcas.some((marca) => ahora - marca < VENTANA_MS)) {
-        intentos.delete(otraClave);
-      }
-    }
-    if (intentos.size > 5000) intentos.clear();
-  }
-  return true;
+export interface ConfigLimite {
+  /** Ventana en segundos. */
+  ventanaSeg: number;
+  /** Máximo de intentos por IP conocida dentro de la ventana. */
+  max: number;
+  /** Máximo cuando la IP no se pudo resolver (más estricto). */
+  maxDesconocida: number;
 }
 
-/** Limpia el estado en memoria (solo tests). */
-export function reiniciarIntentosReservaParaTests(): void {
-  intentos.clear();
+/** Topes por operación (ajustables acá; el SQL recibe ventana y tope). */
+export const LIMITES_RESERVA: Record<OperacionLimite, ConfigLimite> = {
+  crear: { ventanaSeg: 10 * 60, max: 10, maxDesconocida: 3 },
+  disponibilidad: { ventanaSeg: 60, max: 60, maxDesconocida: 20 },
+  cancelar: { ventanaSeg: 10 * 60, max: 10, maxDesconocida: 3 },
+  turno: { ventanaSeg: 10 * 60, max: 30, maxDesconocida: 10 },
+};
+
+/** Mensaje único al superar el límite (sin revelar datos de otros). */
+export const MENSAJE_DEMASIADOS_INTENTOS =
+  "Hiciste muchos intentos seguidos. Esperá unos minutos y volvé a probar.";
+
+function admin() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } },
+  );
+}
+
+export type ResultadoLimite =
+  { permitido: true } | { permitido: false; motivo: "tope" | "error" };
+
+/**
+ * Clave estable: operación + IP (o 'desconocida') y, cuando la operación está
+ * atada al negocio, el slug (`null`/vacío = sin slug).
+ */
+export function claveLimite(
+  operacion: OperacionLimite,
+  slug: string | null,
+  ip: string,
+): string {
+  const ipLimpia = ip.trim() || IP_DESCONOCIDA;
+  const slugLimpio = (slug ?? "").trim().slice(0, 120);
+  return slugLimpio
+    ? `reserva:${operacion}:${slugLimpio}:${ipLimpia}`
+    : `reserva:${operacion}:${ipLimpia}`;
+}
+
+export function esIpDesconocida(ip: string): boolean {
+  const limpia = ip.trim();
+  return limpia === "" || limpia === IP_DESCONOCIDA;
+}
+
+/**
+ * Registra un intento y dice si entra en el tope. `permitido: false` con
+ * `motivo: "tope"` es límite superado; con `motivo: "error"` es falla del RPC
+ * (el llamador decide fail-open o fail-closed).
+ */
+export async function consumirLimiteReserva(
+  operacion: OperacionLimite,
+  slug: string | null,
+  ip: string,
+): Promise<ResultadoLimite> {
+  const config = LIMITES_RESERVA[operacion];
+  const max = esIpDesconocida(ip) ? config.maxDesconocida : config.max;
+  const clave = claveLimite(operacion, slug, ip);
+  try {
+    const supabase = admin();
+    const { data, error } = await supabase.rpc("rate_limite_consumir", {
+      p_clave: clave,
+      p_ventana_seg: config.ventanaSeg,
+      p_max: max,
+    });
+    if (error) {
+      console.error("[rate-limit] rpc:", error.message);
+      return { permitido: false, motivo: "error" };
+    }
+    return data === true
+      ? { permitido: true }
+      : { permitido: false, motivo: "tope" };
+  } catch (error) {
+    console.error("[rate-limit]", error);
+    return { permitido: false, motivo: "error" };
+  }
 }
